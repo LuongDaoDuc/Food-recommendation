@@ -1,0 +1,159 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiConflictResponse,
+  ApiCreatedResponse,
+  ApiForbiddenResponse,
+  ApiSecurity,
+  ApiNoContentResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiServiceUnavailableResponse,
+  ApiTags,
+  ApiUnauthorizedResponse,
+  ApiUnprocessableEntityResponse,
+} from '@nestjs/swagger';
+import { Access, CurrentPrincipal, Principal } from '../auth/access';
+import { ML_RATE_LIMITS, RateLimit, RateLimitGuard } from '../common/rate-limit';
+import {
+  CreateMealPlanDto,
+  ListMealPlansQueryDto,
+  MealPlanDto,
+  MealPlanListDto,
+  MealPlanPhotosDto,
+  ReplaceItemDto,
+  SetServingsDto,
+} from './dto/meal-plan.dto';
+import { MealPlansService } from './meal-plans.service';
+
+const uuidPipe = new ParseUUIDPipe({ version: '4' });
+
+@ApiTags('meal-plans')
+@ApiBearerAuth()
+@ApiUnauthorizedResponse({ description: 'Missing or invalid access token.' })
+@ApiServiceUnavailableResponse({ description: 'Database or recommendation service unavailable.' })
+@ApiSecurity('guest')
+@ApiForbiddenResponse({ description: 'guest_expired: the 7-day guest trial has ended.' })
+@Access('guest', 'user')
+@Controller('meal-plans')
+export class MealPlansController {
+  constructor(private readonly mealPlansService: MealPlansService) {}
+
+  @Post()
+  @UseGuards(RateLimitGuard)
+  @RateLimit(ML_RATE_LIMITS.createPlan)
+  @ApiOperation({
+    summary: 'Generate and store a calorie-balanced meal plan (1-7 days, 3-6 meals/day)',
+  })
+  @ApiCreatedResponse({ type: MealPlanDto })
+  @ApiUnprocessableEntityResponse({
+    description: 'No calorie target, or not enough recipes match the preferences.',
+  })
+  create(
+    @CurrentPrincipal() principal: Principal,
+    @Body() input: CreateMealPlanDto,
+  ): Promise<MealPlanDto> {
+    return this.mealPlansService.create(principal, input);
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'List meal plans, newest first, one page at a time' })
+  @ApiOkResponse({ type: MealPlanListDto })
+  @ApiBadRequestResponse({ description: 'page or limit is out of range.' })
+  list(
+    @CurrentPrincipal() principal: Principal,
+    @Query() query: ListMealPlansQueryDto,
+  ): Promise<MealPlanListDto> {
+    return this.mealPlansService.list(principal, query);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get a meal plan with daily totals' })
+  @ApiOkResponse({ type: MealPlanDto })
+  @ApiNotFoundResponse({ description: 'Meal plan not found.' })
+  get(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', uuidPipe) id: string,
+  ): Promise<MealPlanDto> {
+    return this.mealPlansService.get(principal, id);
+  }
+
+  @Get(':id/photos')
+  @ApiOperation({
+    summary: 'Photos of the dishes in a meal plan',
+    description: 'Separate from the plan, which can be read without the recommendation service.',
+  })
+  @ApiOkResponse({ type: MealPlanPhotosDto })
+  @ApiNotFoundResponse({ description: 'Meal plan not found.' })
+  photos(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', uuidPipe) id: string,
+  ): Promise<MealPlanPhotosDto> {
+    return this.mealPlansService.photos(principal, id);
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Delete a meal plan' })
+  @ApiNoContentResponse({ description: 'Meal plan deleted.' })
+  @ApiNotFoundResponse({ description: 'Meal plan not found.' })
+  async remove(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', uuidPipe) id: string,
+  ): Promise<void> {
+    await this.mealPlansService.remove(principal, id);
+  }
+
+  @Post(':id/items/:itemId/replace')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(ML_RATE_LIMITS.swapDish)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Swap one meal for another recipe that keeps the day on target' })
+  @ApiOkResponse({ type: MealPlanDto })
+  @ApiNotFoundResponse({ description: 'Meal plan or item not found.' })
+  @ApiBadRequestResponse({ description: 'recipeId is not a whole number.' })
+  @ApiUnprocessableEntityResponse({ description: 'No alternative recipe available.' })
+  @ApiConflictResponse({
+    description: 'meal_plan_changed: the meal no longer has the dish given in recipeId, or another request '
+      + 'changed the plan during the swap; reload it. meal_plan_filters_missing: the plan was made before its '
+      + 'food restrictions were saved (swapAvailable is false); create a new plan.',
+  })
+  replaceItem(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', uuidPipe) id: string,
+    @Param('itemId', uuidPipe) itemId: string,
+    @Body() input: ReplaceItemDto,
+  ): Promise<MealPlanDto> {
+    return this.mealPlansService.replaceItem(principal, id, itemId, input.recipeId);
+  }
+
+  @Patch(':id/items/:itemId')
+  @ApiOperation({ summary: 'Set the portions of one meal (0.5, 1, 1.5 or 2 servings)' })
+  @ApiOkResponse({ type: MealPlanDto })
+  @ApiNotFoundResponse({ description: 'Meal plan or item not found.' })
+  @ApiBadRequestResponse({ description: 'servings is not 0.5, 1, 1.5 or 2.' })
+  @ApiConflictResponse({ description: 'meal_plan_changed: the meal no longer has the dish given in recipeId.' })
+  setServings(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', uuidPipe) id: string,
+    @Param('itemId', uuidPipe) itemId: string,
+    @Body() input: SetServingsDto,
+  ): Promise<MealPlanDto> {
+    return this.mealPlansService.setServings(principal, id, itemId, input);
+  }
+}

@@ -1,0 +1,214 @@
+/**
+ * Chapter 44: layout audit of the real UI, run before and after the CSS
+ * redesign with the same pages and the same checks.
+ *
+ * For each page, at a desktop (1280×800) and a phone (390×844) viewport:
+ *  - overflowPx: document width beyond the viewport (horizontal scrolling);
+ *  - smallTargets: visible buttons/links/inputs smaller than 24×24 CSS px
+ *    (WCAG 2.2 SC 2.5.8; inline links inside a sentence are exempt there and
+ *    are skipped here: <a> whose parent is a p/li/td/span with other text);
+ *  - lowContrast: visible elements with own text whose color vs. the first opaque
+ *    ancestor background is below 4.5:1 (3:1 for >= 24px or >= 18.66px bold),
+ *    WCAG 2.x relative luminance; semi-transparent colors are blended first;
+ *  - a full-page screenshot when SHOTS_DIR is set.
+ *
+ * Pages use one demo user and one demo admin (fixtures); the admin page is
+ * measured but not photographed (its account table shows real e-mails).
+ * Output: Facts "ui_layout_<LAYOUT_TAG>" (LAYOUT_TAG=before|after).
+ *
+ * Alone: UI_RATE_WAIT_MS=0 LAYOUT_TAG=before npx playwright test --project=chromium-layout --no-deps
+ */
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { Browser, expect, Page, test } from '@playwright/test';
+import { adminEmail, Facts, fixture, newIssues, RUN, userEmail, watch } from './support';
+
+test.describe.configure({ mode: 'serial' });
+
+const TAG = process.env.LAYOUT_TAG ?? 'run';
+const facts = new Facts(`ui_layout_${TAG}`);
+const issues = newIssues();
+const VIEWPORTS = { desktop: { width: 1280, height: 800 }, mobile: { width: 390, height: 844 } } as const;
+type ViewportName = keyof typeof VIEWPORTS;
+
+interface Audit {
+  overflowPx: number;
+  smallTargets: { total: number; samples: string[] };
+  lowContrast: { total: number; samples: string[] };
+  interactive: number;
+  textElements: number;
+}
+const results: Record<string, Record<ViewportName, Audit>> = {};
+
+/** Runs in the page. Kept self-contained (no closures over Node values). */
+function auditInPage(): Audit {
+  const parse = (c: string): [number, number, number, number] => {
+    const m = c.match(/rgba?\(([^)]+)\)/);
+    if (!m) return [0, 0, 0, 0];
+    const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+    return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
+  };
+  const lum = ([r, g, b]: number[]) => {
+    const f = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const blend = (fg: number[], bg: number[]) => [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3]));
+  const background = (el: Element | null): number[] => {
+    const layers: number[][] = [];
+    for (let e = el; e; e = e.parentElement) {
+      const c = parse(getComputedStyle(e).backgroundColor);
+      if (c[3] > 0) { layers.push(c); if (c[3] >= 1) break; }
+    }
+    let bg = [255, 255, 255];
+    for (const layer of layers.reverse()) bg = blend(layer, bg);
+    return bg;
+  };
+  const visible = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0;
+  };
+  // E-mail addresses are masked: the admin table lists real accounts.
+  const describe = (el: Element) => `${el.tagName.toLowerCase()}${el.className ? '.' + String(el.className).trim().replace(/\s+/g, '.') : ''} "${(el.textContent ?? '').trim().replace(/\S+@\S+/g, '<email>').slice(0, 30)}"`;
+
+  const overflowPx = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+
+  const controls = [...document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea')].filter(visible);
+  const small = controls.filter((el) => {
+    if (el.tagName === 'A') {
+      const parent = el.parentElement;
+      const inline = parent && /^(P|LI|TD|SPAN|SMALL)$/.test(parent.tagName)
+        && (parent.textContent ?? '').trim().length > (el.textContent ?? '').trim().length;
+      if (inline) return false;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width < 24 || r.height < 24;
+  });
+
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  // Counted per element (React splits one sentence into several text nodes).
+  const low: string[] = [];
+  const seen = new Set<Element>();
+  let textNodes = 0;
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const el = n.parentElement;
+    if (!el || seen.has(el) || !(n.textContent ?? '').trim() || !visible(el)) continue;
+    if (el.closest('button:disabled, input:disabled, select:disabled')) continue; // SC 1.4.3 exempts inactive controls
+    seen.add(el);
+    textNodes++;
+    const s = getComputedStyle(el);
+    const bg = background(el);
+    const fg = blend(parse(s.color), bg);
+    const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x);
+    const ratio = (a + 0.05) / (b + 0.05);
+    const size = parseFloat(s.fontSize);
+    const large = size >= 24 || (size >= 18.66 && Number(s.fontWeight) >= 700);
+    if (ratio < (large ? 3 : 4.5)) low.push(`${describe(el)} ${ratio.toFixed(2)}:1`);
+  }
+  return {
+    overflowPx,
+    smallTargets: { total: small.length, samples: [...new Set(small.map(describe))].slice(0, 8) },
+    lowContrast: { total: low.length, samples: [...new Set(low)].slice(0, 8) },
+    interactive: controls.length,
+    textElements: textNodes,
+  };
+}
+
+async function measure(page: Page, name: string, ready: (p: Page) => Promise<void>, photograph = true) {
+  results[name] = {} as Record<ViewportName, Audit>;
+  for (const vp of Object.keys(VIEWPORTS) as ViewportName[]) {
+    await page.setViewportSize(VIEWPORTS[vp]);
+    await ready(page);
+    await page.waitForTimeout(150); // layout settles after the resize
+    results[name][vp] = await page.evaluate(auditInPage);
+    const dir = process.env.SHOTS_DIR;
+    if (photograph && dir) {
+      mkdirSync(dir, { recursive: true });
+      await page.screenshot({ path: join(dir, `ch44_${TAG}_${name}_${vp}.png`), fullPage: true });
+    }
+  }
+}
+
+async function signIn(browser: Browser, email: string, pw: string): Promise<Page> {
+  const page = await (await browser.newContext()).newPage();
+  watch(page, issues);
+  await page.goto('/login');
+  await page.locator('input[type=email]').fill(email);
+  await page.locator('input[type=password]').fill(pw);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/(recommendations|admin)$/);
+  return page;
+}
+
+test.beforeAll(async () => {
+  const wait = Number(process.env.UI_RATE_WAIT_MS ?? 61_000);
+  test.setTimeout(wait + 60_000);
+  await new Promise((r) => setTimeout(r, wait));
+});
+
+test.afterAll(async () => {
+  facts.set('viewports', VIEWPORTS);
+  facts.set('pages', results);
+  const all = Object.values(results).flatMap((r) => Object.values(r));
+  facts.set('totals', {
+    pageViews: all.length,
+    pageViewsWithOverflow: all.filter((a) => a.overflowPx > 0).length,
+    smallTargets: all.reduce((s, a) => s + a.smallTargets.total, 0),
+    lowContrast: all.reduce((s, a) => s + a.lowContrast.total, 0),
+  });
+  facts.set('issues', issues);
+  facts.set('cleanup', fixture('cleanup', RUN));
+  facts.save();
+});
+
+test('anonymous pages', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const page = await (await browser.newContext()).newPage();
+  watch(page, issues);
+  await page.goto('/');
+  await measure(page, 'home', async (p) => { await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); });
+  await page.goto('/login');
+  await measure(page, 'login', async (p) => { await expect(p.getByRole('button', { name: 'Sign in' }).last()).toBeVisible(); });
+  await page.goto('/register');
+  await measure(page, 'register', async (p) => { await expect(p.locator('input[type=email]')).toBeVisible(); });
+  await page.goto('/recipes');
+  await page.getByPlaceholder(/Recipe name/).fill('chicken');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await measure(page, 'recipes', async (p) => { await expect(p.locator('.recipe').first()).toBeVisible(); });
+  await page.locator('.recipe a').first().click();
+  await measure(page, 'recipe_detail', async (p) => { await expect(p.getByRole('heading', { name: 'Steps' })).toBeVisible(); });
+  await page.context().close();
+});
+
+test('user pages', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const email = userEmail('layout');
+  const pw = fixture<{ password: string }>('user', email).password;
+  const page = await signIn(browser, email, pw);
+  await measure(page, 'recommendations', async (p) => { await expect(p.getByRole('heading', { level: 2 }).first()).toBeVisible(); });
+  await page.goto('/profile');
+  await measure(page, 'profile', async (p) => { await expect(p.locator('input[type=number]').first()).toBeVisible(); });
+  // A plan needs a saved health profile (ch.84).
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByRole('heading', { name: /^Current targets/ })).toBeVisible();
+  await page.goto('/meal-plans');
+  await expect(page.locator('[data-plan-basis]')).toBeVisible();
+  await page.getByRole('button', { name: 'Create meal plan' }).click();
+  await expect(page).toHaveURL(/\/meal-plans\/[0-9a-f-]{36}$/, { timeout: 90_000 });
+  await measure(page, 'meal_plan_detail', async (p) => { await expect(p.locator('.card.day').first()).toBeVisible(); });
+  await page.goto('/meal-plans');
+  await measure(page, 'meal_plans', async (p) => { await expect(p.locator('table.table tr').first()).toBeVisible(); });
+  await page.goto('/account');
+  await measure(page, 'account', async (p) => { await expect(p.getByTestId('device-row').first()).toBeVisible(); }, false);
+  await page.context().close();
+});
+
+test('admin page (measured, not photographed)', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const email = adminEmail('layout');
+  const pw = fixture<{ password: string }>('admin', email).password;
+  const page = await signIn(browser, email, pw);
+  await page.goto('/admin');
+  await measure(page, 'admin', async (p) => { await expect(p.locator('.tile').first()).toBeVisible(); }, false);
+  await page.context().close();
+});

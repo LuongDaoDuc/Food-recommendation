@@ -1,0 +1,227 @@
+import { ApiError } from './api/client';
+
+/**
+ * User-facing text for Backend error codes (ch.40; English UI since ch.55).
+ * The Backend's `message` is written for API readers (Swagger, scripts); the
+ * web never shows it and words every error from `code` (+ `details`) instead.
+ */
+export const ERROR_TEXT: Record<string, string> = {
+  // access / session
+  unauthorized: 'Please sign in to continue.',
+  session_invalid: 'Your session has expired. Please sign in again.',
+  // thrown by the web itself (api/client.ts), never sent by the Backend
+  account_changed: 'Another account is now signed in on this browser. Check the current data before you try again.',
+  invalid_credentials: 'Incorrect email or password, or the account is locked.',
+  invalid_guest_token: 'This trial session is not valid. Please start a new trial session.',
+  guest_expired: 'Your 7-day trial session has expired. Sign in, or start a new session.',
+  account_required: 'This feature requires a signed-in account.',
+  admin_required: 'This feature is for administrators only.',
+  guest_only: 'This feature is only available in a trial session.',
+  forbidden: 'You do not have permission to do this.',
+  no_access_policy: 'You do not have permission to do this.',
+  rate_limited: 'Too many requests. Please try again in a few minutes.',
+  // step-up (ch.46)
+  step_up_required: 'Please re-enter your password to confirm this admin action.',
+  step_up_cancelled: 'Password confirmation was cancelled; the action was not performed.',
+  // e-mail tokens / password
+  email_not_verified: 'Verify your email first: open the link we sent you, or use “Verify email” below to get a new one.',
+  verification_password_mismatch: 'This is not the password of the latest registration for this email. If you did not register or forgot the password, register again with this email to choose a new one.',
+  invalid_verification_token: 'The verification code is wrong, already used or expired. Please resend the verification email.',
+  invalid_reset_token: 'The password reset code is wrong, already used or expired (valid for 30 minutes).',
+  invalid_current_password: 'Your current password is incorrect.',
+  password_unchanged: 'The new password must be different from the old one.',
+  // devices (ch.43)
+  current_session: 'This is the device you are using. Use the "Sign out" button to leave.',
+  session_not_found: 'This device has already signed out or its session has expired.',
+  // meal plans / recipes / profile
+  calorie_target_required: 'Enter your body metrics (or save a health profile) so a calorie target can be calculated before creating a meal plan.',
+  guest_fields_for_account: 'Accounts use the saved health profile and preferences; please update them on the Profile page.',
+  not_enough_recipes: 'Not enough recipes match your preferences. Try relaxing the diet, excluded ingredients or cooking time.',
+  no_alternative_recipe: 'No suitable replacement recipe matches your preferences.',
+  meal_plan_not_found: 'Meal plan not found (it may have been deleted).',
+  meal_plan_item_not_found: 'This dish was not found in the meal plan.',
+  meal_plan_filters_missing: 'This plan was made before food restrictions were saved with each plan. Create a new meal plan to swap dishes.',
+  meal_plan_changed: 'This meal plan was changed elsewhere, for example in another tab. Check the latest version below and try again.',
+  invalid_servings: 'Servings can only be 0.5, 1, 1.5 or 2.',
+  recipe_not_found: 'Recipe not found.',
+  rating_not_found: 'You have not rated this recipe yet.',
+  health_profile_not_found: 'You do not have a health profile yet.',
+  goal_not_allowed: 'This goal is not suitable for your BMI.',
+  weight_loss_not_possible: 'A weight-loss goal is not available: the minimum daily intake is not below your estimated energy use. Choose another goal, and talk to a doctor or dietitian before eating less.',
+  unlikely_measurements: 'Check your height and weight: together they give an unlikely BMI.',
+  invalid_id: 'Invalid ID.',
+  // admin
+  user_not_found: 'Account not found.',
+  cannot_disable_self: 'You cannot disable your own account.',
+  cannot_demote_self: 'You cannot remove your own admin role.',
+  last_admin: 'This is the last administrator who can sign in; the account cannot be disabled, demoted or deleted.',
+  admin_ineligible: 'Only an active account with a verified email can become an administrator.',
+  concurrent_change: 'The data was just changed elsewhere. Please try again.',
+  outbox_not_found: 'Email not found in the outbox.',
+  outbox_not_resendable: 'Only failed (dead_letter) or expired emails can be resent.',
+  outbox_superseded: 'The user already has a newer email of this type; this one does not need resending.',
+  outbox_recipient_ineligible: 'This account can no longer receive this type of email.',
+  email_delivery_unavailable: 'Email sending is not enabled on the server, so the email cannot be resent.',
+  // services
+  ml_loading: 'The recommendation engine is starting up (about 1–2 minutes). Please try again shortly.',
+  ml_unavailable: 'The recommendation engine is temporarily unavailable. Please try again later.',
+  ml_error: 'The recommendation engine ran into an error. Please try again later.',
+  service_unavailable: 'The service is temporarily unavailable. Please try again later.',
+  not_found: 'The requested data was not found.',
+  conflict: 'This action conflicts with existing data. Please try again.',
+};
+
+/** Plan disclaimers by MealPlan.noteCodes. */
+export const PLAN_NOTE_TEXT: Record<string, string> = {
+  calorie_source: 'Calories come from the Food.com recipe data (per serving as published, multiplied by the servings shown next to each dish) and are estimates.',
+  macro_estimate: 'Protein, fat and carbohydrate grams are the per-serving amounts published by Food.com; for recipes without them they are estimated from %DV (US FDA Daily Values, pre-2016).',
+  dietary_flags_screening:
+    'Diet labels are screened by ingredient names and do not guarantee allergy safety; please check the ingredients yourself.',
+  not_medical_advice: 'This meal plan is general guidance only and does not replace medical or clinical nutrition advice.',
+};
+
+/** Field names in validation errors (dotted paths use the last segment). */
+const FIELD_TEXT: Record<string, string> = {
+  email: 'Email', password: 'Password', currentPassword: 'Current password', newPassword: 'New password',
+  token: 'Code', reason: 'Reason', role: 'Role', isActive: 'Status',
+  gender: 'Gender', age: 'Age', heightCm: 'Height', weightKg: 'Weight', activityLevel: 'Activity level',
+  goal: 'Goal', days: 'Number of days', mealsPerDay: 'Meals per day', targetDailyCalories: 'Calorie target',
+  timeZone: 'Time zone', startDate: 'Start date', rating: 'Rating', limit: 'Limit', q: 'Keyword',
+  cuisines: 'Cuisines', dietaryFlags: 'Diet', excludedIngredients: 'Excluded ingredients',
+  maxCookMinutes: 'Maximum cooking time', includedIngredients: 'Wanted ingredients',
+  status: 'Status', type: 'Type', userId: 'Account ID', page: 'Page', offset: 'Result position',
+  favoriteIngredients: 'Favourite ingredients', displayName: 'Display name', servings: 'Servings',
+  recipeId: 'Recipe', category: 'Category', calorieAware: 'Calorie matching',
+  targetCaloriesPerMeal: 'Calories per meal', health: 'Body metrics', preferences: 'Preferences',
+  refreshToken: 'Session',
+};
+
+/**
+ * class-validator rule names, exactly as the API sends them (isUuid, not isUUID).
+ * Backend/scripts/validation-text-audit.js lists every field and rule in use.
+ */
+const RULE_TEXT: Record<string, string> = {
+  isLength: 'is too short or too long', arrayUnique: 'has the same item more than once',
+  isTimeZone: 'must be a valid time zone', nestedValidation: 'has an invalid format',
+  isNotEmpty: 'must not be empty', isDefined: 'is required', isEmail: 'must be a valid email',
+  isString: 'must be text', isInt: 'must be a whole number', isNumber: 'must be a number', isBoolean: 'must be true/false',
+  isIn: 'has an unsupported value', isEnum: 'has an unsupported value', min: 'is below the allowed minimum',
+  max: 'is above the allowed maximum', minLength: 'is too short', maxLength: 'is too long', isArray: 'must be a list',
+  arrayMaxSize: 'has too many items', arrayMinSize: 'has too few items', isDateString: 'must be a valid date',
+  isISO8601: 'must be a valid date', isUuid: 'has an invalid format', matches: 'has an invalid format',
+  whitelistValidation: 'is not allowed',
+};
+
+/** Clearer texts for the comma-separated ingredient lists (limits: UserPreferences in user-profile.dto.ts). */
+const INGREDIENT_RULE_TEXT: Record<string, string> = {
+  isLength: 'must each have 2 to 60 characters',
+  matches: 'can only have letters, numbers, spaces, hyphens and apostrophes',
+};
+
+/** New passwords (limits: Backend/src/auth/password-policy.ts). Login sends no such rule. */
+const PASSWORD_RULE_TEXT: Record<string, string> = {
+  isLength: 'must have 8 to 128 characters',
+  matches: 'must include a number and a special character',
+};
+
+const BMI_TEXT: Record<string, string> = {
+  Underweight: 'underweight', Normal: 'normal', Overweight: 'overweight', Obese: 'obese',
+};
+
+const GOAL_TEXT: Record<string, string> = {
+  lose_weight: 'Lose weight', lose_weight_mild: 'Lose weight (mild)', maintain: 'Maintain weight',
+  gain_weight_mild: 'Gain weight (mild)', gain_weight: 'Gain weight',
+};
+
+const SLOT_TEXT: Record<string, string> = {
+  breakfast: 'breakfast', lunch: 'lunch', dinner: 'dinner', snack: 'snack',
+};
+
+const INELIGIBLE_TEXT: Record<string, string> = {
+  account_disabled: 'the account is disabled',
+  already_verified: 'the account has already verified its email',
+  not_verified: 'the account has not verified its email, so it cannot receive password reset emails',
+};
+
+interface FieldError { field?: string; rules?: string[] }
+
+function fieldText(path: string | undefined): string {
+  if (!path) return '?';
+  const last = path.split('.').pop() ?? path;
+  return FIELD_TEXT[last] ?? last;
+}
+
+function ruleText(path: string | undefined, rule: string): string | undefined {
+  if (path && /(^|\.)(favorite|excluded)Ingredients$/.test(path)) return INGREDIENT_RULE_TEXT[rule] ?? RULE_TEXT[rule];
+  if (path === 'password' || path === 'newPassword') return PASSWORD_RULE_TEXT[rule] ?? RULE_TEXT[rule];
+  return RULE_TEXT[rule];
+}
+
+function byStatus(status: number): string {
+  if (status === 400) return 'Invalid request.';
+  if (status === 401) return ERROR_TEXT.unauthorized;
+  if (status === 403) return ERROR_TEXT.forbidden;
+  if (status === 404) return ERROR_TEXT.not_found;
+  if (status === 409) return ERROR_TEXT.conflict;
+  if (status === 422) return 'The request cannot be completed with the current data.';
+  if (status === 429) return ERROR_TEXT.rate_limited;
+  if (status === 503) return ERROR_TEXT.service_unavailable;
+  if (status >= 500) return `The server ran into a problem (${status}). Please try again later.`;
+  return 'Something went wrong.';
+}
+
+/** User-facing text for any error the web can meet. */
+export function errorText(error: unknown): string {
+  if (error instanceof ApiError) {
+    const details = error.details as Record<string, unknown> | FieldError[] | undefined;
+    if (error.code === 'validation_failed' && Array.isArray(details)) {
+      const parts = details.map((d) => {
+        const rules = (d.rules ?? []).map((r) => ruleText(d.field, r)).filter(Boolean);
+        return `${fieldText(d.field)}${rules.length ? ` ${[...new Set(rules)].join(', ')}` : ''}`;
+      });
+      return `Invalid data: ${parts.join('; ')}.`;
+    }
+    if (error.code === 'rate_limited' && details && !Array.isArray(details)) {
+      const seconds = Number(details.retryAfterSeconds);
+      if (Number.isFinite(seconds) && seconds > 0) {
+        const wait = seconds < 60
+          ? `${seconds} second${seconds === 1 ? '' : 's'}`
+          : `${Math.ceil(seconds / 60)} minute${Math.ceil(seconds / 60) === 1 ? '' : 's'}`;
+        return `Too many requests. Please try again in ${wait}.`;
+      }
+    }
+    if (error.code === 'goal_not_allowed' && details && !Array.isArray(details)) {
+      const bmi = BMI_TEXT[String(details.bmiCategory)] ?? String(details.bmiCategory ?? '');
+      const allowed = Array.isArray(details.allowedGoals)
+        ? details.allowedGoals.map((g) => GOAL_TEXT[String(g)] ?? String(g)).join(', ')
+        : '';
+      return `This goal is not suitable for your BMI (${bmi}).${allowed ? ` Suitable goals: ${allowed}.` : ''}`;
+    }
+    if (error.code === 'weight_loss_not_possible' && details && !Array.isArray(details)) {
+      const allowed = Array.isArray(details.allowedGoals)
+        ? details.allowedGoals.map((g) => GOAL_TEXT[String(g)] ?? String(g)).join(', ')
+        : '';
+      return `A weight-loss goal is not available: the minimum of ${Number(details.minimumCalories)} kcal/day is not below `
+        + `your estimated energy use (${Number(details.tdeeKcal)} kcal/day). ${allowed ? `Available goals: ${allowed}. ` : ''}`
+        + 'Talk to a doctor or dietitian before eating less.';
+    }
+    if (error.code === 'outbox_recipient_ineligible' && details && !Array.isArray(details)) {
+      const why = INELIGIBLE_TEXT[String(details.reason)];
+      if (why) return `Cannot resend: ${why}.`;
+    }
+    if (error.code === 'not_enough_recipes' && details && !Array.isArray(details) && details.slot) {
+      const slot = SLOT_TEXT[String(details.slot)] ?? String(details.slot);
+      return `Not enough ${slot} recipes match your preferences. Try relaxing the diet, excluded ingredients or cooking time.`;
+    }
+    return ERROR_TEXT[error.code] ?? byStatus(error.status);
+  }
+  if (error instanceof TypeError) return 'Cannot reach the server. Check your connection and try again.';
+  if (error instanceof Error) return error.message;
+  return 'Something went wrong.';
+}
+
+/** Notes of a plan in the UI language; unknown codes fall back to the API text. */
+export function planNotes(noteCodes: string[] | undefined, notes: string[]): string[] {
+  if (!noteCodes || noteCodes.length !== notes.length) return notes;
+  return noteCodes.map((code, i) => PLAN_NOTE_TEXT[code] ?? notes[i]);
+}

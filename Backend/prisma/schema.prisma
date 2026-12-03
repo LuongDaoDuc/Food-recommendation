@@ -1,0 +1,297 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["auth", "app"]
+}
+
+model User {
+  id                    String                   @id @db.Uuid
+  emailNormalized       String                   @unique(map: "users_email_normalized_key") @map("email_normalized") @db.VarChar(254)
+  emailDisplay          String?                  @map("email_display") @db.VarChar(254)
+  passwordHash          String                   @map("password_hash") @db.Text
+  role                  String                   @default("user") @db.VarChar(16)
+  isActive              Boolean                  @default(true) @map("is_active")
+  emailVerifiedAt       DateTime?                @map("email_verified_at") @db.Timestamptz(6)
+  failedLoginCount      Int                      @default(0) @map("failed_login_count") @db.SmallInt
+  lockedUntil           DateTime?                @map("locked_until") @db.Timestamptz(6)
+  authVersion           Int                      @default(1) @map("auth_version")
+  createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  lastLoginAt           DateTime?                @map("last_login_at") @db.Timestamptz(6)
+  passwordChangedAt     DateTime?                @map("password_changed_at") @db.Timestamptz(6)
+  emailVerificationTokens EmailVerificationToken[]
+  passwordResetTokens   PasswordResetToken[]
+  sessions              Session[]
+  emailOutbox           EmailOutbox[]
+  actorAuditEvents      AuditEvent[]             @relation("AuditActor")
+  targetAuditEvents     AuditEvent[]             @relation("AuditTarget")
+  profile               UserProfile?
+  healthProfile         HealthProfile?
+  recipeRatings         RecipeRating[]
+  mealPlans             MealPlan[]
+
+  @@map("users")
+  @@schema("auth")
+}
+
+model EmailVerificationToken {
+  id         String     @id @db.Uuid
+  userId     String     @map("user_id") @db.Uuid
+  outboxId   String     @unique(map: "email_verification_tokens_outbox_id_key") @map("outbox_id") @db.Uuid
+  tokenHash  Bytes      @unique(map: "email_verification_tokens_token_hash_key") @map("token_hash") @db.ByteA
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt  DateTime   @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime?  @map("consumed_at") @db.Timestamptz(6)
+  revokedAt  DateTime?  @map("revoked_at") @db.Timestamptz(6)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  outbox     EmailOutbox @relation(fields: [outboxId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)], map: "email_verification_tokens_user_created_idx")
+  @@index([expiresAt], map: "email_verification_tokens_expires_idx")
+  @@map("email_verification_tokens")
+  @@schema("auth")
+}
+
+model PasswordResetToken {
+  id         String     @id @db.Uuid
+  userId     String     @map("user_id") @db.Uuid
+  outboxId   String     @unique(map: "password_reset_tokens_outbox_id_key") @map("outbox_id") @db.Uuid
+  tokenHash  Bytes      @unique(map: "password_reset_tokens_token_hash_key") @map("token_hash") @db.ByteA
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt  DateTime   @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime?  @map("consumed_at") @db.Timestamptz(6)
+  revokedAt  DateTime?  @map("revoked_at") @db.Timestamptz(6)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  outbox     EmailOutbox @relation(fields: [outboxId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)], map: "password_reset_tokens_user_created_idx")
+  @@index([expiresAt], map: "password_reset_tokens_expires_idx")
+  @@map("password_reset_tokens")
+  @@schema("auth")
+}
+
+model Session {
+  id                String       @id @db.Uuid
+  userId            String       @map("user_id") @db.Uuid
+  refreshTokenHash  Bytes        @unique(map: "sessions_refresh_token_hash_key") @map("refresh_token_hash") @db.ByteA
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt        DateTime     @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  absoluteExpiresAt DateTime     @map("absolute_expires_at") @db.Timestamptz(6)
+  revokedAt         DateTime?    @map("revoked_at") @db.Timestamptz(6)
+  revokeReason      String?      @map("revoke_reason") @db.VarChar(32)
+  /// "<browser> · <OS>" from the login User-Agent (chapter 43); raw UA/IP not stored.
+  deviceLabel       String?      @map("device_label") @db.VarChar(64)
+  updatedAt        DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  auditEvents       AuditEvent[]
+
+  @@index([userId, createdAt(sort: Desc)], map: "sessions_user_created_idx")
+  @@index([userId, absoluteExpiresAt], map: "sessions_user_expiry_idx")
+  @@map("sessions")
+  @@schema("auth")
+}
+
+model EmailOutbox {
+  id                     String                  @id @db.Uuid
+  userId                 String                  @map("user_id") @db.Uuid
+  messageType            String                  @map("message_type") @db.VarChar(32)
+  status                 String                  @default("pending") @db.VarChar(16)
+  attemptCount           Int                     @default(0) @map("attempt_count") @db.SmallInt
+  maxAttempts            Int                     @default(5) @map("max_attempts") @db.SmallInt
+  nextAttemptAt          DateTime                @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  leaseOwner             String?                 @map("lease_owner") @db.VarChar(128)
+  leaseExpiresAt         DateTime?               @map("lease_expires_at") @db.Timestamptz(6)
+  payloadCiphertext      Bytes?                  @map("payload_ciphertext") @db.ByteA
+  payloadNonce           Bytes?                  @map("payload_nonce") @db.ByteA
+  wrappedDataKey         Bytes?                  @map("wrapped_data_key") @db.ByteA
+  encryptionKeyId        String?                 @map("encryption_key_id") @db.VarChar(128)
+  encryptionKeyVersion   String?                 @map("encryption_key_version") @db.VarChar(64)
+  payloadExpiresAt       DateTime                @map("payload_expires_at") @db.Timestamptz(6)
+  payloadPurgedAt        DateTime?               @map("payload_purged_at") @db.Timestamptz(6)
+  lastErrorCode          String?                 @map("last_error_code") @db.VarChar(64)
+  createdAt              DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  sentAt                 DateTime?               @map("sent_at") @db.Timestamptz(6)
+  finishedAt             DateTime?               @map("finished_at") @db.Timestamptz(6)
+  user                   User                    @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  emailVerificationToken EmailVerificationToken?
+  passwordResetToken     PasswordResetToken?
+
+  @@index([status, nextAttemptAt], map: "email_outbox_status_next_attempt_idx")
+  @@index([userId, createdAt(sort: Desc)], map: "email_outbox_user_created_idx")
+  @@index([status, leaseExpiresAt], map: "email_outbox_status_lease_idx")
+  @@map("email_outbox")
+  @@schema("auth")
+}
+
+model AuditEvent {
+  id           String    @id @db.Uuid
+  actorUserId  String?   @map("actor_user_id") @db.Uuid
+  targetUserId String?   @map("target_user_id") @db.Uuid
+  sessionId    String?   @map("session_id") @db.Uuid
+  eventType    String    @map("event_type") @db.VarChar(64)
+  outcome      String    @db.VarChar(16)
+  occurredAt   DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  requestId    String?   @map("request_id") @db.VarChar(64)
+  metadata     Json      @default("{}") @db.JsonB
+  actorUser    User?     @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  targetUser   User?     @relation("AuditTarget", fields: [targetUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  session      Session?  @relation(fields: [sessionId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([occurredAt(sort: Desc)], map: "audit_events_occurred_idx")
+  @@index([actorUserId, occurredAt(sort: Desc)], map: "audit_events_actor_occurred_idx")
+  @@index([targetUserId, occurredAt(sort: Desc)], map: "audit_events_target_occurred_idx")
+  @@index([sessionId, occurredAt(sort: Desc)], map: "audit_events_session_occurred_idx")
+  @@index([eventType, occurredAt(sort: Desc)], map: "audit_events_type_occurred_idx")
+  @@map("audit_events")
+  @@schema("auth")
+}
+
+/// Fixed-window rate-limit counters shared by all Backend instances (ch.47).
+/// Written only through raw SQL in src/common/rate-limit.ts.
+model RateLimitBucket {
+  name         String   @db.VarChar(64)
+  keyHash      Bytes    @map("key_hash")
+  count        Int
+  windowEndsAt DateTime @map("window_ends_at") @db.Timestamptz(6)
+
+  @@id([name, keyHash], map: "rate_limit_buckets_pkey")
+  @@index([windowEndsAt], map: "rate_limit_buckets_window_ends_idx")
+  @@map("rate_limit_buckets")
+  @@schema("auth")
+}
+
+// ---------------------------------------------------------------------------
+// Menu-recommendation domain (schema "app"). Recipes themselves stay in the ML
+// artifacts and are referenced by their Food.com integer ID.
+// ---------------------------------------------------------------------------
+
+model UserProfile {
+  userId              String   @id @map("user_id") @db.Uuid
+  displayName         String?  @map("display_name") @db.VarChar(80)
+  dietaryFlags        String[] @default([]) @map("dietary_flags") @db.VarChar(32)
+  cuisines            String[] @default([]) @db.VarChar(40)
+  favoriteIngredients String[] @default([]) @map("favorite_ingredients") @db.VarChar(60)
+  excludedIngredients String[] @default([]) @map("excluded_ingredients") @db.VarChar(60)
+  maxCookMinutes      Int?     @map("max_cook_minutes") @db.SmallInt
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@map("user_profiles")
+  @@schema("app")
+}
+
+model HealthProfile {
+  userId              String   @id @map("user_id") @db.Uuid
+  gender              String   @db.VarChar(8)
+  age                 Int      @db.SmallInt
+  heightCm            Float    @map("height_cm")
+  weightKg            Float    @map("weight_kg")
+  activityLevel       String   @map("activity_level") @db.VarChar(16)
+  goal                String   @db.VarChar(16)
+  bmi                 Float
+  bmiCategory         String   @map("bmi_category") @db.VarChar(16)
+  bodyFatPercentage   Float    @map("body_fat_percentage")
+  bodyFatCategory     String   @map("body_fat_category") @db.VarChar(16)
+  bmrKcal             Int      @map("bmr_kcal")
+  tdeeKcal            Int      @map("tdee_kcal")
+  targetDailyCalories Int      @map("target_daily_calories")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@map("health_profiles")
+  @@schema("app")
+}
+
+model RecipeRating {
+  id        String   @id @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  recipeId  Int      @map("recipe_id")
+  rating    Int      @db.SmallInt
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([userId, recipeId], map: "recipe_ratings_user_recipe_key")
+  @@index([userId, updatedAt(sort: Desc)], map: "recipe_ratings_user_updated_idx")
+  @@index([recipeId], map: "recipe_ratings_recipe_idx")
+  @@map("recipe_ratings")
+  @@schema("app")
+}
+
+/// Anonymous 7-day trial (chapter 33). Only the SHA-256 of the guest token is
+/// stored; no e-mail, IP address or body metric.
+model GuestSession {
+  id          String     @id @db.Uuid
+  tokenHash   Bytes      @unique(map: "guest_sessions_token_hash_key") @map("token_hash") @db.ByteA
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt   DateTime   @map("expires_at") @db.Timestamptz(6)
+  lastSeenAt  DateTime   @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  /// Food preferences sent with the guest's last meal-plan request.
+  preferences Json       @default("{}") @db.JsonB
+  mealPlans   MealPlan[]
+
+  @@index([expiresAt], map: "guest_sessions_expires_idx")
+  @@map("guest_sessions")
+  @@schema("app")
+}
+
+model MealPlan {
+  id                  String         @id @db.Uuid
+  /// Exactly one owner: an account (user_id) or a guest session (guest_session_id).
+  userId              String?        @map("user_id") @db.Uuid
+  guestSessionId      String?        @map("guest_session_id") @db.Uuid
+  startDate           DateTime       @map("start_date") @db.Date
+  days                Int            @db.SmallInt
+  mealsPerDay         Int            @map("meals_per_day") @db.SmallInt
+  targetDailyCalories Int            @map("target_daily_calories")
+  goal                String         @db.VarChar(16)
+  strategy            String         @db.VarChar(32)
+  /// Daily macro ranges and limits used to build the plan (null for custom calorie plans).
+  nutritionTargets    Json?          @map("nutrition_targets")
+  /// Preference filters the plan was built with (dietary flags, excluded ingredients, ...);
+  /// meal swaps reuse them. Null for plans created before this column existed.
+  preferenceFilters   Json?          @map("preference_filters")
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user                User?          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  guestSession        GuestSession?  @relation(fields: [guestSessionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  items               MealPlanItem[]
+
+  @@index([userId, createdAt(sort: Desc)], map: "meal_plans_user_created_idx")
+  @@index([guestSessionId, createdAt(sort: Desc)], map: "meal_plans_guest_created_idx")
+  @@map("meal_plans")
+  @@schema("app")
+}
+
+model MealPlanItem {
+  id             String   @id @db.Uuid
+  mealPlanId     String   @map("meal_plan_id") @db.Uuid
+  dayIndex       Int      @map("day_index") @db.SmallInt
+  position       Int      @db.SmallInt
+  slot           String   @db.VarChar(16)
+  recipeId       Int      @map("recipe_id")
+  recipeName     String   @map("recipe_name") @db.VarChar(300)
+  category       String?  @db.VarChar(32)
+  /// Per serving (Food.com); the item is eaten as `servings` portions.
+  calories       Float?
+  /// 0.5, 1, 1.5 or 2 portions (CHECK constraint in migration 20261130090000).
+  servings       Float    @default(1)
+  targetCalories Int      @map("target_calories")
+  proteinPdv     Float?   @map("protein_pdv")
+  fatPdv         Float?   @map("fat_pdv")
+  carbohydratesPdv Float? @map("carbohydrates_pdv")
+  saturatedFatPdv  Float? @map("saturated_fat_pdv")
+  sodiumPdv      Float?   @map("sodium_pdv")
+  score          Float?
+  mealPlan       MealPlan @relation(fields: [mealPlanId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([mealPlanId, dayIndex, position], map: "meal_plan_items_plan_day_position_key")
+  @@map("meal_plan_items")
+  @@schema("app")
+}

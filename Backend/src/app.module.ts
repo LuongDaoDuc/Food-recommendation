@@ -1,0 +1,39 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { join } from 'node:path';
+import { AdminModule } from './admin/admin.module';
+import { AuthModule } from './auth/auth.module';
+import { validateEnvironment } from './config/environment.validation';
+import { HealthModule } from './health/health.module';
+import { MealPlansModule } from './meal-plans/meal-plans.module';
+import { NutritionModule } from './nutrition/nutrition.module';
+import { PrismaModule } from './prisma/prisma.module';
+import { ProfilesModule } from './profiles/profiles.module';
+import { RecipesModule } from './recipes/recipes.module';
+import { RecommendationsModule } from './recommendations/recommendations.module';
+
+const isLocalDevelopment =
+  process.env.NODE_ENV === undefined ||
+  process.env.NODE_ENV === 'development';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      envFilePath: join(__dirname, '..', '..', '.env'),
+      ignoreEnvFile: !isLocalDevelopment,
+      cache: true,
+      validate: validateEnvironment,
+    }),
+    PrismaModule,
+    AuthModule,
+    HealthModule,
+    NutritionModule,
+    ProfilesModule,
+    RecipesModule,
+    RecommendationsModule,
+    MealPlansModule,
+    AdminModule,
+  ],
+})
+export class AppModule {}

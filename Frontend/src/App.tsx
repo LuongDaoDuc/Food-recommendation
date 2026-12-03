@@ -1,0 +1,200 @@
+import { Fragment, ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import { Link, Navigate, NavLink, NavLinkProps, Outlet, Route, Routes, useLocation } from 'react-router';
+import { Role, useAuth } from './auth/AuthProvider';
+import { ChunkErrorBoundary, page } from './lazy';
+import { PageTitle, useFocusOnNavigation } from './pageTitle';
+import { GuestBanner } from './pages/GuestBanner';
+import { HomePage } from './pages/HomePage';
+import { errorText } from './ui';
+
+// Home (the landing page) and the layout stay in the entry chunk; every other
+// page is a separate chunk loaded when its route is first rendered (ch.41).
+// Guarded pages render inside RequireRole, so their chunk is only requested
+// once the role check passes: an anonymous visitor never downloads Admin code.
+// The scripts/bundle-report.mjs regex reads these `const X = page(() => import('./…'), …)` lines.
+const LoginPage = page(() => import('./pages/AuthPages'), 'LoginPage');
+const RegisterPage = page(() => import('./pages/AuthPages'), 'RegisterPage');
+const VerifyEmailPage = page(() => import('./pages/AuthPages'), 'VerifyEmailPage');
+const ForgotPasswordPage = page(() => import('./pages/AuthPages'), 'ForgotPasswordPage');
+const ResetPasswordPage = page(() => import('./pages/AuthPages'), 'ResetPasswordPage');
+const RecipesPage = page(() => import('./pages/RecipesPage'), 'RecipesPage');
+const RecipeDetailPage = page(() => import('./pages/RecipesPage'), 'RecipeDetailPage');
+const RecommendationsPage = page(() => import('./pages/RecommendationsPage'), 'RecommendationsPage');
+const MealPlansPage = page(() => import('./pages/MealPlansPage'), 'MealPlansPage');
+const MealPlanDetailPage = page(() => import('./pages/MealPlansPage'), 'MealPlanDetailPage');
+const ProfilePage = page(() => import('./pages/ProfilePage'), 'ProfilePage');
+const AccountPage = page(() => import('./pages/AccountPage'), 'AccountPage');
+const AdminPage = page(() => import('./pages/AdminPage'), 'AdminPage');
+const AdminUserPage = page(() => import('./pages/AdminPage'), 'AdminUserPage');
+
+/** Nav link that starts downloading its page chunk on hover/focus/touch. */
+function Nav({ preload, ...props }: NavLinkProps & { preload?: () => Promise<unknown> }) {
+  // A failed prefetch is ignored here; rendering the page retries and shows the error.
+  const warm = preload ? () => void preload().catch(() => {}) : undefined;
+  return <NavLink {...props} onMouseEnter={warm} onFocus={warm} onTouchStart={warm} />;
+}
+
+/** Which roles may open a page; admin also has every user page (as on the Backend). */
+function RequireRole({ allow, children }: { allow: Role[]; children: ReactNode }) {
+  const { ready, role, checkError } = useAuth();
+  const location = useLocation();
+  if (!ready) return <p className="muted">Checking your session…</p>;
+  const ok = allow.includes(role) || (role === 'admin' && allow.includes('user'));
+  if (ok) return <>{children}</>;
+  // Not known to be signed out: do not send them to /login (see SessionNotices).
+  if (checkError) return <p className="muted">This page opens once your session has been checked.</p>;
+  const from = location.pathname + location.search;
+  if (role === 'anonymous') return <Navigate to="/login" replace state={{ from }} />;
+  if (role === 'guest') {
+    return (
+      <p>
+        This page needs an account. <Link to="/login" state={{ from }}>Sign in</Link> or{' '}
+        <Link to="/register">create an account</Link>.
+      </p>
+    );
+  }
+  return <p className="error">You do not have permission to open this page.</p>;
+}
+
+const END_TRIAL_QUESTION = 'End your trial? Your trial meal plans will be permanently deleted.';
+
+/** Messages about the session itself, above every page. */
+function SessionNotices() {
+  const { checkError, checkSession, switchedTo, dismissSwitch } = useAuth();
+  const [checking, setChecking] = useState(false);
+  const retry = async () => {
+    setChecking(true);
+    await checkSession();
+    setChecking(false);
+  };
+  return (
+    <>
+      {Boolean(checkError) && (
+        <div className="banner warn" role="alert">
+          We could not check whether you are signed in. {errorText(checkError)}{' '}
+          <button type="button" className="link" disabled={checking} onClick={() => void retry()}>Check again</button>
+        </div>
+      )}
+      {switchedTo && (
+        <div className="banner warn" role="alert">
+          The account was changed in another tab. You are now signed in as {switchedTo}. Changes you had not saved
+          for the previous account were discarded.{' '}
+          <button type="button" className="link" onClick={dismissSwitch}>Dismiss</button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Layout() {
+  const { role, user, logout, endGuest, pageKey } = useAuth();
+  const [leaving, setLeaving] = useState(false);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
+  useEffect(() => setLeaveError(null), [role, user?.email]);
+  const leave = async (action: () => Promise<void>, failed: string) => {
+    setLeaving(true);
+    setLeaveError(null);
+    try {
+      await action();
+    } catch (error) {
+      setLeaveError(`${failed} ${errorText(error)}`);
+    } finally {
+      setLeaving(false);
+    }
+  };
+  const signOut = () => leave(logout, 'Sign-out failed. You are still signed in on this browser.');
+  const endTrial = async () => {
+    if (confirm(END_TRIAL_QUESTION)) await leave(endGuest, 'Your trial was not ended.');
+  };
+  const { pathname } = useLocation();
+  const main = useRef<HTMLElement>(null);
+  useFocusOnNavigation(main);
+  return (
+    <>
+      <header className="topbar">
+        <NavLink to="/" className="brand">
+          {/* A nutrition-label panel: heavy rule under the title, then rows. */}
+          <svg className="brand-mark" viewBox="0 0 26 26" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="23" height="23" rx="3" fill="#fff" stroke="#1a1f1c" strokeWidth="2" />
+            <rect x="5.5" y="6" width="15" height="3.2" fill="#1a1f1c" />
+            <rect x="5.5" y="12" width="15" height="1.4" fill="#1a1f1c" />
+            <rect x="5.5" y="15.6" width="10" height="1.4" fill="#23704a" />
+            <rect x="5.5" y="19.2" width="12.5" height="1.4" fill="#1a1f1c" />
+          </svg>
+          Food Recommender
+        </NavLink>
+        <nav>
+          {role !== 'anonymous' && <Nav to="/recommendations" preload={RecommendationsPage.preload}>Recommendations</Nav>}
+          {role !== 'anonymous' && <Nav to="/meal-plans" preload={MealPlansPage.preload}>Meal plans</Nav>}
+          <Nav to="/recipes" preload={RecipesPage.preload}>Recipes</Nav>
+          {(role === 'user' || role === 'admin') && <Nav to="/profile" preload={ProfilePage.preload}>Profile</Nav>}
+          {(role === 'user' || role === 'admin') && <Nav to="/account" preload={AccountPage.preload}>Account</Nav>}
+          {role === 'admin' && <Nav to="/admin" preload={AdminPage.preload}>Admin</Nav>}
+        </nav>
+        <div className="who">
+          {user ? (
+            <>
+              <span>{user.email}</span>
+              <button type="button" disabled={leaving} onClick={() => void signOut()}>Sign out</button>
+            </>
+          ) : role === 'guest' ? (
+            <>
+              <span className="badge">Guest</span>
+              <NavLink to="/login">Sign in</NavLink>
+              <button type="button" disabled={leaving} onClick={() => void endTrial()}>End trial</button>
+            </>
+          ) : (
+            <>
+              <NavLink to="/login">Sign in</NavLink>
+              <NavLink to="/register">Register</NavLink>
+            </>
+          )}
+        </div>
+      </header>
+      <SessionNotices />
+      {leaveError && <div className="banner warn" role="alert">{leaveError}</div>}
+      {role === 'guest' && <GuestBanner />}
+      <main ref={main} tabIndex={-1}>
+        {/* Reset on navigation: a failed chunk on one page does not stick to the next. */}
+        <ChunkErrorBoundary resetKey={pathname}>
+          <Suspense fallback={<p className="muted" role="status">Loading page…</p>}>
+            <Fragment key={pageKey}><Outlet /></Fragment>
+          </Suspense>
+        </ChunkErrorBoundary>
+      </main>
+    </>
+  );
+}
+
+const ANY_SESSION: Role[] = ['guest', 'user'];
+
+export function App() {
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<HomePage />} />
+        <Route path="login" element={<LoginPage />} />
+        <Route path="register" element={<RegisterPage />} />
+        <Route path="verify-email" element={<VerifyEmailPage />} />
+        <Route path="forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="reset-password" element={<ResetPasswordPage />} />
+        <Route path="recipes" element={<RecipesPage />} />
+        <Route path="recipes/:id" element={<RecipeDetailPage />} />
+        <Route path="recommendations" element={<RequireRole allow={ANY_SESSION}><RecommendationsPage /></RequireRole>} />
+        <Route path="meal-plans" element={<RequireRole allow={ANY_SESSION}><MealPlansPage /></RequireRole>} />
+        <Route path="meal-plans/:id" element={<RequireRole allow={ANY_SESSION}><MealPlanDetailPage /></RequireRole>} />
+        <Route path="profile" element={<RequireRole allow={['user']}><ProfilePage /></RequireRole>} />
+        <Route path="account" element={<RequireRole allow={['user']}><AccountPage /></RequireRole>} />
+        <Route path="admin" element={<RequireRole allow={['admin']}><AdminPage /></RequireRole>} />
+        <Route path="admin/users/:id" element={<RequireRole allow={['admin']}><AdminUserPage /></RequireRole>} />
+        <Route path="*" element={
+          <section>
+            <PageTitle>Page not found</PageTitle>
+            <p>This address does not match any page. <NavLink to="/recipes">Search recipes</NavLink> or go to the{' '}
+              <NavLink to="/">home page</NavLink>.</p>
+          </section>
+        } />
+      </Route>
+    </Routes>
+  );
+}

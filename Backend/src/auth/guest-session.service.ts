@@ -1,0 +1,109 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { withDatabase } from '../common/prisma-errors';
+import { PrismaService } from '../prisma/prisma.service';
+
+/** Trial period of a guest session (user decision, chapter 33). */
+export const GUEST_TRIAL_MS = 7 * 24 * 60 * 60 * 1000;
+/** Days an expired guest session, no longer usable, is kept before deletion (30 until chapter 82; user decision). */
+export const DEFAULT_GUEST_RETENTION_DAYS = 7;
+export const DAY_MS = 24 * 60 * 60 * 1000;
+
+const TOKEN_PATTERN =
+  /^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/i;
+
+export type GuestValidation =
+  | { status: 'ok'; id: string; expiresAt: Date }
+  | { status: 'expired'; id: string; expiresAt: Date }
+  | { status: 'invalid' };
+
+function sha256(value: string): Uint8Array<ArrayBuffer> {
+  return new Uint8Array(createHash('sha256').update(value, 'utf8').digest());
+}
+
+/**
+ * Guest sessions: an anonymous trial identity stored in app.guest_sessions.
+ * The token "<sessionId>.<secret>" is returned once; only its SHA-256 is
+ * stored. No IP address, e-mail or body metric is kept on the session.
+ */
+@Injectable()
+export class GuestSessionService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async create(now: Date = new Date()): Promise<{ token: string; id: string; expiresAt: Date }> {
+    const id = randomUUID();
+    const token = `${id}.${randomBytes(32).toString('base64url')}`;
+    const expiresAt = new Date(now.getTime() + GUEST_TRIAL_MS);
+    await withDatabase(() =>
+      this.prisma.guestSession.create({
+        data: { id, tokenHash: sha256(token), createdAt: now, lastSeenAt: now, expiresAt },
+      }),
+    );
+    return { token, id, expiresAt };
+  }
+
+  async validate(token: unknown, now: Date = new Date()): Promise<GuestValidation> {
+    if (typeof token !== 'string' || token.length > 200) return { status: 'invalid' };
+    const match = TOKEN_PATTERN.exec(token);
+    if (!match) return { status: 'invalid' };
+    const session = await withDatabase(() =>
+      this.prisma.guestSession.findUnique({
+        where: { id: match[1].toLowerCase() },
+        select: { id: true, tokenHash: true, expiresAt: true, lastSeenAt: true },
+      }),
+    );
+    if (!session) return { status: 'invalid' };
+    const stored = Buffer.from(session.tokenHash);
+    const presented = Buffer.from(sha256(token));
+    if (stored.length !== presented.length || !timingSafeEqual(stored, presented)) {
+      return { status: 'invalid' };
+    }
+    if (session.expiresAt <= now) {
+      return { status: 'expired', id: session.id, expiresAt: session.expiresAt };
+    }
+    // Coarse activity marker (at most one write per minute per session).
+    if (now.getTime() - session.lastSeenAt.getTime() > 60_000) {
+      await withDatabase(() =>
+        this.prisma.guestSession.update({ where: { id: session.id }, data: { lastSeenAt: now } }),
+      );
+    }
+    return { status: 'ok', id: session.id, expiresAt: session.expiresAt };
+  }
+
+  async summary(id: string, now: Date = new Date()) {
+    const session = await withDatabase(() =>
+      this.prisma.guestSession.findUniqueOrThrow({
+        where: { id },
+        select: { createdAt: true, expiresAt: true, _count: { select: { mealPlans: true } } },
+      }),
+    );
+    return {
+      createdAt: session.createdAt.toISOString(),
+      expiresAt: session.expiresAt.toISOString(),
+      remainingSeconds: Math.max(0, Math.floor((session.expiresAt.getTime() - now.getTime()) / 1000)),
+      mealPlans: session._count.mealPlans,
+    };
+  }
+
+  /** End the trial early; the guest's meal plans are deleted with it (ON DELETE CASCADE). */
+  async end(id: string): Promise<void> {
+    await withDatabase(() => this.prisma.guestSession.deleteMany({ where: { id } }));
+  }
+
+  /**
+   * Delete guest sessions whose trial ended more than `retentionDays` ago;
+   * their meal plans go with them (ON DELETE CASCADE). Returns the count.
+   */
+  async purgeExpired(retentionDays: number, now: Date = new Date()): Promise<number> {
+    const cutoff = new Date(now.getTime() - retentionDays * DAY_MS);
+    const deleted = await withDatabase(() =>
+      this.prisma.guestSession.deleteMany({ where: { expiresAt: { lt: cutoff } } }),
+    );
+    return deleted.count;
+  }
+
+  async savePreferences(id: string, preferences: Prisma.InputJsonObject): Promise<void> {
+    await withDatabase(() => this.prisma.guestSession.update({ where: { id }, data: { preferences } }));
+  }
+}

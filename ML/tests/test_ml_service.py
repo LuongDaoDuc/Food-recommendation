@@ -3,6 +3,7 @@ import os
 import shutil
 import socket
 import sqlite3
+import struct
 import sys
 import tempfile
 import threading
@@ -22,7 +23,8 @@ for import_path in (PROJECT_ROOT / 'data' / 'Scripts', PROJECT_ROOT / 'ML' / 'sr
 
 from recommendation.data_loader import merge_extended_catalogue  # noqa: E402
 from recommendation.dedup import copy_rule, ingredient_set, normalized_name  # noqa: E402
-from preprocessing.build_photo_fallbacks import AVOID, DISHES, dish_type  # noqa: E402
+from preprocessing.build_photo_fallbacks import (  # noqa: E402
+    AVOID, DISHES, FAMILY, category_fits, content_words, dish_type, dish_type_anywhere, similar_ok)
 from preprocessing.find_extended_duplicates import find_duplicates  # noqa: E402
 from recommendation.kaggle_catalogue import (  # noqa: E402
     iso_minutes, legacy_name, missing_ingredient_lines, r_list, r_list_length,
@@ -506,10 +508,12 @@ class EngineTests(unittest.TestCase):
             (2, '/dish-photos/soup.jpg', 'dish_type', 'Soup', 'A. Author', 'CC BY 4.0',
              'https://example.org/by', 'https://example.org/soup'),
             (4, 'https://img.example/x.jpg', 'unknown_kind', None, None, None, None, None),
+            (3, 'https://img.example/similar.jpg', 'similar_name', 'Veggie Soup', None, None, None, '/recipes/6'),
         ]
         # ch.84: photos of the kind of dish are hidden unless they are turned on.
         hidden = self._with_extras(photos=photos)
         self.assertIsNone(hidden.recipe_summary(2)['illustration'])
+        self.assertIsNone(hidden.recipe_summary(3)['illustration'])
         self.assertEqual(hidden.recipe_summary(1)['illustration']['kind'], 'same_name')
         engine = self._with_extras(photos=photos, dish_type_photos=True)
         first = engine.recipe_summary(1)
@@ -518,6 +522,8 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(engine.recipe_summary(2)['illustration'], {
             'url': '/dish-photos/soup.jpg', 'kind': 'dish_type', 'title': 'Soup', 'author': 'A. Author',
             'license': 'CC BY 4.0', 'licenseUrl': 'https://example.org/by', 'pageUrl': 'https://example.org/soup'})
+        self.assertEqual(engine.recipe_summary(3)['illustration']['kind'], 'similar_name')  # ch.92
+        self.assertEqual(engine.recipe_summary(3)['illustration']['pageUrl'], '/recipes/6')
         self.assertIsNone(engine.recipe_summary(4)['illustration'])
         self.assertIsNone(engine.recipe_summary(5)['illustration'])
         cache = dict(engine.data_cache)
@@ -526,6 +532,29 @@ class EngineTests(unittest.TestCase):
         own = RecommendationEngine(cache).recipe_summary(1)
         self.assertEqual(own['imageUrl'], 'https://img.example/own.jpg')
         self.assertIsNone(own['illustration'])
+
+    def test_ch92_steps_do_not_mix_up_dishes(self):
+        dishes = json.loads(DISHES.read_text(encoding='utf-8'))
+        phrases = {phrase: dish for dish in dishes for phrase in dish['phrases']}
+        nouns = FAMILY | {phrase for phrase in phrases if ' ' not in phrase}
+
+        def anywhere(name):
+            found = dish_type_anywhere(normalized_name(name), phrases, nouns)
+            return found['slug'] if found else None
+
+        self.assertEqual(anywhere('Easy Chicken Salad Ala Low Fat'), 'chicken-salad')
+        self.assertEqual(anywhere('Chicken With Mushrooms and Provolone'), 'chicken')
+        # Another dish word after it, a "with" before it, or a word its photo contradicts.
+        for name in ('Salmon and Feta Salad', 'Beef Tenderloin With Peanut Sauce', 'Purple Pineapple Drink'):
+            self.assertIsNone(anywhere(name), name)
+        self.assertFalse(category_fits(normalized_name('Purple Pineapple Drink'), 'category-main-dish'))
+        self.assertFalse(category_fits(normalized_name('Orange Gelatin Salad'), 'category-salad'))
+        self.assertTrue(category_fits(normalized_name('Peach Cooler'), 'category-beverage'))
+        ok = lambda query, donor: similar_ok(content_words(query), content_words(donor))  # noqa: E731
+        self.assertTrue(ok('cheese toast ii', 'easy garlic cheese toast'))
+        for query, donor in (('chicken stew', 'chicken potato stew'), ('cheese soup', 'hamburger cheese soup'),
+                             ('fried green tomato', 'fried green beans'), ('purple drink', 'purple cake')):
+            self.assertFalse(ok(query, donor), (query, donor))
 
     def test_dish_type_photos_fit_the_name(self):
         dishes = json.loads(DISHES.read_text(encoding='utf-8'))
@@ -543,12 +572,25 @@ class EngineTests(unittest.TestCase):
                      'Veggie Burgers', 'Fettuccine With Kale Pesto',
                      'Icing for Cupcakes', 'Lime Sherbet Molded Salad', 'Tuna Steaks', 'Pancake Syrup', ''):
             self.assertIsNone(slug(name), name)
+        # ch.90: broad types, still not for what clearly differs (those get the category photo).
+        self.assertEqual(slug('Garlic White Cheese Sauce'), 'sauce')
+        self.assertEqual(slug('Two Cheese Tossed Salad'), 'salad')
+        for name in ('Walnut Cookies No Eggs', 'Tuna Salad', 'Vegan Chicken', 'Chicken Pot Pie Soup',
+                     'Cornbread Dressing', 'Spring Rolls'):
+            self.assertNotIn(slug(name), ('eggs', 'salad', 'chicken', 'pie', 'dressing', 'rolls'), name)
+        # One photo for each catalogue category but 'other' (it gets the main_dish photo).
+        categories = {dish['category'] for dish in dishes if dish.get('category')}
+        self.assertEqual(categories, {'main_dish', 'dessert', 'condiment', 'appetizer', 'beverage', 'soup',
+                                      'side_dish', 'breakfast', 'salad', 'bread'})
+        self.assertTrue(all(not dish['phrases'] for dish in dishes if dish.get('category')))
         # Every photo has its file, and what its licence asks to show.
         public = Path(__file__).resolve().parents[2] / 'Frontend' / 'public'
         for dish in dishes:
             self.assertTrue((public / dish['file'].lstrip('/')).is_file(), dish['slug'])
             self.assertTrue(dish['author'] and dish['title'] and dish['license'], dish['slug'])
-            self.assertTrue(dish['pageUrl'].startswith('https://commons.wikimedia.org/'), dish['slug'])
+            # Commons (ch.74) or, through Openverse, Flickr (ch.90).
+            self.assertTrue(dish['pageUrl'].startswith(('https://commons.wikimedia.org/', 'https://www.flickr.com/')),
+                            dish['slug'])
             if dish['license'] != 'Public domain':
                 self.assertRegex(dish['licenseUrl'], r'^https?://creativecommons\.org/', dish['slug'])
         self.assertEqual(set(AVOID) - {dish['slug'] for dish in dishes}, set())
@@ -561,9 +603,114 @@ class EngineTests(unittest.TestCase):
                 handle.write('not a database')
             extras = RecipeExtras(broken, os.path.join(folder, 'missing.sqlite'))
             self.assertFalse(extras.has_lines or extras.has_photos)
+            broken_micros = RecipeExtras(micronutrients_path=broken)
+            self.assertFalse(broken_micros.has_micronutrients)
+            self.assertIsNone(broken_micros.micronutrients(1))
             self.assertIsNone(extras.lines(1))
             self.assertIsNone(extras.photo(1))
             self.assertEqual(extras.recovered_lines(), {})
+
+    def test_estimated_micronutrients_only_for_trusted_recipes(self):
+        # ch.101: USDA FoodData Central estimate, shown only with trusted = 1.
+        from recommendation.recipe_extras import MICRONUTRIENT_COLUMNS, RecipeExtras
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, 'micros.sqlite')
+        columns = ['sodium_mg'] + [column for column, _ in MICRONUTRIENT_COLUMNS]
+        db = sqlite3.connect(path)
+        db.execute('CREATE TABLE micros (id INTEGER PRIMARY KEY, trusted INTEGER, used_keys INTEGER, '
+                   'unmatched_lines INTEGER, method TEXT, {})'.format(
+                       ', '.join(c + ' REAL' for c in columns)))
+        values = [500.0, 123.456, 0.0, None] + [1.23456] * (len(columns) - 4)
+        marks = ', '.join('?' * (5 + len(columns)))
+        db.execute('INSERT INTO micros VALUES ({})'.format(marks), [1, 1, 9, 0, 'baked'] + values)
+        db.execute('INSERT INTO micros VALUES ({})'.format(marks), [2, 0, 9, 0, None] + values)
+        db.commit()
+        db.close()
+        extras = RecipeExtras(micronutrients_path=path)
+        self.addCleanup(extras._micros.close)
+        cache = build_cache()
+        cache['recipe_extras'] = extras
+        engine = RecommendationEngine(cache)
+        first = engine.get_recipe(1)['estimatedMicronutrients']
+        self.assertEqual(first['source'], 'usda_fdc_estimate')
+        amounts = first['perServing']
+        self.assertNotIn('sodium', amounts)  # Food.com publishes sodium
+        self.assertEqual(amounts['vitaminA'], 123.0)
+        self.assertEqual(amounts['vitaminC'], 0.0)
+        self.assertIsNone(amounts['vitaminD'])
+        self.assertEqual(amounts['potassium'], 1.23)
+        self.assertIsNone(engine.get_recipe(2)['estimatedMicronutrients'])
+        self.assertIsNone(engine.get_recipe(3)['estimatedMicronutrients'])
+        self.assertNotIn('estimatedMicronutrients', engine.recipe_summary(1))
+        self.assertTrue(engine.status()['micronutrientEstimates'])
+        self.assertIsNone(self.engine.get_recipe(1)['estimatedMicronutrients'])
+        # ch.102: meal plan candidates carry it only when asked, trusted only.
+        plain = engine.profile_recommendations({'limit': 50})
+        self.assertTrue(all('estimatedMicronutrients' not in item for item in plain))
+        listed = engine.profile_recommendations({'limit': 50, 'includeMicronutrients': True})
+        self.assertEqual([item['id'] for item in listed], [item['id'] for item in plain])
+        by_id = {item['id']: item['estimatedMicronutrients'] for item in listed}
+        self.assertEqual(by_id[1], first)
+        self.assertIsNone(by_id[2])
+        self.assertTrue(all(value is None for key, value in by_id.items() if key != 1))
+        self.assertEqual(set(extras.micronutrients_many([2, 1, 1, 99])), {1})
+        self.assertEqual(self.engine.extras.micronutrients_many([1]), {})
+        with self.assertRaises(EngineInputError):
+            engine.profile_recommendations({'limit': 5, 'includeMicronutrients': 'yes'})
+        batch = engine.recipes_by_ids({'recipeIds': [2, 1], 'includeMicronutrients': True})
+        self.assertEqual([item['estimatedMicronutrients'] for item in batch], [None, first])
+        self.assertNotIn('estimatedMicronutrients', engine.recipes_by_ids({'recipeIds': [1]})[0])
+        with self.assertRaises(EngineInputError):
+            engine.recipes_by_ids({'recipeIds': [1], 'includeMicronutrients': 1})
+
+    def test_micronutrient_rich_candidates_follow_the_usual_list(self):
+        # ch.110: extra trusted recipes richest in the person's needs are added
+        # after the usual list, which stays as it was.
+        from recommendation.recipe_extras import MICRONUTRIENT_COLUMNS, RecipeExtras
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, 'micros.sqlite')
+        columns = ['sodium_mg'] + [column for column, _ in MICRONUTRIENT_COLUMNS]
+        db = sqlite3.connect(path)
+        db.execute('CREATE TABLE micros (id INTEGER PRIMARY KEY, trusted INTEGER, used_keys INTEGER, '
+                   'unmatched_lines INTEGER, method TEXT, {})'.format(', '.join(c + ' REAL' for c in columns)))
+        marks = ', '.join('?' * (5 + len(columns)))
+        vitamin_c = columns.index('vitamin_c_mg')
+        # recipe id: (trusted, vitamin C mg per serving)
+        for recipe_id, (trusted, amount) in {4: (1, 5.0), 8: (1, 80.0), 10: (1, 40.0), 14: (0, 500.0),
+                                             20: (1, None)}.items():
+            values = [None] * len(columns)
+            values[vitamin_c] = amount
+            db.execute('INSERT INTO micros VALUES ({})'.format(marks), [recipe_id, trusted, 9, 0, None] + values)
+        db.commit()
+        db.close()
+        extras = RecipeExtras(micronutrients_path=path)
+        self.addCleanup(extras._micros.close)
+        cache = build_cache()
+        cache['recipe_extras'] = extras
+        engine = RecommendationEngine(cache)
+        self.assertEqual(extras.trusted_ids(), frozenset({4, 8, 10, 20}))
+        usual = [item['id'] for item in engine.profile_recommendations({'limit': 3})]
+        request = {'limit': 3, 'micronutrientRich': {'limit': 2, 'needs': {'vitaminC': 90}}}
+        items = engine.profile_recommendations(request)
+        listed = [item['id'] for item in items]
+        self.assertEqual(listed[:3], usual)
+        self.assertEqual([bool(item.get('micronutrientRich')) for item in items],
+                         [False] * 3 + [True] * (len(items) - 3))
+        extra = [recipe_id for recipe_id in listed[3:]]
+        self.assertTrue(set(extra) <= {4, 8, 10, 20})
+        self.assertNotIn(14, listed[3:])  # not trusted, however rich
+        richest = [recipe_id for recipe_id in (8, 10) if recipe_id not in usual]
+        self.assertEqual(extra[:len(richest)], richest)
+        self.assertEqual(len(listed), len(set(listed)))
+        for bad in ('yes', {'limit': 2}, {'limit': 2, 'needs': {}}, {'limit': 2, 'needs': {'sodium': 1}},
+                    {'limit': 2, 'needs': {'vitaminC': 0}}, {'limit': 0, 'needs': {'vitaminC': 90}}):
+            with self.assertRaises(EngineInputError):
+                engine.profile_recommendations({'limit': 3, 'micronutrientRich': bad})
+        self.assertEqual(self.engine.extras.trusted_ids(), frozenset())
+        plain = [item['id'] for item in self.engine.profile_recommendations(request)]
+        self.assertEqual(plain, [item['id'] for item in self.engine.profile_recommendations({'limit': 3})])
 
     def test_svd_strategy_also_uses_the_calorie_target(self):
         # ch.71: only blend_rrf used targetCaloriesPerMeal before.
@@ -1232,6 +1379,52 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.request('/recipes/x')[0], 400)
         self.assertEqual(self.request('/recipes?q=veggie&limit=2')[0], 200)
         self.assertEqual(self.request('/nothing')[0], 404)
+
+    def test_posts_log_how_long_they_took(self):
+        with self.assertLogs('ml_service', level='INFO') as logs:
+            status, _ = self.request('/recommendations/profile', {'limit': 3})
+        self.assertEqual(status, 200)
+        self.assertTrue(any(
+            'POST /recommendations/profile: HTTP 200 in ' in line and '(3 items)' in line
+            for line in logs.output
+        ), logs.output)
+
+    def test_a_client_that_stopped_waiting_gives_one_warning(self):
+        # The Backend gives up after 15 s; the answer used to end in a traceback.
+        engine = self.holder.get()[0]
+        started, answered = threading.Event(), threading.Event()
+
+        def slow(payload):
+            started.set()
+            time.sleep(0.5)
+            answered.set()
+            return []
+
+        engine.profile_recommendations = slow
+        try:
+            with self.assertLogs('ml_service', level='WARNING') as logs:
+                connection = socket.create_connection(self.server.server_address, timeout=5)
+                body = b'{"limit": 3}'
+                connection.sendall(
+                    b'POST /recommendations/profile HTTP/1.1\r\nHost: x\r\n'
+                    b'X-Service-Token: secret-token\r\nContent-Type: application/json\r\n'
+                    + b'Content-Length: %d\r\n\r\n' % len(body) + body
+                )
+                self.assertTrue(started.wait(5))
+                # Close with a reset, as a client that aborts its request does.
+                connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+                connection.close()
+                self.assertTrue(answered.wait(5))
+                deadline = time.time() + 5
+                while time.time() < deadline and not any('closed the connection' in line for line in logs.output):
+                    time.sleep(0.05)
+            self.assertTrue(any(
+                'POST /recommendations/profile: the client closed the connection after' in line
+                for line in logs.output
+            ), logs.output)
+        finally:
+            del engine.profile_recommendations
+        self.assertEqual(self.request('/recommendations/profile', {'limit': 3})[0], 200)
 
     def test_connections_that_arrive_together_are_not_refused(self):
         # ch.84: nothing accepts here, so only the waiting queue decides.

@@ -63,6 +63,13 @@ describe('AuthService.resendVerification', () => {
     expect(Buffer.from(stored.tokenHash)).toEqual(createHash('sha256').update(message.rawToken).digest());
     expect(stored.outboxId).toBe(message.id);
     expect(stored.expiresAt.getTime() - NOW.getTime()).toBe(24 * 60 * 60 * 1000);
+    expect(message.language).toBeUndefined(); // English
+  });
+
+  it('passes the language of the page on to the e-mail (ch.95)', async () => {
+    await service.resendVerification('alice@example.com', 'vi');
+    const message = outbox.enqueueVerification.mock.calls[0][1] as VerificationEmailMessage;
+    expect(message.language).toBe('vi');
   });
 
   it.each([

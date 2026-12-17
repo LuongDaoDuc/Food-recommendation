@@ -37,6 +37,7 @@ import {
   MealPlanListDto,
   MealPlanPhotosDto,
   ReplaceItemDto,
+  ReplaceSideFoodDto,
   SetServingsDto,
 } from './dto/meal-plan.dto';
 import { MealPlansService } from './meal-plans.service';
@@ -48,7 +49,7 @@ const uuidPipe = new ParseUUIDPipe({ version: '4' });
 @ApiUnauthorizedResponse({ description: 'Missing or invalid access token.' })
 @ApiServiceUnavailableResponse({ description: 'Database or recommendation service unavailable.' })
 @ApiSecurity('guest')
-@ApiForbiddenResponse({ description: 'guest_expired: the 7-day guest trial has ended.' })
+@ApiForbiddenResponse({ description: 'guest_expired: the 3-day guest trial has ended.' })
 @Access('guest', 'user')
 @Controller('meal-plans')
 export class MealPlansController {
@@ -58,7 +59,7 @@ export class MealPlansController {
   @UseGuards(RateLimitGuard)
   @RateLimit(ML_RATE_LIMITS.createPlan)
   @ApiOperation({
-    summary: 'Generate and store a calorie-balanced meal plan (1-7 days, 3-6 meals/day)',
+    summary: 'Generate and store a calorie-balanced meal plan (1-7 days for accounts, 1-3 for guests; 3-6 meals/day)',
   })
   @ApiCreatedResponse({ type: MealPlanDto })
   @ApiUnprocessableEntityResponse({
@@ -140,6 +141,32 @@ export class MealPlansController {
     @Body() input: ReplaceItemDto,
   ): Promise<MealPlanDto> {
     return this.mealPlansService.replaceItem(principal, id, itemId, input.recipeId);
+  }
+
+  @Post(':id/side-foods/replace')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(ML_RATE_LIMITS.swapDish)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Swap one side food of a day for another that keeps the day on its targets (ch.114)',
+    description: 'The day stays within its calorie tolerance and upper limits and misses no target it meets now; '
+      + 'among the foods that pass, the one covering most of the missing vitamins and minerals is chosen.',
+  })
+  @ApiOkResponse({ type: MealPlanDto })
+  @ApiNotFoundResponse({ description: 'Meal plan not found.' })
+  @ApiBadRequestResponse({ description: 'dayIndex or key is not valid.' })
+  @ApiUnprocessableEntityResponse({ description: 'no_alternative_side_food: no other side food keeps the day on target.' })
+  @ApiConflictResponse({
+    description: 'meal_plan_changed: the day no longer has this side food, or another request changed the day '
+      + 'during the swap; reload it. meal_plan_filters_missing: the plan was made before its food restrictions '
+      + 'were saved.',
+  })
+  replaceSideFood(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: ReplaceSideFoodDto,
+  ): Promise<MealPlanDto> {
+    return this.mealPlansService.replaceSideFood(principal, id, input.dayIndex, input.key);
   }
 
   @Patch(':id/items/:itemId')

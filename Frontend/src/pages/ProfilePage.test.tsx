@@ -21,13 +21,13 @@ describe('Health profile: empty number fields (#7)', () => {
     render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><ProfilePage /></QueryClientProvider></MemoryRouter>);
   });
   // The form opens once the server has said that there is no profile yet (L17).
-  beforeEach(async () => { await screen.findByLabelText('Weight (kg)'); });
+  beforeEach(async () => { await screen.findByLabelText('Weight (kg, 30–300)'); });
   const click = async (name: string) => {
     fireEvent.click(screen.getByRole('button', { name }));
     await new Promise((resolve) => setTimeout(resolve, 20));
   };
 
-  it.each(['Age (18–45)', 'Height (cm)', 'Weight (kg)'])('keeps "%s" empty and sends neither Preview nor Save', async (name) => {
+  it.each(['Age (18–45)', 'Height (cm, 120–230)', 'Weight (kg, 30–300)'])('keeps "%s" empty and sends neither Preview nor Save', async (name) => {
     const input = screen.getByLabelText(name) as HTMLInputElement;
     fireEvent.change(input, { target: { value: '' } });
     expect.soft(input.value).toBe('');
@@ -44,7 +44,7 @@ describe('Health profile: empty number fields (#7)', () => {
   });
 
   it('previews the number typed after the field was emptied', async () => {
-    const input = screen.getByLabelText('Weight (kg)');
+    const input = screen.getByLabelText('Weight (kg, 30–300)');
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.change(input, { target: { value: '60.5' } });
     await click('Preview');
@@ -76,11 +76,12 @@ describe('Health profile: loading, saving and previewing (L12, L17, ch.84)', () 
     const goal = await screen.findByLabelText(/^Goal/) as HTMLSelectElement;
     expect([...goal.options].map((o) => o.text)).toEqual([
       'Lose weight (−500 kcal/day)', 'Lose weight (mild, −250 kcal/day)', 'Maintain weight (TDEE ±5%)',
-      'Gain weight (mild, +250 kcal/day)', 'Gain weight (+500 kcal/day)',
+      // the saved profile is overweight: weight gain is greyed out
+      'Gain weight (mild, +250 kcal/day) (not available for your BMI)', 'Gain weight (+500 kcal/day) (not available for your BMI)',
     ]);
     expect(document.querySelector('[data-daily-needs]')?.textContent)
-      .toBe('Calories you use per day (TDEE): 2000 kcal. Target with this goal: 2100 kcal/day. '
-        + 'Meal plans aim for 1995–2205 kcal/day (±5%).');
+      .toBe('Calories you use per day (TDEE): 2,000 kcal. Target with this goal: 2,100 kcal/day. '
+        + 'Meal plans aim for 1,995–2,205 kcal/day (±5%).');
     expect(screen.getByRole('link', { name: 'Create a meal plan' }).getAttribute('href')).toBe('/meal-plans');
     // Edited values have no calculated numbers until Preview.
     fireEvent.change(goal, { target: { value: 'gain_weight' } });
@@ -92,7 +93,7 @@ describe('Health profile: loading, saving and previewing (L12, L17, ch.84)', () 
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(screen.queryByRole('button', { name: 'Save profile' })).toBeNull();
-    expect((await screen.findByLabelText('Weight (kg)') as HTMLInputElement).value).toBe('71');
+    expect((await screen.findByLabelText('Weight (kg, 30–300)') as HTMLInputElement).value).toBe('71');
     expect(api.putHealth).not.toHaveBeenCalled();
   });
 

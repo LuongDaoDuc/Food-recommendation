@@ -14,6 +14,7 @@ from recipe_app.config import (
     EXTENDED_CATALOGUE_FILE, EXTENDED_DEDUP_ENABLED, EXTENDED_DUPLICATES_FILE,
     EXTENDED_MISSING_LINES_FILE, EXTENDED_TFIDF_FILE, INGREDIENT_LINES_ENABLED,
     INGREDIENT_LINES_FILE, INTERACTIONS_FILE, DISH_TYPE_PHOTOS_ENABLED,
+    MICRONUTRIENTS_ENABLED, MICRONUTRIENTS_FILE,
     PHOTO_FALLBACKS_ENABLED, PHOTO_FALLBACKS_FILE,
     MODELS_FILE, RECIPES_FILE, logger
 )
@@ -225,7 +226,8 @@ def load_and_prepare_data(use_cache=CONFIG['use_cache'], cache_file=None):
     data_cache['recipe_extras'] = RecipeExtras(
         INGREDIENT_LINES_FILE if INGREDIENT_LINES_ENABLED else None,
         PHOTO_FALLBACKS_FILE if PHOTO_FALLBACKS_ENABLED else None,
-        dish_type_photos=DISH_TYPE_PHOTOS_ENABLED)
+        dish_type_photos=DISH_TYPE_PHOTOS_ENABLED,
+        micronutrients_path=MICRONUTRIENTS_FILE if MICRONUTRIENTS_ENABLED else None)
     if data_cache.get('tfidf_matrix') is None:
         # Without catalogue TF-IDF rows the extended rows could not be aligned.
         logger.warning("No TF-IDF matrix in the data cache; extended catalogue skipped.")

@@ -32,7 +32,7 @@ from recommendation.ingredient_exclusion import (
     BASIC_GROUPS, NAME_MARK, STEPS_MARK, basic_mask, request_mask,
 )
 from recommendation.recipe_extras import (
-    RecipeExtras, has_alternatives, names_not_in_lines,
+    MICRONUTRIENT_COLUMNS, RecipeExtras, has_alternatives, names_not_in_lines,
 )
 from recommendation.taste_rerank import rerank_by_taste, taste_match
 from recommendation.word_match import (
@@ -77,6 +77,12 @@ NUTRITION_SOURCE = 'foodcom_grams'
 CATALOGUE_RAW = 'foodcom_raw'
 CATALOGUE_KAGGLE = 'foodcom_kaggle'
 MAX_RESULTS = 200
+# ch.110: micronutrient-rich candidates are chosen among this many times their
+# number of best-fitting trusted recipes; amounts are compared at the slot's
+# calories, with servings kept to 0.5-2 as in the planner.
+MICRONUTRIENT_RICH_POOL = 4
+MICRONUTRIENT_RICH_SCALE = (0.5, 2.0)
+MICRONUTRIENT_KEYS = tuple(key for _, key in MICRONUTRIENT_COLUMNS)
 MAX_SEARCH_OFFSET = 10000
 # A meal swap sends the plan's excluded ingredients plus the ones now in the
 # profile; the Backend stores at most 30 in each (chapter 77).
@@ -310,6 +316,7 @@ class RecommendationEngine:
             'extendedRecoveredIngredients': self.recovered_count,
             'ingredientLines': self.extras.has_lines,
             'photoFallbacks': self.extras.has_photos,
+            'micronutrientEstimates': self.extras.has_micronutrients,
             'excludeIncompleteOnExclusion': bool(self.exclude_incomplete),
             'interactions': int(len(self.data_cache.get('interactions_df', []))),
             'users': int(len(self.data_cache.get('user_item_map', {}))),
@@ -426,6 +433,9 @@ class RecommendationEngine:
         summary['otherIngredientNames'] = (
             names_not_in_lines(summary['ingredients'], lines) if choices else []
         )
+        # ch.101: USDA FoodData Central estimate, only for recipes whose estimate
+        # matched the nutrients Food.com publishes; clients must label it as estimated.
+        summary['estimatedMicronutrients'] = self.extras.micronutrients(recipe_id)
         return summary
 
     def recipes_by_ids(self, payload):
@@ -434,11 +444,19 @@ class RecommendationEngine:
         if (not isinstance(ids, list) or not 1 <= len(ids) <= 200
                 or not all(isinstance(i, int) and not isinstance(i, bool) and i > 0 for i in ids)):
             raise EngineInputError('recipeIds must be 1 to 200 positive integers.')
+        with_micros = payload.get('includeMicronutrients', False)
+        if not isinstance(with_micros, bool):
+            raise EngineInputError('includeMicronutrients must be a boolean.')
         items = []
         for recipe_id in dict.fromkeys(ids):
             summary = self.recipe_summary(recipe_id)
             if summary is not None:
                 items.append(summary)
+        if with_micros:
+            # ch.102: the dishes of a stored meal plan, for its "x of y dishes" count.
+            found = self.extras.micronutrients_many(item['id'] for item in items)
+            for item in items:
+                item['estimatedMicronutrients'] = found.get(item['id'])
         return items
 
     def search(self, query, limit):
@@ -635,6 +653,12 @@ class RecommendationEngine:
         per_cuisine = payload.get('perCuisineLimit')
         if per_cuisine is not None:
             per_cuisine = _positive_int(payload, 'perCuisineLimit', 1, MAX_RESULTS)
+        # ch.102: meal plan candidates carry the trusted USDA estimate, so the
+        # planner can prefer recipes rich in what a day still lacks.
+        with_micros = payload.get('includeMicronutrients', False)
+        if not isinstance(with_micros, bool):
+            raise EngineInputError('includeMicronutrients must be a boolean.')
+        rich = self._micronutrient_rich_request(payload.get('micronutrientRich'))
 
         frame = self._filtered_frame(payload)
         if frame.empty:
@@ -672,9 +696,74 @@ class RecommendationEngine:
                 else:
                     ranked = self._fill(ranked, round_robin(
                         lists, per_cuisine * len(cuisines), self._unique_key), None)
+            rich_ids = set()
+            if rich is not None:
+                # ch.110: extra trusted recipes rich in the person's vitamins and
+                # minerals, after the usual list (which is not changed); each is
+                # marked micronutrientRich so the planner can keep them apart.
+                before = {int(item['id']) for item in ranked}
+                ranked = self._fill(ranked, self._micronutrient_rich(
+                    frame, lambda rows, count: rank(rows, count, usual), target, *rich), None)
+                rich_ids = {int(item['id']) for item in ranked} - before
         except ValueError as error:
             raise EngineInputError(str(error)) from None
-        return self._enrich(ranked)
+        results = self._enrich(ranked)
+        for item in results:
+            if int(item['id']) in rich_ids:
+                item['micronutrientRich'] = True
+        if with_micros:
+            found = self.extras.micronutrients_many(item['id'] for item in results)
+            for item in results:
+                item['estimatedMicronutrients'] = found.get(item['id'])
+        return results
+
+    @staticmethod
+    def _micronutrient_rich_request(value):
+        """(limit, {nutrient: daily need}) from payload.micronutrientRich, or None."""
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise EngineInputError('micronutrientRich must be an object.')
+        limit = _positive_int(value, 'limit', 1, MAX_RESULTS)
+        needs = value.get('needs')
+        if not isinstance(needs, dict) or not needs:
+            raise EngineInputError('micronutrientRich.needs must be a non-empty object.')
+        cleaned = {}
+        for key, amount in needs.items():
+            number = None if isinstance(amount, bool) else _clean_number(amount)
+            if key not in MICRONUTRIENT_KEYS or number is None or number <= 0:
+                raise EngineInputError('micronutrientRich.needs.{} is not a known nutrient with a positive '
+                                       'amount.'.format(str(key)[:40]))
+            cleaned[key] = number
+        return limit, cleaned
+
+    def _micronutrient_rich(self, frame, rank, target, limit, needs):
+        """Up to ``limit`` trusted recipes of ``frame`` richest in ``needs``.
+
+        The best-fitting trusted recipes (the usual ranking: calories, macros,
+        taste) are scored by the mean over the nutrients of min(1, amount / daily
+        need), the amount taken at the slot's calories (0.5-2 servings).
+        """
+        trusted = self.extras.trusted_ids()
+        if not trusted:
+            return []
+        rows = frame[frame['id'].isin(trusted)]
+        if rows.empty:
+            return []
+        pool = rank(rows, min(MAX_RESULTS, limit * MICRONUTRIENT_RICH_POOL))
+        found = self.extras.micronutrients_many(item['id'] for item in pool)
+        low, high = MICRONUTRIENT_RICH_SCALE
+
+        def richness(item):
+            estimate = found.get(int(item['id']))
+            calories = self._calories_of(int(item['id']))
+            if estimate is None:
+                return -1.0
+            scale = 1.0 if not target or not calories else min(high, max(low, target / calories))
+            amounts = estimate['perServing']
+            return sum(min(1.0, (amounts.get(key) or 0) * scale / need) for key, need in needs.items()) / len(needs)
+
+        return sorted(pool, key=richness, reverse=True)[:limit]
 
     def _unique_key(self, item):
         """Recipe id and normalized name: neither may appear twice in a list."""
@@ -760,6 +849,7 @@ class RecommendationEngine:
             top_up = self.profile_recommendations(dict(
                 payload, limit=min(MAX_RESULTS, limit * 2),
                 excludeRecipeIds=sorted(seen)[:2000],
+                includeMicronutrients=False,
             ))
             results.extend(self._unique_names(
                 (item for item in top_up if item['id'] not in seen),

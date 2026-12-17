@@ -53,6 +53,9 @@ describe('calculateHealthMetrics', () => {
       adjustedBodyWeightKg: null,
       saturatedFatMaxG: 28,
       sodiumMaxMg: 2000,
+      // Ch.98, advice only: 14 g x 2509 / 1000 = 35.1 -> 35; 10 % x 2509 / 4 = 62.7 -> 63.
+      fiberMinG: 35,
+      sugarMaxG: 63,
     });
     // Hall et al. 2011: -250 kcal/d -> about -10.5 kg eventually, half in year 1.
     expect(result.weightProjection).toEqual({

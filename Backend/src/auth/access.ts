@@ -4,7 +4,7 @@ import { Request } from 'express';
 /**
  * Who may call a route (design chapter 8, section 4):
  *   public — anyone, no credential needed;
- *   guest  — a trial guest session (header X-Guest-Token), valid 7 days;
+ *   guest  — a trial guest session (header X-Guest-Token), valid 3 days;
  *   user   — a signed-in account (Bearer access token); admins included;
  *   admin  — accounts with role "admin".
  * Every route must declare its levels; AccessGuard denies undeclared routes.

@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { t, useLang } from './i18n';
 
 export const PASSWORD_HINT = 'At least 8 characters, with a number and a special character (such as ! or @).';
+/** PASSWORD_HINT in the current language. */
+export const passwordHint = () => t(PASSWORD_HINT);
 
 /**
  * What is wrong with a NEW password, or '' when it is fine.
@@ -8,10 +11,10 @@ export const PASSWORD_HINT = 'At least 8 characters, with a number and a special
  */
 export function passwordProblem(password: string): string {
   const length = [...password].length;
-  if (length < 8) return 'Use at least 8 characters.';
-  if (length > 128) return 'Use at most 128 characters.';
-  if (!/[0-9]/.test(password)) return 'Add at least one number.';
-  if (!/[^\p{L}\p{M}\p{N}\s]/u.test(password)) return 'Add at least one special character, such as ! or @.';
+  if (length < 8) return t('Use at least 8 characters.');
+  if (length > 128) return t('Use at most 128 characters.');
+  if (!/[0-9]/.test(password)) return t('Add at least one number.');
+  if (!/[^\p{L}\p{M}\p{N}\s]/u.test(password)) return t('Add at least one special character, such as ! or @.');
   return '';
 }
 
@@ -36,11 +39,12 @@ export function PasswordField({ label, value, onChange, autoComplete, hint, chec
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [visible, setVisible] = useState(false);
+  const lang = useLang();
 
   // An empty field keeps the browser's own "required" message.
   useEffect(() => {
     input.current?.setCustomValidity(checkPolicy && value !== '' ? passwordProblem(value) : '');
-  }, [checkPolicy, value]);
+  }, [checkPolicy, value, lang]);
 
   useEffect(() => {
     const form = input.current?.form;
@@ -58,8 +62,8 @@ export function PasswordField({ label, value, onChange, autoComplete, hint, chec
           aria-describedby={hint ? `${id}-hint` : undefined}
           value={value} onChange={(e) => onChange(e.target.value)} />
         <button type="button" aria-controls={id} onClick={() => setVisible((v) => !v)}>
-          <span aria-hidden="true">{visible ? 'Hide' : 'Show'}</span>
-          <span className="visually-hidden">{`${visible ? 'Hide' : 'Show'} ${label.toLowerCase()}`}</span>
+          <span aria-hidden="true">{visible ? t('Hide') : t('Show')}</span>
+          <span className="visually-hidden">{`${visible ? t('Hide') : t('Show')} ${label.toLowerCase()}`}</span>
         </button>
       </div>
       {hint ? <small id={`${id}-hint`}>{hint}</small> : null}

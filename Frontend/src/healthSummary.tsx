@@ -1,29 +1,139 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { HealthInput, HealthMetrics, profileApi } from './api/endpoints';
-import { ErrorBox, kcal, label } from './ui';
+import { HealthInput, HealthMetrics, MicronutrientTargets, profileApi } from './api/endpoints';
+import { num, t } from './i18n';
+import { InfoButton, InfoPanel } from './info';
+import { SOURCES, TopicId, workedExamples } from './methods';
+import { ErrorBox, kcal, label, rangeText } from './ui';
 
-/** Everything calculated from a person's body metrics, calories first. */
-export function MetricsView({ m }: { m: HealthMetrics }) {
-  const t = m.macroTargets;
+/**
+ * Everything calculated from a person's body metrics, calories first. Each
+ * number has an ⓘ button (ch.97) that opens how it is calculated below the
+ * grid; with `input`, the panel also shows the formula with the person's numbers.
+ */
+export function MetricsView({ m, input }: { m: HealthMetrics; input?: HealthInput }) {
+  const mt = m.macroTargets;
+  const [open, setOpen] = useState<TopicId | null>(null);
+  const panelId = useId();
+  const worked = input ? workedExamples(input, m) : {};
+  const info = (topic: TopicId) => (
+    <InfoButton topic={topic} open={open === topic} controls={panelId}
+      onToggle={() => setOpen(open === topic ? null : topic)} />
+  );
   return (
     <>
       <div className="metrics">
-        <div className="lead"><b>Target</b> <span>{kcal(m.targetDailyCalories)}/day</span>
-          {m.calorieFloorApplied && <small>Raised to the safe minimum</small>}</div>
-        <div><b>Protein</b> <span>{t.proteinG.min}–{t.proteinG.max} g</span></div>
-        <div><b>Fat</b> <span>{t.fatG.min}–{t.fatG.max} g</span></div>
-        <div><b>Carbohydrate</b> <span>{t.carbohydrateG.min}–{t.carbohydrateG.max} g</span></div>
-        <div><b>Saturated fat</b> <span>≤ {t.saturatedFatMaxG} g</span></div>
-        <div><b>Sodium</b> <span>≤ {t.sodiumMaxMg} mg</span></div>
-        <div><b>BMI</b> <span>{m.bmi}</span><small>{m.bmiCategory}</small></div>
-        <div><b>Body fat (estimated)</b>{' '}
-          <span>{m.bodyFatPercentage === null ? 'Not available' : `${m.bodyFatPercentage}%`}</span></div>
-        <div><b>BMR</b> <span>{kcal(m.bmrKcal)}</span></div>
-        <div><b>TDEE</b> <span>{kcal(m.tdeeKcal)}</span></div>
+        <div className="lead"><b>{t('Target')}{info('target')}</b> <span>{kcal(m.targetDailyCalories)}{t('/day')}</span>
+          {m.calorieFloorApplied && <small>{t('Raised to the safe minimum')}</small>}</div>
+        <div><b>{t('Protein')}{info('protein')}</b> <span>{rangeText(mt.proteinG.min, mt.proteinG.max, 'g')}</span></div>
+        <div><b>{t('Fat')}{info('fat')}</b> <span>{rangeText(mt.fatG.min, mt.fatG.max, 'g')}</span></div>
+        <div><b>{t('Carbohydrate')}{info('carbohydrate')}</b> <span>{rangeText(mt.carbohydrateG.min, mt.carbohydrateG.max, 'g')}</span></div>
+        <div><b>{t('Saturated fat')}{info('saturated-fat')}</b> <span>≤ {num(mt.saturatedFatMaxG)} g</span></div>
+        <div><b>{t('Sodium')}{info('sodium')}</b> <span>≤ {num(mt.sodiumMaxMg)} mg</span></div>
+        {/* Ch.98; fibre is a meal plan target since ch.99, sugar stays advice. Absent from an older Backend. */}
+        {mt.fiberMinG !== undefined && (
+          <div><b>{t('Fibre')}{info('fiber')}</b> <span>≥ {num(mt.fiberMinG)} g</span><small>{t('Meal plan target')}</small></div>
+        )}
+        {mt.sugarMaxG !== undefined && (
+          <div><b>{t('Sugar')}{info('sugar')}</b> <span>&lt; {num(mt.sugarMaxG)} g</span><small>{t('Advice, not a plan target')}</small></div>
+        )}
       </div>
-      {m.weightProjection.warning && <p className="warn">{m.weightProjection.warning}</p>}
+      {/* How the target was worked out: smaller, so the plan targets above lead. */}
+      <p className="metrics-caption">{t('Worked out from')}</p>
+      <div className="metrics basis">
+        <div><b>BMI{info('bmi')}</b> <span>{num(m.bmi)}</span><small>{t(m.bmiCategory)}</small></div>
+        <div><b>{t('Body fat (estimated)')}{info('body-fat')}</b>{' '}
+          <span>{m.bodyFatPercentage === null ? t('Not available') : `${num(m.bodyFatPercentage, 1)}%`}</span></div>
+        <div><b>BMR{info('bmr')}</b> <span>{kcal(m.bmrKcal)}</span></div>
+        <div><b>TDEE{info('tdee')}</b> <span>{kcal(m.tdeeKcal)}</span></div>
+      </div>
+      {open && <InfoPanel topic={open} id={panelId} worked={worked[open]} onClose={() => setOpen(null)} />}
+      {m.weightProjection.warning && <p className="warn">{t(m.weightProjection.warning)}</p>}
+      {/* Ch.100; absent from an older Backend. */}
+      {m.micronutrientTargets && <MicronutrientView mt={m.micronutrientTargets} />}
     </>
+  );
+}
+
+export const NUTRIENT_NAMES: Record<string, string> = {
+  vitaminA: 'Vitamin A', vitaminC: 'Vitamin C', vitaminD: 'Vitamin D', vitaminE: 'Vitamin E',
+  vitaminB6: 'Vitamin B6', folate: 'Folate', vitaminB12: 'Vitamin B12', calcium: 'Calcium', iron: 'Iron',
+  magnesium: 'Magnesium', zinc: 'Zinc', potassium: 'Potassium', sodium: 'Sodium',
+};
+const UPPER_LIMIT_SCOPES: Record<string, string> = {
+  preformed_only: 'preformed vitamin A only',
+  synthetic_only: 'synthetic forms only',
+  supplements_only: 'supplements only',
+  who_limit: 'WHO limit',
+};
+const MICRONUTRIENT_NOTES: Record<string, string> = {
+  smokers_vitamin_c: 'If you smoke, add 35 mg of vitamin C a day.',
+  vegetarian_iron_zinc: 'On a vegetarian diet, iron needs are 1.8 times higher and zinc needs up to 50% higher.',
+  over_50_vitamin_b12: 'After 50, get vitamin B12 mainly from fortified foods or a supplement.',
+  pregnancy_not_covered: 'During pregnancy or breastfeeding these needs are different. Ask a doctor or dietitian.',
+  active_female_iron: 'With hard training, women may need up to 70% more iron than the average requirement.',
+  energy_restriction: 'Eating less to lose weight makes these needs harder to meet: choose dishes rich in vitamins and minerals.',
+  body_fat_vitamin_d: 'A high body fat content is a risk factor for low vitamin D status. The need itself does not change.',
+  recipes_not_counted: 'Meal plans are not checked against these needs: most recipes have no vitamin and mineral data, and where a recipe shows them they are estimates. Plans only prefer dishes with estimates when a day stays as close to its other targets.',
+};
+
+/**
+ * Ch.100: daily vitamin and mineral needs by sex and age (DRI), collapsed by
+ * default. Information only: the numbers come from the API, nothing is compared here.
+ */
+export function MicronutrientView({ mt }: { mt: MicronutrientTargets }) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  return (
+    <details className="micronutrients" data-micronutrients>
+      <summary>{t('Vitamins and minerals per day')}</summary>
+      <p className="muted small">
+        {t('Dietary Reference Intakes for your sex and age group ({group} years).', { group: mt.ageGroup })}
+        <InfoButton topic="micronutrients" open={open} controls={panelId} onToggle={() => setOpen(!open)} />
+      </p>
+      {open && <InfoPanel topic="micronutrients" id={panelId} onClose={() => setOpen(false)} />}
+      <table className="table small">
+        <thead>
+          <tr><th scope="col">{t('Nutrient')}</th><th scope="col">{t('Daily need')}</th><th scope="col">{t('Upper limit')}</th></tr>
+        </thead>
+        <tbody>
+          {mt.targets.map((target) => (
+            <tr key={target.nutrient} data-nutrient={target.nutrient}>
+              <th scope="row">{t(NUTRIENT_NAMES[target.nutrient] ?? target.nutrient)}</th>
+              <td>{num(target.amount, 1)} {target.unit}{target.basis === 'AI' && <small> ({t('adequate intake')})</small>}</td>
+              <td>
+                {target.upperLimit === null ? t('Not set') : `${num(target.upperLimit)} ${target.unit}`}
+                {target.upperLimitScope && UPPER_LIMIT_SCOPES[target.upperLimitScope] && (
+                  <small> ({t(UPPER_LIMIT_SCOPES[target.upperLimitScope])})</small>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <ul className="small">
+        {mt.notes.filter((note) => MICRONUTRIENT_NOTES[note]).map((note) => (
+          <li key={note} data-note={note}>{t(MICRONUTRIENT_NOTES[note])}</li>
+        ))}
+        {/* Ch.118: shown to everyone (MedlinePlus); the API notes depend on the profile. */}
+        <PotassiumNote />
+      </ul>
+    </details>
+  );
+}
+
+/**
+ * Ch.118: potassium advice for people with kidney problems or on some medicines,
+ * with one link to the MedlinePlus page it comes from. That there is no upper
+ * limit is already shown next to the number (table and bars), so not repeated here.
+ */
+export function PotassiumNote() {
+  return (
+    <li data-potassium-note>
+      {t('If you have kidney problems or take ACE inhibitors, ARBs or potassium-sparing diuretics, ask your doctor how much potassium to eat.')}
+      {' '}
+      <a href={SOURCES.medlineplus_high_potassium.url} target="_blank" rel="noreferrer">{t('Read more on MedlinePlus')}</a>
+    </li>
   );
 }
 
@@ -31,12 +141,14 @@ export function MetricsView({ m }: { m: HealthMetrics }) {
 export function PlanBasis({ input, metrics }: { input: HealthInput; metrics: HealthMetrics }) {
   return (
     <div data-plan-basis>
-      <h4>Your details and daily needs</h4>
+      <h3>{t('Your details and daily needs')}</h3>
       <p className="muted small">
-        {label(input.gender)}, {input.age} years, {input.heightCm} cm, {input.weightKg} kg.
-        {' '}Activity: {label(input.activityLevel)}. Goal: {label(input.goal)}.
+        {t('{gender}, {age} years, {height} cm, {weight} kg. Activity: {activity}. Goal: {goal}.', {
+          gender: label(input.gender), age: input.age, height: input.heightCm, weight: input.weightKg,
+          activity: label(input.activityLevel), goal: label(input.goal),
+        })}
       </p>
-      <MetricsView m={metrics} />
+      <MetricsView m={metrics} input={input} />
     </div>
   );
 }
@@ -77,8 +189,8 @@ export function useLiveMetrics(input: HealthInput, enabled: boolean): LiveMetric
 }
 
 export function LivePlanBasis({ live }: { live: LiveMetrics }) {
-  if (live.state === 'invalid') return <p className="muted small">Enter valid body metrics to see your daily needs.</p>;
-  if (live.state === 'waiting') return <p className="muted small">Calculating your daily needs…</p>;
+  if (live.state === 'invalid') return <p className="muted small">{t('Enter valid body metrics to see your daily needs.')}</p>;
+  if (live.state === 'waiting') return <p className="muted small">{t('Calculating your daily needs…')}</p>;
   if (live.state === 'error') return <ErrorBox error={live.error} />;
   return <PlanBasis input={live.input} metrics={live.metrics} />;
 }

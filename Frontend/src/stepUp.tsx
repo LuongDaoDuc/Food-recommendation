@@ -1,6 +1,7 @@
 import { FormEvent, ReactNode, useCallback, useId, useRef, useState } from 'react';
 import { ApiError } from './api/client';
 import { authApi } from './api/endpoints';
+import { t } from './i18n';
 import { PasswordField } from './passwordField';
 import { ErrorBox } from './ui';
 
@@ -69,17 +70,16 @@ function StepUpForm({ onConfirmed, onCancel }: { onConfirmed: () => void; onCanc
   };
   return (
     <form className="confirm step-up" role="dialog" aria-labelledby={titleId} onSubmit={submit}>
-      <p id={titleId}><b>Confirm your password</b></p>
+      <p id={titleId}><b>{t('Confirm your password')}</b></p>
       <p className="muted small">
-        Admin actions require re-entering your password. After confirming, you have 5 minutes to perform other admin
-        actions without entering it again. After 5 wrong attempts the account is locked for 15 minutes.
+        {t('Admin actions require re-entering your password. After confirming, you have 5 minutes to perform other admin actions without entering it again. After 5 wrong attempts the account is locked for 15 minutes.')}
       </p>
-      <PasswordField label="Your password" autoComplete="current-password" maxLength={128} autoFocus
+      <PasswordField label={t('Your password')} autoComplete="current-password" maxLength={128} autoFocus
         value={password} onChange={setPassword} />
       <ErrorBox error={error} />
       <div className="row">
-        <button type="submit" className="primary" disabled={busy || password.length === 0}>Confirm password</button>
-        <button type="button" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button type="submit" className="primary" disabled={busy || password.length === 0}>{t('Confirm password')}</button>
+        <button type="button" onClick={onCancel} disabled={busy}>{t('Cancel')}</button>
       </div>
     </form>
   );

@@ -24,7 +24,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['mobile', 390, 844
   await page.screenshot({ path: join(out, `search_${name}.png`) });
 
   await page.goto(`${base}/recipes/38`);
-  await page.getByRole('heading', { level: 2 }).waitFor();
+  await page.getByRole('heading', { level: 1 }).waitFor();
   await page.waitForLoadState('networkidle');
   const photo = await page.locator('img.recipe-photo').evaluate((e) => e.complete && e.naturalWidth > 0).catch(() => false);
   const source = await page.locator('[data-nutrition-source]').getAttribute('data-nutrition-source');

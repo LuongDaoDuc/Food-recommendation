@@ -1,6 +1,8 @@
 import { Fragment, ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, NavLinkProps, Outlet, Route, Routes, useLocation } from 'react-router';
 import { Role, useAuth } from './auth/AuthProvider';
+import { t, useLang } from './i18n';
+import { LanguageSwitch } from './languageSwitch';
 import { ChunkErrorBoundary, page } from './lazy';
 import { PageTitle, useFocusOnNavigation } from './pageTitle';
 import { GuestBanner } from './pages/GuestBanner';
@@ -26,6 +28,7 @@ const ProfilePage = page(() => import('./pages/ProfilePage'), 'ProfilePage');
 const AccountPage = page(() => import('./pages/AccountPage'), 'AccountPage');
 const AdminPage = page(() => import('./pages/AdminPage'), 'AdminPage');
 const AdminUserPage = page(() => import('./pages/AdminPage'), 'AdminUserPage');
+const MethodsPage = page(() => import('./pages/MethodsPage'), 'MethodsPage');
 
 /** Nav link that starts downloading its page chunk on hover/focus/touch. */
 function Nav({ preload, ...props }: NavLinkProps & { preload?: () => Promise<unknown> }) {
@@ -38,22 +41,22 @@ function Nav({ preload, ...props }: NavLinkProps & { preload?: () => Promise<unk
 function RequireRole({ allow, children }: { allow: Role[]; children: ReactNode }) {
   const { ready, role, checkError } = useAuth();
   const location = useLocation();
-  if (!ready) return <p className="muted">Checking your session…</p>;
+  if (!ready) return <p className="muted">{t('Checking your session…')}</p>;
   const ok = allow.includes(role) || (role === 'admin' && allow.includes('user'));
   if (ok) return <>{children}</>;
   // Not known to be signed out: do not send them to /login (see SessionNotices).
-  if (checkError) return <p className="muted">This page opens once your session has been checked.</p>;
+  if (checkError) return <p className="muted">{t('This page opens once your session has been checked.')}</p>;
   const from = location.pathname + location.search;
   if (role === 'anonymous') return <Navigate to="/login" replace state={{ from }} />;
   if (role === 'guest') {
     return (
       <p>
-        This page needs an account. <Link to="/login" state={{ from }}>Sign in</Link> or{' '}
-        <Link to="/register">create an account</Link>.
+        {t('This page needs an account.')} <Link to="/login" state={{ from }}>{t('Sign in')}</Link> {t('or')}{' '}
+        <Link to="/register">{t('create an account')}</Link>.
       </p>
     );
   }
-  return <p className="error">You do not have permission to open this page.</p>;
+  return <p className="error">{t('You do not have permission to open this page.')}</p>;
 }
 
 const END_TRIAL_QUESTION = 'End your trial? Your trial meal plans will be permanently deleted.';
@@ -71,15 +74,14 @@ function SessionNotices() {
     <>
       {Boolean(checkError) && (
         <div className="banner warn" role="alert">
-          We could not check whether you are signed in. {errorText(checkError)}{' '}
-          <button type="button" className="link" disabled={checking} onClick={() => void retry()}>Check again</button>
+          {t('We could not check whether you are signed in.')} {errorText(checkError)}{' '}
+          <button type="button" className="link" disabled={checking} onClick={() => void retry()}>{t('Check again')}</button>
         </div>
       )}
       {switchedTo && (
         <div className="banner warn" role="alert">
-          The account was changed in another tab. You are now signed in as {switchedTo}. Changes you had not saved
-          for the previous account were discarded.{' '}
-          <button type="button" className="link" onClick={dismissSwitch}>Dismiss</button>
+          {t('The account was changed in another tab. You are now signed in as {email}. Changes you had not saved for the previous account were discarded.', { email: switchedTo })}{' '}
+          <button type="button" className="link" onClick={dismissSwitch}>{t('Dismiss')}</button>
         </div>
       )}
     </>
@@ -97,14 +99,14 @@ function Layout() {
     try {
       await action();
     } catch (error) {
-      setLeaveError(`${failed} ${errorText(error)}`);
+      setLeaveError(`${t(failed)} ${errorText(error)}`);
     } finally {
       setLeaving(false);
     }
   };
   const signOut = () => leave(logout, 'Sign-out failed. You are still signed in on this browser.');
   const endTrial = async () => {
-    if (confirm(END_TRIAL_QUESTION)) await leave(endGuest, 'Your trial was not ended.');
+    if (confirm(t(END_TRIAL_QUESTION))) await leave(endGuest, 'Your trial was not ended.');
   };
   const { pathname } = useLocation();
   const main = useRef<HTMLElement>(null);
@@ -121,35 +123,37 @@ function Layout() {
             <rect x="5.5" y="15.6" width="10" height="1.4" fill="#23704a" />
             <rect x="5.5" y="19.2" width="12.5" height="1.4" fill="#1a1f1c" />
           </svg>
-          Food Recommender
+          <span className="brand-name">{t('Food Recommender')}</span>
         </NavLink>
         <nav>
-          {role !== 'anonymous' && <Nav to="/recommendations" preload={RecommendationsPage.preload}>Recommendations</Nav>}
-          {role !== 'anonymous' && <Nav to="/meal-plans" preload={MealPlansPage.preload}>Meal plans</Nav>}
-          <Nav to="/recipes" preload={RecipesPage.preload}>Recipes</Nav>
-          {(role === 'user' || role === 'admin') && <Nav to="/profile" preload={ProfilePage.preload}>Profile</Nav>}
-          {(role === 'user' || role === 'admin') && <Nav to="/account" preload={AccountPage.preload}>Account</Nav>}
-          {role === 'admin' && <Nav to="/admin" preload={AdminPage.preload}>Admin</Nav>}
+          {role !== 'anonymous' && <Nav to="/recommendations" preload={RecommendationsPage.preload}>{t('Recommendations')}</Nav>}
+          {role !== 'anonymous' && <Nav to="/meal-plans" preload={MealPlansPage.preload}>{t('Meal plans')}</Nav>}
+          <Nav to="/recipes" preload={RecipesPage.preload}>{t('Recipes')}</Nav>
+          {(role === 'user' || role === 'admin') && <Nav to="/profile" preload={ProfilePage.preload}>{t('Profile')}</Nav>}
+          {(role === 'user' || role === 'admin') && <Nav to="/account" preload={AccountPage.preload}>{t('Account')}</Nav>}
+          {role === 'admin' && <Nav to="/admin" preload={AdminPage.preload}>{t('Admin')}</Nav>}
         </nav>
         <div className="who">
           {user ? (
             <>
-              <span>{user.email}</span>
-              <button type="button" disabled={leaving} onClick={() => void signOut()}>Sign out</button>
+              {/* The e-mail itself is on the Account page; the bar keeps every link visible. */}
+              <span className="visually-hidden">{t('Signed in as {email}.', { email: user.email })}</span>
+              <button type="button" disabled={leaving} onClick={() => void signOut()}>{t('Sign out')}</button>
             </>
           ) : role === 'guest' ? (
             <>
-              <span className="badge">Guest</span>
-              <NavLink to="/login">Sign in</NavLink>
-              <button type="button" disabled={leaving} onClick={() => void endTrial()}>End trial</button>
+              <span className="badge">{t('Guest')}</span>
+              <NavLink to="/login">{t('Sign in')}</NavLink>
+              <button type="button" disabled={leaving} onClick={() => void endTrial()}>{t('End trial')}</button>
             </>
           ) : (
             <>
-              <NavLink to="/login">Sign in</NavLink>
-              <NavLink to="/register">Register</NavLink>
+              <NavLink to="/login">{t('Sign in')}</NavLink>
+              <NavLink to="/register">{t('Register')}</NavLink>
             </>
           )}
         </div>
+        <LanguageSwitch />
       </header>
       <SessionNotices />
       {leaveError && <div className="banner warn" role="alert">{leaveError}</div>}
@@ -157,11 +161,18 @@ function Layout() {
       <main ref={main} tabIndex={-1}>
         {/* Reset on navigation: a failed chunk on one page does not stick to the next. */}
         <ChunkErrorBoundary resetKey={pathname}>
-          <Suspense fallback={<p className="muted" role="status">Loading page…</p>}>
+          <Suspense fallback={<p className="muted" role="status">{t('Loading page…')}</p>}>
             <Fragment key={pageKey}><Outlet /></Fragment>
           </Suspense>
         </ChunkErrorBoundary>
       </main>
+      <footer className="site-footer">
+        <p>
+          {t('Estimates for healthy adults aged 18–45, not medical advice.')}{' '}
+          <Link to="/methods" onMouseEnter={() => void MethodsPage.preload().catch(() => {})}>
+            {t('How the numbers are calculated')}</Link>
+        </p>
+      </footer>
     </>
   );
 }
@@ -169,6 +180,8 @@ function Layout() {
 const ANY_SESSION: Role[] = ['guest', 'user'];
 
 export function App() {
+  // Every page reads t() while rendering: a new language re-renders the tree.
+  useLang();
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -180,6 +193,7 @@ export function App() {
         <Route path="reset-password" element={<ResetPasswordPage />} />
         <Route path="recipes" element={<RecipesPage />} />
         <Route path="recipes/:id" element={<RecipeDetailPage />} />
+        <Route path="methods" element={<MethodsPage />} />
         <Route path="recommendations" element={<RequireRole allow={ANY_SESSION}><RecommendationsPage /></RequireRole>} />
         <Route path="meal-plans" element={<RequireRole allow={ANY_SESSION}><MealPlansPage /></RequireRole>} />
         <Route path="meal-plans/:id" element={<RequireRole allow={ANY_SESSION}><MealPlanDetailPage /></RequireRole>} />
@@ -189,9 +203,9 @@ export function App() {
         <Route path="admin/users/:id" element={<RequireRole allow={['admin']}><AdminUserPage /></RequireRole>} />
         <Route path="*" element={
           <section>
-            <PageTitle>Page not found</PageTitle>
-            <p>This address does not match any page. <NavLink to="/recipes">Search recipes</NavLink> or go to the{' '}
-              <NavLink to="/">home page</NavLink>.</p>
+            <PageTitle>{t('Page not found')}</PageTitle>
+            <p>{t('This address does not match any page.')} <NavLink to="/recipes">{t('Search recipes')}</NavLink>{' '}
+              {t('or go to the')} <NavLink to="/">{t('home page')}</NavLink>.</p>
           </section>
         } />
       </Route>

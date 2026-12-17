@@ -1,4 +1,5 @@
 import { flash } from '../flash';
+import { getLang } from '../i18n';
 import { api, ApiError, guestToken, setSession, TokenResponse, withoutRefresh } from './client';
 
 // ---- shared vocabularies (mirror Backend DTOs) ----
@@ -57,8 +58,32 @@ export interface HealthMetrics {
     carbohydrateG: Range;
     saturatedFatMaxG: number;
     sodiumMaxMg: number;
+    /** Fibre at least, g/day (ch.98; a meal plan target since ch.99). Optional: absent from an older Backend. */
+    fiberMinG?: number;
+    /** Advice only (ch.98): sugar below, g/day (WHO free sugars < 10 % of energy). */
+    sugarMaxG?: number;
   };
+  /** Ch.100: information only. Optional: absent from an older Backend. */
+  micronutrientTargets?: MicronutrientTargets;
   weightProjection: { eventualChangeKg: number; firstYearChangeKg: number; eventualBmi: number; warning: string | null };
+}
+
+/** Ch.100: one daily vitamin or mineral need (DRI), from the API. */
+export interface MicronutrientTarget {
+  nutrient: string;
+  unit: 'mg' | 'µg';
+  basis: 'RDA' | 'AI';
+  amount: number;
+  upperLimit: number | null;
+  /** What the upper limit counts: total, preformed_only, synthetic_only, supplements_only or who_limit. */
+  upperLimitScope: string | null;
+}
+
+export interface MicronutrientTargets {
+  standard: 'iom_dri';
+  ageGroup: string;
+  targets: MicronutrientTarget[];
+  notes: string[];
 }
 
 export type HealthProfile = HealthInput & HealthMetrics & { updatedAt: string };
@@ -66,13 +91,13 @@ export type HealthProfile = HealthInput & HealthMetrics & { updatedAt: string };
 /** A stand-in photo for a recipe without its own. It shows something else: always label it. */
 export interface RecipeIllustration {
   url: string;
-  /** same_name = Food.com photo of another recipe with this name; dish_type = Commons photo of this kind of dish. */
-  kind: 'same_name' | 'dish_type';
+  /** same_name = Food.com photo of another recipe with this name; similar_name = Food.com photo of the recipe with the most similar name (ch.92); dish_type = openly licensed photo of this kind of dish (Commons, or Flickr via Openverse). */
+  kind: 'same_name' | 'similar_name' | 'dish_type';
   title: string | null;
   author: string | null;
   license: string | null;
   licenseUrl: string | null;
-  /** Where it comes from: /recipes/<id> for same_name, the Wikimedia Commons page for dish_type. */
+  /** Where it comes from: /recipes/<id> for same_name and similar_name, the photo's page (Commons or Flickr) for dish_type. */
   pageUrl: string | null;
 }
 
@@ -112,6 +137,33 @@ export interface RecipeNutrition {
   cholesterolMg: number | null;
 }
 
+/** Ch.117: a translated text and the English text it is for (show it only next to that text). */
+export interface TranslatedSegment {
+  en: string;
+  /** null: this text could not be translated safely; show the English. */
+  vi: string | null;
+}
+
+export interface TranslatedLine extends TranslatedSegment {
+  /** Vietnamese with {k} for number k of `numbers`. */
+  template: string | null;
+  numbers: string[];
+}
+
+export interface RecipeTranslation {
+  id: number;
+  language: 'vi';
+  status: 'ready' | 'pending' | 'unavailable';
+  reason: 'not_configured' | 'daily_limit' | 'quota' | 'failed' | null;
+  content: {
+    name: TranslatedSegment;
+    description: TranslatedSegment | null;
+    ingredients: TranslatedSegment[];
+    ingredientLines: TranslatedLine[] | null;
+    steps: TranslatedSegment[];
+  } | null;
+}
+
 export interface RecipeDetail extends RecipeSummary {
   description: string;
   steps: string[];
@@ -124,6 +176,45 @@ export interface RecipeDetail extends RecipeSummary {
   otherIngredientNames: string[];
   /** Null when a value is missing. */
   nutrition: RecipeNutrition | null;
+  /** Ch.101: USDA estimate per serving, only for recipes whose estimate matched Food.com; else null. */
+  estimatedMicronutrients: EstimatedMicronutrients | null;
+}
+
+/** The 12 estimated vitamins and minerals (sodium is in nutrition, published by Food.com). */
+export const ESTIMATED_MICRONUTRIENTS = [
+  'vitaminA', 'vitaminC', 'vitaminD', 'vitaminE', 'vitaminB6', 'folate', 'vitaminB12',
+  'calcium', 'iron', 'magnesium', 'zinc', 'potassium',
+] as const;
+
+/** Ch.102: per day, dishes with estimated vitamins and minerals and the sum of their estimates. */
+export interface PlanDayMicronutrients {
+  dayIndex: number;
+  /** Dishes of the day the recommendation service knows. */
+  dishes: number;
+  dishesWithEstimate: number;
+  /** Ch.111: side foods of the day; their USDA amounts are in the sums below. Absent from an older Backend. */
+  sideFoods?: number;
+  /** Times the servings; dishes without an estimate add nothing (a lower bound for the day). */
+  estimatedFromDishesWithEstimate: Partial<Record<(typeof ESTIMATED_MICRONUTRIENTS)[number], number>>;
+}
+
+/** Ch.112: a day's need of one vitamin or mineral, as the plan was made for (sex and age). */
+export interface MicronutrientNeed {
+  nutrient: (typeof ESTIMATED_MICRONUTRIENTS)[number];
+  need: number;
+  kind: 'rda' | 'ai';
+  /** Only where the upper limit covers the whole intake from food; otherwise null. */
+  upperLimit: number | null;
+  /** Ch.114: what scopedUpperLimit covers; absent from an older Backend. */
+  upperLimitScope?: 'total' | 'preformed_only' | 'synthetic_only' | 'supplements_only' | null;
+  /** Ch.114: the DRI upper limit whatever its scope (shown only; compare upperLimit). */
+  scopedUpperLimit?: number | null;
+}
+
+export interface EstimatedMicronutrients {
+  source: 'usda_fdc_estimate';
+  /** Null = the matched foods do not give this nutrient. */
+  perServing: Record<(typeof ESTIMATED_MICRONUTRIENTS)[number], number | null>;
 }
 
 export interface RecipeSearchPage {
@@ -142,6 +233,14 @@ export interface RecipeRating {
   calories: number | null;
 }
 
+export interface ItemNutrition {
+  proteinG: number;
+  fatG: number;
+  saturatedFatG: number;
+  carbohydrateG: number;
+  sodiumMg: number;
+}
+
 export interface MealPlanItem {
   id: string;
   position: number;
@@ -155,10 +254,19 @@ export interface MealPlanItem {
   caloriesPerServing: number | null;
   /** 0.5, 1, 1.5 or 2 Food.com servings. */
   servings: number;
+  /** Ch.108: protein, fat, saturated fat, carbohydrate (g) and sodium (mg) as eaten; null without complete data. */
+  nutrition?: ItemNutrition | null;
+  /** Ch.108: servings chosen by the planner (plan made or dish swapped); kept when servings change. */
+  suggestedServings?: number;
+  /** As eaten, g (ch.98); null for plans made before ch.98 or recipes without published grams. */
+  fiberG?: number | null;
+  /** Total sugar as eaten, g (ch.98). */
+  sugarG?: number | null;
   score: number | null;
 }
 
-export const SERVING_OPTIONS = [0.5, 1, 1.5, 2] as const;
+/** Quarter steps since ch.94; must match ADJUSTABLE_SERVING_OPTIONS in the Backend (meal-planner.ts). */
+export const SERVING_OPTIONS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
 export interface DayNutrition {
   proteinG: number;
@@ -176,8 +284,64 @@ export interface DayNutrition {
 }
 
 export interface OffTarget {
-  nutrient: 'protein' | 'fat' | 'carbohydrate' | 'saturatedFat' | 'sodium';
+  nutrient: 'protein' | 'fat' | 'carbohydrate' | 'saturatedFat' | 'sodium' | 'fiber';
   direction: 'below' | 'above';
+}
+
+/** Ch.98. Sugar is advice only; fibre is also a plan target (ch.99) when nutritionTargets.fiberMinG is set. */
+export interface DayFiberSugar {
+  /** As eaten, g; null when a dish of the day has no value. */
+  fiberG: number | null;
+  sugarG: number | null;
+  /** Share of the day's calories from sugar, percent. */
+  sugarPct: number | null;
+  fiberMinG: number;
+  sugarMaxG: number;
+  advice: Array<'more_fiber' | 'less_sugar'>;
+}
+
+/** Ch.111: another food to eat instead of a side food (shown only, not in the totals). */
+export interface SideFoodAlternative {
+  key: string;
+  fdcId: number;
+  name: string;
+  /** One USDA portion, e.g. "1 cup". */
+  portion: string;
+  portions: number;
+  grams: number;
+  calories: number;
+  /** Ch.112: present when this alternative also needs more portions of the day's other side food. */
+  adjust?: SideFoodAdjustment;
+}
+
+/** Ch.112: the day's other side food with the portions to eat when the alternative is taken. */
+export interface SideFoodAdjustment {
+  key: string;
+  name: string;
+  portion: string;
+  /** New number of portions (more than in the plan). */
+  portions: number;
+  grams: number;
+  calories: number;
+}
+
+/** Ch.111: a side food of the day (USDA FoodData Central), amounts for the portions eaten. */
+export interface SideFood {
+  key: string;
+  fdcId: number;
+  name: string;
+  portion: string;
+  portions: number;
+  grams: number;
+  calories: number;
+  proteinG: number;
+  fatG: number;
+  carbohydrateG: number;
+  saturatedFatG: number;
+  sodiumMg: number;
+  fiberG: number | null;
+  sugarG: number | null;
+  alternatives: SideFoodAlternative[];
 }
 
 export interface MealPlanDay {
@@ -189,7 +353,11 @@ export interface MealPlanDay {
   withinTolerance: boolean;
   estimatedProteinG: number | null;
   nutrition: DayNutrition | null;
+  /** Ch.98; absent from an older Backend. */
+  fiberSugar?: DayFiberSugar;
   items: MealPlanItem[];
+  /** Ch.111: counted in the totals above; empty or absent for older plans. */
+  sideFoods?: SideFood[];
 }
 
 export interface MealPlan {
@@ -207,9 +375,13 @@ export interface MealPlan {
     carbohydrateG: Range;
     saturatedFatMaxG: number;
     sodiumMaxMg: number;
+    /** Ch.99: fibre minimum; absent in plans not checked on fibre (and from an older Backend). */
+    fiberMinG?: number;
   } | null;
   /** False: the plan's food restrictions were not saved, so its dishes cannot be swapped. */
   swapAvailable: boolean;
+  /** Ch.111: share of the daily calories kept for side foods; null/absent without them. */
+  sideFoodShare?: number | null;
   createdAt: string;
   dayPlans: MealPlanDay[];
   notes: string[];
@@ -367,14 +539,21 @@ export const authApi = {
     await withoutRefresh(() => api<void>('/auth/logout', { method: 'POST', noRefresh: true }));
     setSession(null);
   },
+  // language: the e-mail is written in the language of the page (ch.95).
   register: (email: string, password: string) =>
-    api<{ message: string }>('/auth/register', { method: 'POST', body: { email, password }, noRefresh: true }),
+    api<{ message: string }>('/auth/register', {
+      method: 'POST', body: { email, password, language: getLang() }, noRefresh: true,
+    }),
   resendVerification: (email: string) =>
-    api<{ message: string }>('/auth/resend-verification', { method: 'POST', body: { email }, noRefresh: true }),
+    api<{ message: string }>('/auth/resend-verification', {
+      method: 'POST', body: { email, language: getLang() }, noRefresh: true,
+    }),
   verifyEmail: (token: string, password: string) =>
     api<void>('/auth/verify-email', { method: 'POST', body: { token, password }, noRefresh: true }),
   forgotPassword: (email: string) =>
-    api<{ message: string }>('/auth/forgot-password', { method: 'POST', body: { email }, noRefresh: true }),
+    api<{ message: string }>('/auth/forgot-password', {
+      method: 'POST', body: { email, language: getLang() }, noRefresh: true,
+    }),
   resetPassword: (token: string, newPassword: string) =>
     api<void>('/auth/reset-password', { method: 'POST', body: { token, newPassword }, noRefresh: true }),
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
@@ -446,6 +625,11 @@ export const recipeApi = {
   search: (q: string, offset = 0, limit = 20) =>
     api<RecipeSearchPage>('/recipes', { query: { q, limit, offset } }),
   get: (id: number) => api<RecipeDetail>(`/recipes/${id}`),
+  /** Ch.117: Vietnamese text of a recipe (translated on first request). */
+  translation: (id: number) => api<RecipeTranslation>(`/recipes/${id}/translation`, { query: { lang: 'vi' } }),
+  /** Ch.117: Vietnamese text of several recipes; missing ones are translated in the background. */
+  translations: (ids: number[]) =>
+    api<{ items: RecipeTranslation[] }>('/recipe-translations', { query: { ids: ids.join(','), lang: 'vi' } }),
   similar: (id: number, limit = 6) => api<{ items: RecipeSummary[] }>(`/recipes/${id}/similar`, { query: { limit } }),
   rate: (id: number, rating: number) => api<RecipeRating>(`/recipes/${id}/rating`, { method: 'PUT', body: { rating } }),
   unrate: (id: number) => api<void>(`/recipes/${id}/rating`, { method: 'DELETE' }),
@@ -482,16 +666,29 @@ export const mealPlanApi = {
       '/meal-plans', { query: { page }, guest: true },
     ),
   get: (id: string) => api<MealPlan>(`/meal-plans/${id}`, { guest: true }),
-  photos: (id: string) => api<{ items: DishPhoto[]; cuisineMatches?: CuisineMatches | null }>(`/meal-plans/${id}/photos`, { guest: true }),
+  photos: (id: string) => api<{
+    items: DishPhoto[];
+    cuisineMatches?: CuisineMatches | null;
+    /** Ch.102; optional: absent from an older Backend. */
+    micronutrients?: PlanDayMicronutrients[];
+    /** Ch.112: null for older plans and plans without side foods; absent from an older Backend. */
+    micronutrientNeeds?: MicronutrientNeed[] | null;
+  }>(`/meal-plans/${id}/photos`, { guest: true }),
   create: (input: CreateMealPlanInput) =>
     api<MealPlan>('/meal-plans', { method: 'POST', body: { timeZone: browserTimeZone(), ...input }, guest: true }),
   remove: (id: string) => api<void>(`/meal-plans/${id}`, { method: 'DELETE', guest: true }),
   /** `recipeId` is the dish on screen (409 meal_plan_changed if it was already replaced). */
   replaceItem: (id: string, itemId: string, recipeId: number) =>
     api<MealPlan>(`/meal-plans/${id}/items/${itemId}/replace`, { method: 'POST', body: { recipeId }, guest: true }),
+  /** Ch.114: swap one side food of a day; `key` is the food on screen (409 meal_plan_changed if it is gone). */
+  replaceSideFood: (id: string, dayIndex: number, key: string) =>
+    api<MealPlan>(`/meal-plans/${id}/side-foods/replace`, { method: 'POST', body: { dayIndex, key }, guest: true }),
   /** `recipeId` is the dish the servings were chosen for (409 meal_plan_changed if it was replaced). */
-  setServings: (id: string, itemId: string, servings: number, recipeId: number) =>
-    api<MealPlan>(`/meal-plans/${id}/items/${itemId}`, { method: 'PATCH', body: { servings, recipeId }, guest: true }),
+  /** `adjustOthers`: the other dishes of the day get new portions to keep the day on target (ch.94). */
+  setServings: (id: string, itemId: string, servings: number, recipeId: number, adjustOthers = false) =>
+    api<MealPlan>(`/meal-plans/${id}/items/${itemId}`, {
+      method: 'PATCH', body: { servings, recipeId, adjustOthers }, guest: true,
+    }),
 };
 
 // ---- admin ----

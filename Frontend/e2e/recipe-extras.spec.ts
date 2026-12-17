@@ -12,7 +12,7 @@ test.describe.configure({ mode: 'serial' });
 const LINES = 96313; // 8 servings, no "or"
 const CHOICES = 16500; // 6 servings, lines with "or"
 const SAME_NAME = 5484; // illustration: photo of another recipe with the same name
-const DISH_TYPE = 26342; // only has a photo of this kind of dish, hidden since ch.84; servings unknown
+const DISH_TYPE = 26342; // only has a photo of this kind of dish (hidden ch.84-89, shown from ch.90); servings unknown
 
 interface Recipe {
   servings: number | null;
@@ -37,7 +37,13 @@ const overflow = () =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const texts = async (root: Locator, name: string) =>
   (await root.getByRole('list', { name }).getByRole('listitem').allTextContents()).map((t) => t.trim());
-const dishRows = () => page.locator('article.day tbody tr:not(.dish-ingredients)');
+const dishRows = () => page.locator('article.day tbody tr:not(.dish-ingredients):not(.side-food)');
+/** Ch.119: a plan of several days shows one day at a time; open the tab of the day that holds `row`. */
+async function showDayOf(row: Locator) {
+  const panel = await row.locator('xpath=ancestor::div[contains(concat(" ", @class, " "), " day-panel ")]').getAttribute('id');
+  const tab = page.locator(`#day-tab-${panel!.split('-').pop()}`);
+  if (await tab.count()) await tab.click();
+}
 
 test.beforeAll(async ({ browser }) => {
   ctx = await browser.newContext();
@@ -76,11 +82,15 @@ test('Chi tiết món: ảnh minh họa same_name tải được và ghi rõ là
   await loaded(figure.locator('img'));
 });
 
-test('Chi tiết món: ảnh theo loại món không còn được hiện (ch.84)', async () => {
-  expect((await recipe(DISH_TYPE)).illustration).toBeNull();
+test('Chi tiết món: ảnh theo loại món được hiện lại, có nhãn và ghi nguồn (ch.90)', async () => {
+  expect((await recipe(DISH_TYPE)).illustration?.kind).toBe('dish_type');
   await page.goto(`/recipes/${DISH_TYPE}`);
-  await expect(page.getByRole('heading', { level: 2 })).toBeVisible();
-  await expect(page.locator('[data-illustration]')).toHaveCount(0);
+  const figure = page.locator('[data-illustration]');
+  await expect(figure).toHaveAttribute('data-illustration', 'dish_type');
+  await expect(figure).toContainText('Illustration of this kind of dish, not a photo of this recipe');
+  await expect(figure).toContainText('cropped and resized.');
+  await figure.scrollIntoViewIfNeeded();
+  await loaded(figure.locator('img'));
 });
 
 test('Thực đơn thật: ảnh đúng với dữ liệu API, ảnh minh họa luôn có nhãn', async () => {
@@ -98,7 +108,8 @@ test('Thực đơn thật: ảnh đúng với dữ liệu API, ảnh minh họa 
 
   const counts = { dishes: 0, own: 0, illustration: 0, none: 0 };
   for (const row of await dishRows().all()) {
-    const id = Number((await row.getByRole('link').getAttribute('href'))!.split('/').pop());
+    // Ch.119: rows of other days sit in hidden tab panels, which getByRole skips.
+    const id = Number((await row.locator('a[href^="/recipes/"]').first().getAttribute('href'))!.split('/').pop());
     const photo = photos.get(id)!;
     expect(photo, `photo entry of ${id}`).toBeTruthy();
     counts.dishes += 1;
@@ -111,12 +122,21 @@ test('Thực đơn thật: ảnh đúng với dữ liệu API, ảnh minh họa 
   facts.set('planPhotos', counts);
   facts.set('photosRequestMs', Math.round(response.request().timing().responseEnd));
   expect(counts.dishes).toBe(9);
+  // Ch.111: every day of a new plan has one or two side foods, and the note that they are counted.
+  for (const day of await page.locator('article.day').all()) {
+    const sides = await day.locator('tr.side-food').count();
+    expect(sides).toBeGreaterThanOrEqual(1);
+    expect(sides).toBeLessThanOrEqual(2);
+    await expect(day.locator('.side-food-note')).toHaveCount(1);
+  }
+  facts.set('sideFoodRows', await page.locator('tr.side-food').count());
   await shot(page, '75_plan_photos');
 });
 
 test('Thực đơn thật: mở nguyên liệu của mọi món, không dòng nào bị mất', async () => {
   const kinds: Record<string, number> = {};
   for (const row of await dishRows().all()) {
+    await showDayOf(row); // ch.119: getByRole skips rows in hidden day panels
     const link = row.getByRole('link');
     const data = await recipe(Number((await link.getAttribute('href'))!.split('/').pop()));
     await row.getByRole('button', { name: /^Show ingredients/ }).click();
@@ -146,6 +166,7 @@ test('Thực đơn có món biết trước: lượng theo khẩu phần, cảnh
   await page.reload();
   const row = (id: number) => dishRows().filter({ has: page.locator(`a[href="/recipes/${id}"]`) });
   const open = async (id: number) => {
+    await showDayOf(row(id));
     await row(id).getByRole('button', { name: /^Show ingredients/ }).click();
     return page.getByRole('region', { name: `Ingredients: test dish ${id}`, exact: true });
   };
@@ -192,7 +213,11 @@ test('Thực đơn có món biết trước: lượng theo khẩu phần, cảnh
   await expect(frame).toContainText('Illustration');
   await frame.scrollIntoViewIfNeeded();
   await loaded(frame.locator('img'));
-  await expect(row(DISH_TYPE).getByText('No photo')).toHaveCount(1);
+  // ch.90: shown again (ch.84-89 it read "No photo").
+  const typeFrame = row(DISH_TYPE).locator('[data-dish-photo]');
+  await expect(typeFrame).toHaveAttribute('data-dish-photo', 'dish_type');
+  await expect(typeFrame).toContainText('Illustration');
+  await expect(row(DISH_TYPE).getByText('No photo')).toHaveCount(0);
 
   // Servings unknown: nothing is recalculated.
   const unknown = await open(DISH_TYPE);
@@ -209,8 +234,9 @@ test('Không tải được ảnh: thực đơn vẫn dùng được', async () 
   await page.reload();
   await failed;
   await expect(dishRows()).toHaveCount(9);
-  await expect(page.locator('.dish-thumb')).toHaveCount(0);
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(dishRows().locator('.dish-thumb')).toHaveCount(0);
+  // ch.114: side-food photos are static files, not from /photos, so they stay (not counted here).
+  await expect(page.getByRole('alert', { includeHidden: true })).toHaveCount(0);
   await page.unroute('**/api/v1/meal-plans/*/photos');
 });
 
@@ -219,7 +245,7 @@ test('Thực đơn có preference_filters NULL trong PostgreSQL: không đổi �
   expect(stored).toMatchObject({ updated: 1, isNull: true });
   await page.reload();
   await expect(page.getByText('Dishes in this plan can’t be swapped')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Swap dish' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Swap dish: /, includeHidden: true })).toHaveCount(0);
 
   // The API refuses too, whatever the page shows, and changes nothing.
   const result = await page.evaluate(async (id) => {
@@ -241,6 +267,7 @@ test('Thực đơn có preference_filters NULL trong PostgreSQL: không đổi �
   expect(result.swaps).toEqual(Array(9).fill('409 meal_plan_filters_missing'));
   expect(result.unchanged).toBe(true);
 
+  await showDayOf(dishRows().filter({ hasText: `test dish ${CHOICES}` }));
   await page.getByLabel(`Servings: test dish ${CHOICES}`).selectOption('0.5');
   await expect(dishRows().filter({ hasText: `test dish ${CHOICES}` })).toContainText('× 0.5 servings');
   facts.set('planWithoutFilters', { ...stored, ...result, servingsChanged: true });
@@ -250,11 +277,13 @@ test('Chọn nhiều nước (ch.83): mỗi nước đều có món, số món h
   // Same guest session as the tests above.
   await page.goto('/meal-plans');
   const cuisines = ['vietnamese', 'korean', 'italian', 'mexican'];
+  // Chips show the cuisine's name, not its code (impeccable pass, 2026-12-15).
+  const chip = (cuisine: string) => cuisine[0].toUpperCase() + cuisine.slice(1);
   for (const cuisine of [...cuisines, 'mediterranean']) {
-    await page.getByRole('button', { name: cuisine, exact: true }).click();
+    await page.getByRole('button', { name: chip(cuisine), exact: true }).click();
   }
   await expect(page.getByText('It is not the Mediterranean diet.')).toBeVisible();
-  await page.getByRole('button', { name: 'mediterranean', exact: true }).click();
+  await page.getByRole('button', { name: 'Mediterranean', exact: true }).click();
   await expect(page.getByText('It is not the Mediterranean diet.')).toHaveCount(0);
 
   const photos = page.waitForResponse((r) => r.url().endsWith('/photos') && r.status() === 200);
@@ -269,4 +298,43 @@ test('Chọn nhiều nước (ch.83): mỗi nước đều có món, số món h
     const name = cuisine[0].toUpperCase() + cuisine.slice(1);
     await expect(summary).toContainText(`${name} ${dishes} ${dishes === 1 ? 'dish' : 'dishes'}`);
   }
+});
+
+test('Tiếng Việt (ch.117): bản dịch hiện kèm dòng gốc; không có dịch thì báo và giữ tiếng Anh', async ({ browser }) => {
+  const data = await recipe(LINES) as Recipe & { name: string; steps: string[] };
+  const lines = data.ingredientLines ?? [];
+  const vi = await browser.newContext();
+  await vi.addInitScript(() => localStorage.setItem('frs_lang', 'vi'));
+  const p = await vi.newPage();
+  watch(p, issues);
+  // Real Backend without DeepL (TRANSLATION=0 in this run): the page says why the recipe stays English.
+  await p.goto(`/recipes/${LINES}`);
+  await expect(p.locator('[data-translation="unavailable"]')).toBeVisible();
+  await expect(p.locator('ol.steps li').first().locator('span')).toHaveAttribute('lang', 'en');
+
+  // A translation as the API gives it (DeepL is not called by tests: it spends the monthly characters).
+  await p.route('**/api/v1/recipes/*/translation*', (route) => route.fulfill({
+    json: {
+      id: LINES, language: 'vi', status: 'ready', reason: null,
+      content: {
+        name: { en: data.name, vi: 'TÊN DỊCH THỬ' },
+        description: null,
+        ingredients: [],
+        ingredientLines: [{ en: lines[0], vi: 'DÒNG DỊCH THỬ', template: 'DÒNG DỊCH THỬ', numbers: [] }],
+        steps: [{ en: data.steps[0], vi: 'BƯỚC DỊCH THỬ' }],
+      },
+    },
+  }));
+  await p.reload();
+  await expect(p.getByRole('heading', { level: 1 })).toHaveText('TÊN DỊCH THỬ');
+  await expect(p.locator('[data-original-name]')).toHaveText(data.name);
+  const first = p.locator('.recipe-main ul li').first();
+  await expect(first).toContainText('DÒNG DỊCH THỬ');
+  await expect(first.locator('span[lang="en"]')).toHaveText(`(${lines[0]})`);
+  // Lines without a translation stay English.
+  if (lines.length > 1) await expect(p.locator('.recipe-main ul li').nth(1)).toHaveAttribute('lang', 'en');
+  await expect(p.locator('ol.steps li').first()).toHaveText('BƯỚC DỊCH THỬ');
+  await expect(p.locator('[data-translation="ready"]')).toBeVisible();
+  facts.set('translation_ui', { recipe: LINES, lines: lines.length, shown: true });
+  await vi.close();
 });

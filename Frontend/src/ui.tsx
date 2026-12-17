@@ -1,5 +1,6 @@
 import { ReactNode, useId } from 'react';
 import { errorText } from './errors';
+import { locale, num, t } from './i18n';
 
 export const LABELS: Record<string, string> = {
   // dietary flags
@@ -20,10 +21,27 @@ export const LABELS: Record<string, string> = {
   user: 'User', admin: 'Admin', active_status: 'Active', disabled: 'Disabled', locked: 'Locked', unverified: 'Unverified',
 };
 
-export const label = (key: string | null | undefined): string => (key ? LABELS[key] ?? key : '—');
+/**
+ * English label of a code, in the current language (raw codes such as cuisines
+ * are translated too). A code with no label and no translation is shown in
+ * words: "middle_eastern" -> "Middle Eastern", never the raw code.
+ */
+export const label = (key: string | null | undefined): string => {
+  if (!key) return '—';
+  const text = LABELS[key] ?? key;
+  const translated = t(text);
+  return translated !== text || LABELS[key] || !/^[a-z]+(?:_[a-z]+)*$/.test(key)
+    ? translated
+    : key.split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+};
+
+/** "42–63 g"; a range whose ends are equal is one amount, "119 g". */
+export const rangeText = (min: number, max: number, unit: string): string =>
+  min === max ? `${num(min)} ${unit}` : `${num(min)}–${num(max)} ${unit}`;
 
 /** "1.5 servings" */
-export const servingsText = (servings: number): string => `${servings} serving${servings === 1 ? '' : 's'}`;
+export const servingsText = (servings: number): string =>
+  t(servings === 1 ? '{n} serving' : '{n} servings', { n: servings.toLocaleString(locale()) });
 
 export { errorText } from './errors';
 
@@ -32,9 +50,13 @@ export function ErrorBox({ error }: { error: unknown }) {
   return <p className="error" role="alert">{errorText(error)}</p>;
 }
 
-export function Field({ label: text, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+export function Field({ label: text, children, hint, wide }: {
+  label: string; children: ReactNode; hint?: string;
+  /** Ch.115: two grid columns on wide screens, for a select with long options. */
+  wide?: boolean;
+}) {
   return (
-    <label className="field">
+    <label className={wide ? 'field wide' : 'field'}>
       <span>{text}</span>
       {children}
       {hint ? <small>{hint}</small> : null}
@@ -86,8 +108,25 @@ export function ChipSelect({
 export const splitList = (text: string): string[] =>
   [...new Set(text.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean))];
 
+/** Ch.115: with the language's thousands separator (1,936 kcal / 1.936 kcal). */
 export const kcal = (value: number | null | undefined): string =>
-  value === null || value === undefined ? '—' : `${Math.round(value)} kcal`;
+  value === null || value === undefined ? '—' : `${num(Math.round(value))} kcal`;
+
+/**
+ * Ch.115: a calendar date (YYYY-MM-DD from the API) in the current language,
+ * "16 Dec 2026" or "16 thg 12, 2026"; read as UTC so it never shifts a day.
+ * Anything else is shown as it is.
+ */
+export const dateText = (date: string): string => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString(locale('date'), {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+  });
+};
+
+/** Ch.115: a signed percentage with a real minus sign: +1.2%, −0.1%, 0%. */
+export const signedPct = (value: number): string =>
+  `${value > 0 ? '+' : value < 0 ? '−' : ''}${num(Math.abs(value), 1)}%`;
 
 export const dateTime = (iso: string | null | undefined): string =>
-  iso ? new Date(iso).toLocaleString('en-GB') : '—';
+  iso ? new Date(iso).toLocaleString(locale('date')) : '—';

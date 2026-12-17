@@ -3,7 +3,7 @@ import {
   EmailVerificationOutbox,
   VerificationEmailMessage,
 } from '../email-verification-outbox';
-import { OutboxMessageType } from './email-templates';
+import { emailLanguage, OutboxMessageType } from './email-templates';
 import { OutboxCrypto } from './outbox-crypto';
 
 export const OUTBOX_MAX_ATTEMPTS = 5;
@@ -36,6 +36,7 @@ export class EncryptedEmailOutbox implements EmailVerificationOutbox {
     const sealed = this.crypto.encrypt(message.id, messageType, {
       recipient: message.recipient,
       rawToken: message.rawToken,
+      language: emailLanguage(message.language),
     });
     await transaction.emailOutbox.create({
       data: {

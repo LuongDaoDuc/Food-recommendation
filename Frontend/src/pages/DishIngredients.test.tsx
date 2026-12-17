@@ -158,7 +158,7 @@ describe('Meal plan photos and ingredients (ch.75)', () => {
     plans.photos.mockReturnValue(new Promise((resolve) => { sendPhotos = resolve; }));
     recipes.get.mockResolvedValue({ ...recipe, id: 9, ingredientLines: ['8 cups rice'] });
     plans.replaceItem.mockResolvedValue(planWith(item('a', 9, 'Rice'), item('b', 2, 'Stew')));
-    fireEvent.click(within(row('Grits')).getByRole('button', { name: 'Swap dish' }));
+    fireEvent.click(within(row('Grits')).getByRole('button', { name: /^Swap dish: / }));
 
     expect(await screen.findByText('1 1/2 cups rice')).toBeTruthy();
     expect(screen.queryByText('3/4 cups water')).toBeNull();

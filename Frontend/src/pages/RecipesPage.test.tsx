@@ -5,7 +5,7 @@ import type { RecipeDetail } from '../api/endpoints';
 
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ role: 'anonymous' }) }));
 import type { RecipeIllustration } from '../api/endpoints';
-import { ExtendedCatalogueNote, IllustrationFigure, IngredientList, NutritionTable, RecipeCard } from './RecipesPage';
+import { ExtendedCatalogueNote, IllustrationFigure, photoSite, IngredientList, NutritionTable, RecipeCard } from './RecipesPage';
 
 afterEach(cleanup);
 
@@ -15,6 +15,7 @@ const base: RecipeDetail = {
   dietary: {}, ingredients: [], tags: [], ratingsCount: 3,
   description: '', steps: [], yieldText: null, nutrition: null,
   ingredientLines: null, ingredientLinesMayOmitChoices: false, otherIngredientNames: [],
+  estimatedMicronutrients: null,
 };
 
 const cell = (rowName: string) =>
@@ -78,7 +79,7 @@ describe('NutritionTable % Daily Value (#4)', () => {
     render(<NutritionTable recipe={{ ...base, catalogue: 'foodcom_kaggle', nutrition: grams }} />);
     const note = document.querySelector('[data-pdv-source="calculated"]');
     expect(note?.textContent).toMatch(/calculated from these grams/);
-    expect(note?.textContent).toMatch(/sugar 25\.28 g/);
+    expect(note?.textContent).toMatch(/Sugar 25\.28 g/);
     expect(note?.textContent).not.toMatch(/also from Food\.com/);
   });
 
@@ -194,6 +195,16 @@ describe('Illustrations (ch.74)', () => {
     expect(screen.getByRole('link', { name: 'Test Soup' }).getAttribute('href')).toBe('/recipes/9');
   });
 
+  it('says a similar-name photo is of another recipe and links it (ch.92)', () => {
+    const similar = { ...sameName, kind: 'similar_name' as const, title: 'Veggie Soup', pageUrl: '/recipes/6' };
+    render(<MemoryRouter><IllustrationFigure photo={similar} /></MemoryRouter>);
+    const caption = document.querySelector('figcaption')!;
+    expect(caption.textContent).toMatch(/Illustration, not a photo of this recipe. Ingredients may differ\./);
+    expect(caption.textContent).toMatch(/Food\.com photo of another recipe with a similar name: Veggie Soup\./);
+    expect(document.querySelector('figure')!.getAttribute('data-illustration')).toBe('similar_name');
+    expect(screen.getByRole('link', { name: 'Veggie Soup' }).getAttribute('href')).toBe('/recipes/6');
+  });
+
   it('credits a Commons photo with author, licence, source and changes', () => {
     render(<MemoryRouter><IllustrationFigure photo={dishType} /></MemoryRouter>);
     const caption = document.querySelector('figcaption')!;
@@ -201,5 +212,17 @@ describe('Illustrations (ch.74)', () => {
     expect(caption.textContent).toMatch(/Soup bowl by A\. Author, CC BY-SA 4\.0, via Wikimedia Commons, cropped and resized\./);
     expect(screen.getByRole('link', { name: 'Soup bowl' }).getAttribute('href')).toBe(dishType.pageUrl);
     expect(screen.getByRole('link', { name: 'CC BY-SA 4.0' }).getAttribute('href')).toBe(dishType.licenseUrl);
+  });
+
+  it('names the site of an Openverse photo from its page (ch.90)', () => {
+    const flickr = { ...dishType, pageUrl: 'https://www.flickr.com/photos/1@N00/2' };
+    render(<MemoryRouter><IllustrationFigure photo={flickr} /></MemoryRouter>);
+    expect(document.querySelector('figcaption')!.textContent).toMatch(/CC BY-SA 4\.0, via Flickr, cropped and resized\./);
+  });
+
+  it('leaves out the site when the page is unknown', () => {
+    expect(photoSite(null)).toBeNull();
+    expect(photoSite('not a url')).toBeNull();
+    expect(photoSite('https://www.example.org/a')).toBe('example.org');
   });
 });

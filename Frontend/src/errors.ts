@@ -1,7 +1,9 @@
 import { ApiError } from './api/client';
+import { t } from './i18n';
 
 /**
- * User-facing text for Backend error codes (ch.40; English UI since ch.55).
+ * User-facing text for Backend error codes (ch.40; English UI since ch.55;
+ * Vietnamese through t() and locales/vi.ts since ch.95, keyed by these English texts).
  * The Backend's `message` is written for API readers (Swagger, scripts); the
  * web never shows it and words every error from `code` (+ `details`) instead.
  */
@@ -13,7 +15,7 @@ export const ERROR_TEXT: Record<string, string> = {
   account_changed: 'Another account is now signed in on this browser. Check the current data before you try again.',
   invalid_credentials: 'Incorrect email or password, or the account is locked.',
   invalid_guest_token: 'This trial session is not valid. Please start a new trial session.',
-  guest_expired: 'Your 7-day trial session has expired. Sign in, or start a new session.',
+  guest_expired: 'Your 3-day trial session has expired. Sign in, or start a new session.',
   account_required: 'This feature requires a signed-in account.',
   admin_required: 'This feature is for administrators only.',
   guest_only: 'This feature is only available in a trial session.',
@@ -22,7 +24,7 @@ export const ERROR_TEXT: Record<string, string> = {
   rate_limited: 'Too many requests. Please try again in a few minutes.',
   // step-up (ch.46)
   step_up_required: 'Please re-enter your password to confirm this admin action.',
-  step_up_cancelled: 'Password confirmation was cancelled; the action was not performed.',
+  step_up_cancelled: 'Password confirmation was cancelled. The action was not performed.',
   // e-mail tokens / password
   email_not_verified: 'Verify your email first: open the link we sent you, or use “Verify email” below to get a new one.',
   verification_password_mismatch: 'This is not the password of the latest registration for this email. If you did not register or forgot the password, register again with this email to choose a new one.',
@@ -35,9 +37,11 @@ export const ERROR_TEXT: Record<string, string> = {
   session_not_found: 'This device has already signed out or its session has expired.',
   // meal plans / recipes / profile
   calorie_target_required: 'Enter your body metrics (or save a health profile) so a calorie target can be calculated before creating a meal plan.',
-  guest_fields_for_account: 'Accounts use the saved health profile and preferences; please update them on the Profile page.',
+  guest_plan_too_long: 'A trial meal plan can have at most 3 days. Create an account to plan up to 7 days.',
+  guest_fields_for_account: 'Accounts use the saved health profile and preferences. Please update them on the Profile page.',
   not_enough_recipes: 'Not enough recipes match your preferences. Try relaxing the diet, excluded ingredients or cooking time.',
   no_alternative_recipe: 'No suitable replacement recipe matches your preferences.',
+  no_alternative_side_food: 'No other side food keeps this day within its targets. Swap a dish or change servings first.',
   meal_plan_not_found: 'Meal plan not found (it may have been deleted).',
   meal_plan_item_not_found: 'This dish was not found in the meal plan.',
   meal_plan_filters_missing: 'This plan was made before food restrictions were saved with each plan. Create a new meal plan to swap dishes.',
@@ -54,12 +58,12 @@ export const ERROR_TEXT: Record<string, string> = {
   user_not_found: 'Account not found.',
   cannot_disable_self: 'You cannot disable your own account.',
   cannot_demote_self: 'You cannot remove your own admin role.',
-  last_admin: 'This is the last administrator who can sign in; the account cannot be disabled, demoted or deleted.',
+  last_admin: 'This is the last administrator who can sign in. The account cannot be disabled, demoted or deleted.',
   admin_ineligible: 'Only an active account with a verified email can become an administrator.',
   concurrent_change: 'The data was just changed elsewhere. Please try again.',
   outbox_not_found: 'Email not found in the outbox.',
   outbox_not_resendable: 'Only failed (dead_letter) or expired emails can be resent.',
-  outbox_superseded: 'The user already has a newer email of this type; this one does not need resending.',
+  outbox_superseded: 'The user already has a newer email of this type. This one does not need resending.',
   outbox_recipient_ineligible: 'This account can no longer receive this type of email.',
   email_delivery_unavailable: 'Email sending is not enabled on the server, so the email cannot be resent.',
   // services
@@ -74,9 +78,9 @@ export const ERROR_TEXT: Record<string, string> = {
 /** Plan disclaimers by MealPlan.noteCodes. */
 export const PLAN_NOTE_TEXT: Record<string, string> = {
   calorie_source: 'Calories come from the Food.com recipe data (per serving as published, multiplied by the servings shown next to each dish) and are estimates.',
-  macro_estimate: 'Protein, fat and carbohydrate grams are the per-serving amounts published by Food.com; for recipes without them they are estimated from %DV (US FDA Daily Values, pre-2016).',
+  macro_estimate: 'Protein, fat and carbohydrate grams are the per-serving amounts published by Food.com. For recipes without them they are estimated from %DV (US FDA Daily Values, pre-2016).',
   dietary_flags_screening:
-    'Diet labels are screened by ingredient names and do not guarantee allergy safety; please check the ingredients yourself.',
+    'Diet labels are screened by ingredient names and do not guarantee allergy safety. Please check the ingredients yourself.',
   not_medical_advice: 'This meal plan is general guidance only and does not replace medical or clinical nutrition advice.',
 };
 
@@ -93,7 +97,8 @@ const FIELD_TEXT: Record<string, string> = {
   favoriteIngredients: 'Favourite ingredients', displayName: 'Display name', servings: 'Servings',
   recipeId: 'Recipe', category: 'Category', calorieAware: 'Calorie matching',
   targetCaloriesPerMeal: 'Calories per meal', health: 'Body metrics', preferences: 'Preferences',
-  refreshToken: 'Session',
+  refreshToken: 'Session', language: 'Language', adjustOthers: 'Adjust other dishes',
+  dayIndex: 'Day', key: 'Side food', ids: 'Recipes', lang: 'Language',
 };
 
 /**
@@ -148,26 +153,27 @@ interface FieldError { field?: string; rules?: string[] }
 function fieldText(path: string | undefined): string {
   if (!path) return '?';
   const last = path.split('.').pop() ?? path;
-  return FIELD_TEXT[last] ?? last;
+  return FIELD_TEXT[last] ? t(FIELD_TEXT[last]) : last;
 }
 
 function ruleText(path: string | undefined, rule: string): string | undefined {
-  if (path && /(^|\.)(favorite|excluded)Ingredients$/.test(path)) return INGREDIENT_RULE_TEXT[rule] ?? RULE_TEXT[rule];
-  if (path === 'password' || path === 'newPassword') return PASSWORD_RULE_TEXT[rule] ?? RULE_TEXT[rule];
-  return RULE_TEXT[rule];
+  let text = RULE_TEXT[rule];
+  if (path && /(^|\.)(favorite|excluded)Ingredients$/.test(path)) text = INGREDIENT_RULE_TEXT[rule] ?? text;
+  else if (path === 'password' || path === 'newPassword') text = PASSWORD_RULE_TEXT[rule] ?? text;
+  return text === undefined ? undefined : t(text);
 }
 
 function byStatus(status: number): string {
-  if (status === 400) return 'Invalid request.';
-  if (status === 401) return ERROR_TEXT.unauthorized;
-  if (status === 403) return ERROR_TEXT.forbidden;
-  if (status === 404) return ERROR_TEXT.not_found;
-  if (status === 409) return ERROR_TEXT.conflict;
-  if (status === 422) return 'The request cannot be completed with the current data.';
-  if (status === 429) return ERROR_TEXT.rate_limited;
-  if (status === 503) return ERROR_TEXT.service_unavailable;
-  if (status >= 500) return `The server ran into a problem (${status}). Please try again later.`;
-  return 'Something went wrong.';
+  if (status === 400) return t('Invalid request.');
+  if (status === 401) return t(ERROR_TEXT.unauthorized);
+  if (status === 403) return t(ERROR_TEXT.forbidden);
+  if (status === 404) return t(ERROR_TEXT.not_found);
+  if (status === 409) return t(ERROR_TEXT.conflict);
+  if (status === 422) return t('The request cannot be completed with the current data.');
+  if (status === 429) return t(ERROR_TEXT.rate_limited);
+  if (status === 503) return t(ERROR_TEXT.service_unavailable);
+  if (status >= 500) return t('The server ran into a problem ({status}). Please try again later.', { status });
+  return t('Something went wrong.');
 }
 
 /** User-facing text for any error the web can meet. */
@@ -179,49 +185,52 @@ export function errorText(error: unknown): string {
         const rules = (d.rules ?? []).map((r) => ruleText(d.field, r)).filter(Boolean);
         return `${fieldText(d.field)}${rules.length ? ` ${[...new Set(rules)].join(', ')}` : ''}`;
       });
-      return `Invalid data: ${parts.join('; ')}.`;
+      return t('Invalid data: {parts}.', { parts: parts.join('; ') });
     }
     if (error.code === 'rate_limited' && details && !Array.isArray(details)) {
       const seconds = Number(details.retryAfterSeconds);
       if (Number.isFinite(seconds) && seconds > 0) {
+        const minutes = Math.ceil(seconds / 60);
         const wait = seconds < 60
-          ? `${seconds} second${seconds === 1 ? '' : 's'}`
-          : `${Math.ceil(seconds / 60)} minute${Math.ceil(seconds / 60) === 1 ? '' : 's'}`;
-        return `Too many requests. Please try again in ${wait}.`;
+          ? t(seconds === 1 ? '{n} second' : '{n} seconds', { n: seconds })
+          : t(minutes === 1 ? '{n} minute' : '{n} minutes', { n: minutes });
+        return t('Too many requests. Please try again in {wait}.', { wait });
       }
     }
     if (error.code === 'goal_not_allowed' && details && !Array.isArray(details)) {
-      const bmi = BMI_TEXT[String(details.bmiCategory)] ?? String(details.bmiCategory ?? '');
+      const bmi = BMI_TEXT[String(details.bmiCategory)] ? t(BMI_TEXT[String(details.bmiCategory)]) : String(details.bmiCategory ?? '');
       const allowed = Array.isArray(details.allowedGoals)
-        ? details.allowedGoals.map((g) => GOAL_TEXT[String(g)] ?? String(g)).join(', ')
+        ? details.allowedGoals.map((g) => t(GOAL_TEXT[String(g)] ?? String(g))).join(', ')
         : '';
-      return `This goal is not suitable for your BMI (${bmi}).${allowed ? ` Suitable goals: ${allowed}.` : ''}`;
+      return t('This goal is not suitable for your BMI ({bmi}).', { bmi })
+        + (allowed ? ` ${t('Suitable goals: {goals}.', { goals: allowed })}` : '');
     }
     if (error.code === 'weight_loss_not_possible' && details && !Array.isArray(details)) {
       const allowed = Array.isArray(details.allowedGoals)
-        ? details.allowedGoals.map((g) => GOAL_TEXT[String(g)] ?? String(g)).join(', ')
+        ? details.allowedGoals.map((g) => t(GOAL_TEXT[String(g)] ?? String(g))).join(', ')
         : '';
-      return `A weight-loss goal is not available: the minimum of ${Number(details.minimumCalories)} kcal/day is not below `
-        + `your estimated energy use (${Number(details.tdeeKcal)} kcal/day). ${allowed ? `Available goals: ${allowed}. ` : ''}`
-        + 'Talk to a doctor or dietitian before eating less.';
+      return t('A weight-loss goal is not available: the minimum of {min} kcal/day is not below your estimated energy use ({tdee} kcal/day).',
+        { min: Number(details.minimumCalories), tdee: Number(details.tdeeKcal) })
+        + ` ${allowed ? `${t('Available goals: {goals}.', { goals: allowed })} ` : ''}`
+        + t('Talk to a doctor or dietitian before eating less.');
     }
     if (error.code === 'outbox_recipient_ineligible' && details && !Array.isArray(details)) {
       const why = INELIGIBLE_TEXT[String(details.reason)];
-      if (why) return `Cannot resend: ${why}.`;
+      if (why) return t('Cannot resend: {why}.', { why: t(why) });
     }
     if (error.code === 'not_enough_recipes' && details && !Array.isArray(details) && details.slot) {
-      const slot = SLOT_TEXT[String(details.slot)] ?? String(details.slot);
-      return `Not enough ${slot} recipes match your preferences. Try relaxing the diet, excluded ingredients or cooking time.`;
+      const slot = SLOT_TEXT[String(details.slot)] ? t(SLOT_TEXT[String(details.slot)]) : String(details.slot);
+      return t('Not enough {slot} recipes match your preferences. Try relaxing the diet, excluded ingredients or cooking time.', { slot });
     }
-    return ERROR_TEXT[error.code] ?? byStatus(error.status);
+    return ERROR_TEXT[error.code] ? t(ERROR_TEXT[error.code]) : byStatus(error.status);
   }
-  if (error instanceof TypeError) return 'Cannot reach the server. Check your connection and try again.';
-  if (error instanceof Error) return error.message;
-  return 'Something went wrong.';
+  if (error instanceof TypeError) return t('Cannot reach the server. Check your connection and try again.');
+  if (error instanceof Error) return t(error.message);
+  return t('Something went wrong.');
 }
 
 /** Notes of a plan in the UI language; unknown codes fall back to the API text. */
 export function planNotes(noteCodes: string[] | undefined, notes: string[]): string[] {
   if (!noteCodes || noteCodes.length !== notes.length) return notes;
-  return noteCodes.map((code, i) => PLAN_NOTE_TEXT[code] ?? notes[i]);
+  return noteCodes.map((code, i) => (PLAN_NOTE_TEXT[code] ? t(PLAN_NOTE_TEXT[code]) : notes[i]));
 }

@@ -4,19 +4,20 @@ import { Link } from 'react-router';
 import { RECIPE_CATEGORIES, RecipeSummary, recommendationApi } from '../api/endpoints';
 import { useAuth } from '../auth/AuthProvider';
 import { compactPreferences, EMPTY_PREFERENCES, PreferencesFields } from '../forms';
+import { t } from '../i18n';
 import { PageTitle } from '../pageTitle';
 import { ErrorBox, Field, kcal, label } from '../ui';
 import { RecipeGrid } from './RecipesPage';
 
 const STRATEGY_TEXT: Record<string, string> = {
-  hybrid: 'Hybrid (collaborative + content-based + popularity), based on the recipes you rated highly.',
-  profile: 'Profile-based (calorie fit, preferences, popularity) — used until you have enough ratings.',
+  hybrid: 'Mixed: recipes liked by people with similar taste, recipes like the ones you rated highly, and popular recipes.',
+  profile: 'From your profile: recipes that fit your calories and preferences, and popular recipes. Used until you have rated enough recipes.',
 };
 
 function CategorySelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <select aria-label="Category" value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">All categories</option>
+    <select aria-label={t('Category')} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{t('All categories')}</option>
       {RECIPE_CATEGORIES.filter((c) => c !== 'condiment').map((c) => <option key={c} value={c}>{label(c)}</option>)}
     </select>
   );
@@ -28,14 +29,14 @@ export function CalorieTargetNote({ requested, target }: { requested: boolean; t
   if (target === null || target === undefined) {
     return (
       <p className="warn small" data-calorie-target="missing">
-        No calorie target was used: you do not have a health profile yet. <Link to="/profile">Add one</Link> to rank
-        recipes by your per-meal target.
+        {t('No calorie target was used: you do not have a health profile yet.')}{' '}
+        <Link to="/profile">{t('Add one')}</Link> {t('to rank recipes by your per-meal target.')}
       </p>
     );
   }
   return (
     <p className="muted small" data-calorie-target={target}>
-      Ranked closer to your target of {kcal(target)} per meal (one third of your daily target).
+      {t('Ranked closer to your target of {kcal} per meal (one third of your daily target).', { kcal: kcal(target) })}
     </p>
   );
 }
@@ -53,19 +54,19 @@ function UserRecommendations() {
         <CategorySelect value={category} onChange={setCategory} />
         <label className="inline">
           <input type="checkbox" checked={calorieAware} onChange={(e) => setCalorieAware(e.target.checked)} />
-          Prefer recipes close to the per-meal calorie target (requires a health profile)
+          {t('Prefer recipes close to the per-meal calorie target (requires a health profile)')}
         </label>
       </div>
-      {query.isFetching && <p className="muted">Computing recommendations…</p>}
+      {query.isFetching && <p className="muted">{t('Computing recommendations…')}</p>}
       <ErrorBox error={query.error} />
       {query.data && (
         <>
-          <p className="muted small">Strategy: {STRATEGY_TEXT[query.data.strategy] ?? query.data.strategy}</p>
+          <p className="muted small">{t('Strategy:')} {STRATEGY_TEXT[query.data.strategy] ? t(STRATEGY_TEXT[query.data.strategy]) : query.data.strategy}</p>
           <CalorieTargetNote requested={calorieAware} target={query.data.targetCaloriesPerMeal} />
           <RecipeGrid items={query.data.items} />
         </>
       )}
-      <p className="muted small">Rate recipes on the <Link to="/recipes">Recipes</Link> page to get closer recommendations.</p>
+      <p className="muted small">{t('Rate recipes on the')} <Link to="/recipes">{t('Recipes')}</Link> {t('page to get closer recommendations.')}</p>
     </>
   );
 }
@@ -110,11 +111,11 @@ function GuestRecommendations() {
       <PreferencesFields value={prefs} onChange={(next) => change({ prefs: next })} />
       <div className="row">
         <CategorySelect value={category} onChange={(next) => change({ category: next })} />
-        <Field label="Calories per meal (optional)">
+        <Field label={t('Calories per meal (optional)')}>
           <input type="number" min={100} max={2500} value={mealKcal}
             onChange={(e) => change({ mealKcal: e.target.value === '' ? '' : Number(e.target.value) })} />
         </Field>
-        <button type="submit" className="primary" disabled={mutation.isPending}>Recommend</button>
+        <button type="submit" className="primary" disabled={mutation.isPending}>{t('Recommend')}</button>
       </div>
       <ErrorBox error={mutation.error} />
       {items && <RecipeGrid items={items} />}
@@ -126,7 +127,7 @@ export function RecommendationsPage() {
   const { role } = useAuth();
   return (
     <section>
-      <PageTitle>Recommendations</PageTitle>
+      <PageTitle>{t('Recommendations')}</PageTitle>
       {role === 'guest' ? <GuestRecommendations /> : <UserRecommendations />}
     </section>
   );

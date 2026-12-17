@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import type { EmailLanguage } from './email/email-templates';
 import { Prisma } from '@prisma/client';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { AccountSummaryDto } from './dto/account-summary.dto';
@@ -133,6 +134,7 @@ export class AuthService {
           recipient: emailDisplay,
           rawToken,
           expiresAt,
+          language: input.language,
         });
 
         await transaction.emailVerificationToken.create({
@@ -147,7 +149,7 @@ export class AuthService {
       });
     } catch (error) {
       if (this.isEmailUniqueViolation(error)) {
-        await this.registerPendingAgain(emailNormalized, passwordHash);
+        await this.registerPendingAgain(emailNormalized, passwordHash, input.language);
         return this.registrationAccepted();
       }
 
@@ -165,7 +167,11 @@ export class AuthService {
    * password, verifyEmail asks for it). Verified, disabled and Admin accounts
    * are never touched, and the response is the same for all of them.
    */
-  private async registerPendingAgain(emailNormalized: string, passwordHash: string): Promise<void> {
+  private async registerPendingAgain(
+    emailNormalized: string,
+    passwordHash: string,
+    language?: EmailLanguage,
+  ): Promise<void> {
     const now = new Date();
     try {
       await this.prisma.$transaction(async (transaction) => {
@@ -174,7 +180,7 @@ export class AuthService {
           data: { passwordHash, passwordChangedAt: now },
         });
         if (replaced.count !== 1) return;
-        await this.sendVerificationAgain(transaction, emailNormalized, now);
+        await this.sendVerificationAgain(transaction, emailNormalized, now, language);
       });
     } catch (error) {
       this.throwIfDatabaseUnavailable(error);
@@ -187,6 +193,7 @@ export class AuthService {
     transaction: Prisma.TransactionClient,
     emailNormalized: string,
     now: Date,
+    language?: EmailLanguage,
   ): Promise<void> {
     const user = await transaction.user.findUnique({
       where: { emailNormalized },
@@ -203,7 +210,7 @@ export class AuthService {
     if (latest && now.getTime() - latest.createdAt.getTime() < RESEND_COOLDOWN_MS) {
       return;
     }
-    await this.issueVerificationEmail(transaction, user.id, user.emailDisplay ?? emailNormalized, now);
+    await this.issueVerificationEmail(transaction, user.id, user.emailDisplay ?? emailNormalized, now, language);
   }
 
   /**
@@ -212,13 +219,13 @@ export class AuthService {
    * rate-limited addresses (no account enumeration). Earlier unused tokens
    * are revoked in the same transaction, so only the newest link works.
    */
-  async resendVerification(email: string): Promise<RegisterAcceptedResponseDto> {
+  async resendVerification(email: string, language?: EmailLanguage): Promise<RegisterAcceptedResponseDto> {
     this.emailOutbox.ensureAvailable();
     const emailNormalized = this.normalizeEmail(email);
     const now = new Date();
     try {
       await this.prisma.$transaction((transaction) =>
-        this.sendVerificationAgain(transaction, emailNormalized, now));
+        this.sendVerificationAgain(transaction, emailNormalized, now, language));
     } catch (error) {
       this.throwIfDatabaseUnavailable(error);
       throw error;
@@ -248,6 +255,7 @@ export class AuthService {
     userId: string,
     recipient: string,
     now: Date,
+    language?: EmailLanguage,
   ): Promise<string> {
     await transaction.emailVerificationToken.updateMany({
       where: { userId, consumedAt: null, revokedAt: null },
@@ -256,7 +264,7 @@ export class AuthService {
     const rawToken = randomBytes(32).toString('base64url');
     const outboxId = randomUUID();
     const expiresAt = new Date(now.getTime() + VERIFICATION_TOKEN_TTL_MS);
-    await this.emailOutbox.enqueueVerification(transaction, { id: outboxId, userId, recipient, rawToken, expiresAt });
+    await this.emailOutbox.enqueueVerification(transaction, { id: outboxId, userId, recipient, rawToken, expiresAt, language });
     await transaction.emailVerificationToken.create({
       data: { id: randomUUID(), userId, outboxId, tokenHash: this.hashToken(rawToken), createdAt: now, expiresAt },
     });
@@ -269,6 +277,7 @@ export class AuthService {
     userId: string,
     recipient: string,
     now: Date,
+    language?: EmailLanguage,
   ): Promise<string> {
     await transaction.passwordResetToken.updateMany({
       where: { userId, consumedAt: null, revokedAt: null },
@@ -277,7 +286,7 @@ export class AuthService {
     const rawToken = randomBytes(32).toString('base64url');
     const outboxId = randomUUID();
     const expiresAt = new Date(now.getTime() + PASSWORD_RESET_TTL_MS);
-    await this.emailOutbox.enqueuePasswordReset(transaction, { id: outboxId, userId, recipient, rawToken, expiresAt });
+    await this.emailOutbox.enqueuePasswordReset(transaction, { id: outboxId, userId, recipient, rawToken, expiresAt, language });
     await transaction.passwordResetToken.create({
       data: { id: randomUUID(), userId, outboxId, tokenHash: this.hashToken(rawToken), createdAt: now, expiresAt },
     });
@@ -423,7 +432,7 @@ export class AuthService {
    * message per account per RESEND_COOLDOWN_MS; earlier unused tokens are
    * revoked so only the newest link works.
    */
-  async forgotPassword(email: string): Promise<RegisterAcceptedResponseDto> {
+  async forgotPassword(email: string, language?: EmailLanguage): Promise<RegisterAcceptedResponseDto> {
     this.emailOutbox.ensureAvailable();
     const emailNormalized = this.normalizeEmail(email);
     const now = new Date();
@@ -444,7 +453,7 @@ export class AuthService {
         if (latest && now.getTime() - latest.createdAt.getTime() < RESEND_COOLDOWN_MS) {
           return;
         }
-        await this.issuePasswordResetEmail(transaction, user.id, user.emailDisplay ?? emailNormalized, now);
+        await this.issuePasswordResetEmail(transaction, user.id, user.emailDisplay ?? emailNormalized, now, language);
         await this.audit(transaction, {
           eventType: 'auth.password_reset_requested',
           outcome: 'success',

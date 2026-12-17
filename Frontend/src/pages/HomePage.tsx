@@ -1,25 +1,46 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
+import { num, t } from '../i18n';
 import { ErrorBox } from '../ui';
 
-/** What every planned day is checked against, drawn like a Nutrition Facts panel (no sample numbers). */
+/**
+ * Ch.119 (D+): one day of a plan drawn as a Nutrition Facts panel: what a day
+ * holds and what it is checked against. No sample numbers (they would not be
+ * the reader's); the photos are category illustrations.
+ */
+const SPECIMEN_MEALS: Array<[slot: string, photo: string, source: string]> = [
+  ['Breakfast', 'category-breakfast', 'A Food.com recipe'],
+  ['Lunch', 'category-salad', 'A Food.com recipe'],
+  ['Dinner', 'category-main-dish', 'A Food.com recipe'],
+  ['Side food', 'category-side-dish', 'A USDA food with vitamins and minerals'],
+];
+
 function TargetsSpecimen() {
   return (
-    <aside className="facts" aria-label="What each planned day is checked against">
-      <p className="facts-title">Daily targets</p>
-      <p>Every day of your plan is checked against</p>
+    <aside className="facts" aria-label={t('What each planned day is checked against')}>
+      <p className="facts-title">{t('One day of your plan')}</p>
+      <ul className="facts-meals">
+        {SPECIMEN_MEALS.map(([slot, photo, source]) => (
+          <li key={slot}>
+            <img src={`/dish-photos/${photo}.jpg`} alt="" loading="lazy" decoding="async" />
+            <span><b>{t(slot)}</b>{t(source)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="facts-checked">{t('Every day of your plan is checked against')}</p>
       <dl>
-        <div><dt>Calories</dt><dd>your daily target</dd></div>
-        <div><dt>Protein</dt><dd>your range</dd></div>
-        <div><dt>Fat</dt><dd>your range</dd></div>
-        <div><dt>Carbohydrate</dt><dd>your range</dd></div>
-        <div><dt>Sodium</dt><dd>below your limit</dd></div>
+        <div><dt>{t('Calories')}</dt><dd>{t('your daily target ±5%')}</dd></div>
+        <div><dt>{t('Protein')}</dt><dd>{t('your range')}</dd></div>
+        <div><dt>{t('Fat')}</dt><dd>{t('your range')}</dd></div>
+        <div><dt>{t('Carbohydrate')}</dt><dd>{t('your range')}</dd></div>
+        <div><dt>{t('Fibre')}</dt><dd>{t('at least your minimum')}</dd></div>
+        <div><dt>{t('Sodium')}</dt><dd>{t('below your limit')}</dd></div>
       </dl>
       <p className="foot">
-        Ranges are calculated from your height, weight, age, activity and goal. Swap a dish or change its servings and
-        the day is checked again.
+        {t('Ranges are calculated from your height, weight, age, activity and goal. Swap a dish or change its servings and the day is checked again.')}
       </p>
+      <p className="foot">{t('Photos are illustrations of each kind of dish.')}</p>
     </aside>
   );
 }
@@ -52,36 +73,35 @@ export function HomePage() {
     <section className="hero">
       <div className="hero-panel">
         <div className="hero-copy">
-          <h1>Meal plans that hit your calorie and macro targets</h1>
+          <h1>{t('Meal plans that hit your calorie and macro targets')}</h1>
           <p>
-            Enter your body metrics once. Food Recommender works out how much energy, protein, fat and carbohydrate you
-            need, then fills 1–7 days with Food.com recipes that fit.
+            {t('Enter your body metrics once. Food Recommender works out how much energy, protein, fat and carbohydrate you need, then fills 1–7 days with Food.com recipes that fit (up to 3 days in the trial).')}
           </p>
           {role === 'anonymous' && (
             <div className="actions">
               {trial === 'paused' ? (
-                <button type="button" className="primary" onClick={backToTrial}>Continue your trial</button>
+                <button type="button" className="primary" onClick={backToTrial}>{t('Continue your trial')}</button>
               ) : (
                 <button type="button" className="primary" disabled={busy} onClick={() => void tryAsGuest()}>
-                  Try without an account (7 days)
+                  {t('Try without an account (3 days)')}
                 </button>
               )}
-              <Link to="/register" className="button">Create account</Link>
-              <Link to="/login" className="button">Sign in</Link>
+              <Link to="/register" className="button">{t('Create account')}</Link>
+              <Link to="/login" className="button">{t('Sign in')}</Link>
             </div>
           )}
           {role === 'guest' && (
             <div className="actions">
-              <Link to="/meal-plans" className="button primary">Create a meal plan</Link>
-              <Link to="/recommendations" className="button">Recommendations</Link>
+              <Link to="/meal-plans" className="button primary">{t('Create a meal plan')}</Link>
+              <Link to="/recommendations" className="button">{t('Recommendations')}</Link>
             </div>
           )}
           {user && (
             <div className="actions">
-              <p>Signed in as {user.email}.</p>
-              <Link to="/recommendations" className="button primary">Recommended for you</Link>
-              <Link to="/meal-plans" className="button">Meal plans</Link>
-              <Link to="/profile" className="button">Health profile</Link>
+              <p>{t('Signed in as {email}.', { email: user.email })}</p>
+              <Link to="/recommendations" className="button primary">{t('Recommended for you')}</Link>
+              <Link to="/meal-plans" className="button">{t('Meal plans')}</Link>
+              <Link to="/profile" className="button">{t('Health profile')}</Link>
             </div>
           )}
           <ErrorBox error={error} />
@@ -90,24 +110,32 @@ export function HomePage() {
       </div>
       <ul className="features">
         <li>
-          <b>Recommendations that learn from you</b>
-          <p>Rate the recipes you cook. Suggestions combine your ratings with recipe content and popularity, and skip
-            diets and ingredients you rule out.</p>
+          <b>{t('Recommendations that learn from you')}</b>
+          <p>{t('Rate the recipes you cook. Suggestions combine your ratings with recipe content and popularity, and skip diets and ingredients you rule out.')}</p>
         </li>
         <li>
-          <b>Swap one dish, keep the rest</b>
-          <p>Don't like something in your plan? Replace that dish or set it to 0.5–2 servings without rebuilding the
-            whole plan.</p>
+          <b>{t('Swap one dish, keep the rest')}</b>
+          <p>{t("Don't like something in your plan? Replace that dish or set it to 0.25–2 servings without rebuilding the whole plan.")}</p>
         </li>
         <li>
-          <b>Over 500,000 recipes</b>
-          <p>Search Food.com recipes by name or ingredient, with steps, photos where available and nutrition per
-            serving.</p>
+          <b>{t('Over 500,000 recipes')}</b>
+          <p>{t('Search Food.com recipes by name or ingredient, with steps, photos where available and nutrition per serving.')}</p>
         </li>
       </ul>
+      <section className="home-numbers" aria-labelledby="home-numbers-title">
+        <div>
+          <h2 id="home-numbers-title">{t('Numbers you can check')}</h2>
+          <p>{t('Every formula, limit and source is on one page. Estimated values, such as vitamins and minerals, are always marked as estimates.')}</p>
+          <Link to="/methods">{t('How the numbers are calculated')}</Link>
+        </div>
+        <dl>
+          <div><dt>{t('Food.com recipes')}</dt><dd>{num(500000)}+</dd></div>
+          <div><dt>{t('Calories each day')}</dt><dd>±5%</dd></div>
+          <div><dt>{t('Days in a plan')}</dt><dd>1–7</dd></div>
+        </dl>
+      </section>
       <p className="muted small">
-        Nutrition comes from Food.com: grams per serving where published, otherwise converted from % Daily Value. It is
-        not medical advice. Food Recommender is designed for adults aged 18–45.
+        {t('Nutrition comes from Food.com: grams per serving where published, otherwise converted from % Daily Value. It is not medical advice. Food Recommender is designed for adults aged 18–45.')}
       </p>
     </section>
   );

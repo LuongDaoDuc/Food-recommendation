@@ -40,7 +40,22 @@ import {
 } from './dto/recipe.dto';
 import { RatingsService } from './ratings.service';
 import { nutrientsFromGrams, nutrientsFromPdv } from '../meal-plans/meal-planner';
-import { RecipeSummary } from '../ml/ml.types';
+import { ESTIMATED_MICRONUTRIENTS, EstimatedMicronutrients, RecipeSummary } from '../ml/ml.types';
+
+/** Only the known nutrients, each a finite number ≥ 0 or null (ch.101). */
+export function estimatedMicronutrients(
+  value: EstimatedMicronutrients | null | undefined,
+): EstimatedMicronutrients | null {
+  if (!value || value.source !== 'usda_fdc_estimate' || typeof value.perServing !== 'object' || !value.perServing) {
+    return null;
+  }
+  const perServing = {} as EstimatedMicronutrients['perServing'];
+  for (const key of ESTIMATED_MICRONUTRIENTS) {
+    const amount = value.perServing[key];
+    perServing[key] = typeof amount === 'number' && Number.isFinite(amount) && amount >= 0 ? amount : null;
+  }
+  return { source: 'usda_fdc_estimate', perServing };
+}
 
 const recipeIdPipe = new PositiveIntPipe();
 
@@ -122,6 +137,7 @@ export class RecipesController {
       ingredientLinesMayOmitChoices: recipe.ingredientLinesMayOmitChoices ?? false,
       otherIngredientNames: recipe.otherIngredientNames ?? [],
       nutrition: recipeNutrition(recipe),
+      estimatedMicronutrients: estimatedMicronutrients(recipe.estimatedMicronutrients),
     };
   }
 

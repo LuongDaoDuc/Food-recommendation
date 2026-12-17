@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatAmounts, portionLines, scaleLine } from './amounts';
+import { formatAmounts, portionLines, scaledAmount, scaleLine } from './amounts';
 
 // 1.5 servings of a recipe that makes 8.
 const FACTOR = 1.5 / 8;
@@ -60,6 +60,13 @@ describe('portionLines', () => {
       portion: ['2 cups stock', 'salt'],
       wholeRecipe: ['1 (14 ounce) can beans', 'pinch of saffron', '1 cup cream or 1 cup milk'],
       scaled: 1,
+      portionFrom: ['8 cups stock', 'salt'],
     });
+  });
+
+  it('gives only the recalculated amount for a translated line (ch.117)', () => {
+    expect(scaledAmount('1 1/2 cups flour', 2)).toBe('3');
+    expect(scaledAmount('1 -2 teaspoon oil', 0.5)).toBe('1/2 to 1');
+    expect(scaledAmount('1 (14 ounce) can beans', 2)).toBeNull();
   });
 });

@@ -12,6 +12,11 @@
  *     light raised to 1.40 in chapter 86, FAO/WHO/UNU 2004)
  *   - Target = TDEE + goal adjustment, never below 1200 kcal (female) /
  *     1500 kcal (male) - the lower ends of the 2013 AHA/ACC/TOS ranges.
+ *   - Fibre >= 14 g/1,000 kcal (IOM 2005) and sugar < 10 % of energy (WHO,
+ *     free sugars), chapter 98 (fiberSugarLimits). Sugar is advice only;
+ *     fibre is a meal plan target since chapter 99 (user decision).
+ *   - Vitamins and minerals (chapter 100, micronutrients.ts): DRI by sex and
+ *     age group, information only (recipes have no such data yet).
  *
  * Goals (kcal/day vs TDEE) and who may choose them:
  *   lose_weight      -500  overweight/obese only (AHA/ACC/TOS 2013: 500 or
@@ -57,6 +62,8 @@
  *   - saturated fat < 10 % of energy and sodium < 2000 mg/day (WHO).
  * Full source list: Report/nguon_tham_khao_calo_dinh_duong.txt.
  */
+
+import { micronutrientTargets, MicronutrientTargets } from './micronutrients';
 
 export const GENDERS = ['male', 'female'] as const;
 export const ACTIVITY_LEVELS = [
@@ -214,6 +221,29 @@ export const ENERGY_SHARE_LIMITS = {
 export const SODIUM_MAX_MG = 2000;
 
 /**
+ * Chapter 98: fibre and sugar are shown and flagged as advice. Chapter 99
+ * (user decision): fibre is also a meal plan target, weighed like the other
+ * nutrients (NutritionTargets.fiberMinG); sugar stays advice only.
+ *   - Fibre: at least 14 g per 1,000 kcal (IOM 2005: the intake that gave the
+ *     most protection against coronary heart disease, the basis of its
+ *     Adequate Intake of 38 g men / 25 g women aged 19-50), applied to the
+ *     daily calorie target.
+ *   - Sugar: WHO advises free sugars below 10 % of energy. The recipe data has
+ *     TOTAL sugar (also the natural sugar of fruit and milk), so comparing it
+ *     with this limit is stricter than the advice itself.
+ */
+export const FIBER_MIN_G_PER_1000_KCAL = 14;
+export const FREE_SUGARS_MAX_ENERGY_SHARE = 0.1;
+
+/** Daily fibre minimum and sugar limit (grams) for a calorie target; see FIBER_MIN_G_PER_1000_KCAL. */
+export function fiberSugarLimits(dailyCalories: number): { fiberMinG: number; sugarMaxG: number } {
+  return {
+    fiberMinG: round((FIBER_MIN_G_PER_1000_KCAL * dailyCalories) / 1000),
+    sugarMaxG: round((FREE_SUGARS_MAX_ENERGY_SHARE * dailyCalories) / 4),
+  };
+}
+
+/**
  * Rough Hall et al. (2011) relation used for the projection only: a lasting
  * change of ~100 kJ/day (~23.9 kcal) in intake changes body weight by ~1 kg
  * at the new steady state, about half of it within the first year.
@@ -257,6 +287,10 @@ export interface MacroTargets {
   adjustedBodyWeightKg: number | null;
   saturatedFatMaxG: number;
   sodiumMaxMg: number;
+  /** Fibre at least, g/day (chapter 98; a meal plan target since chapter 99). */
+  fiberMinG: number;
+  /** Advice only (chapter 98): sugar below, g/day (WHO free sugars < 10 % of energy). */
+  sugarMaxG: number;
 }
 
 export interface WeightProjection {
@@ -278,6 +312,8 @@ export interface HealthMetrics {
   targetDailyCalories: number;
   calorieFloorApplied: boolean;
   macroTargets: MacroTargets;
+  /** Chapter 100: daily vitamin and mineral needs (DRI), information only. */
+  micronutrientTargets: MicronutrientTargets;
   weightProjection: WeightProjection;
 }
 
@@ -406,6 +442,7 @@ export function macroTargets(
     adjustedBodyWeightKg: adjusted !== null ? round(adjusted, 1) : null,
     saturatedFatMaxG: round((limits.saturatedFatMax * dailyCalories) / 9),
     sodiumMaxMg: SODIUM_MAX_MG,
+    ...fiberSugarLimits(dailyCalories),
   };
 }
 
@@ -495,6 +532,13 @@ export function calculateHealthMetrics(
     targetDailyCalories,
     calorieFloorApplied: rawTarget < floor,
     macroTargets: macroTargets(targetDailyCalories, input.goal, input.weightKg, input.heightCm),
+    micronutrientTargets: micronutrientTargets({
+      gender: input.gender,
+      age: input.age,
+      activityLevel: input.activityLevel,
+      goalAdjustmentKcal: GOAL_ADJUSTMENTS[input.goal],
+      bmi,
+    }),
     weightProjection: weightProjection(
       targetDailyCalories - Math.round(tdee),
       input.weightKg,

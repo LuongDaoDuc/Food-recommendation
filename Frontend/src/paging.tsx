@@ -1,5 +1,6 @@
 import { useCallback, useEffect } from 'react';
 import { useSearchParams } from 'react-router';
+import { t } from './i18n';
 
 /** Backend accepts page up to 10 000. */
 const MAX_PAGE = 10_000;
@@ -33,9 +34,9 @@ export function Pager({ name, page, data, busy, go }: {
   if (pages === null || pages === 1) return null;
   return (
     <nav className="row pager" aria-label={name}>
-      <button type="button" disabled={page <= 1 || busy} onClick={() => go(page - 1)}>Previous</button>
-      <span className="muted">Page {page} / {pages}</span>
-      <button type="button" disabled={page >= pages || busy} onClick={() => go(page + 1)}>Next</button>
+      <button type="button" disabled={page <= 1 || busy} onClick={() => go(page - 1)}>{t('Previous')}</button>
+      <span className="muted">{t('Page {page} / {pages}', { page, pages })}</span>
+      <button type="button" disabled={page >= pages || busy} onClick={() => go(page + 1)}>{t('Next')}</button>
     </nav>
   );
 }

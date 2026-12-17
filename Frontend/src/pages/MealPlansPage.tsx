@@ -1,10 +1,10 @@
 import { FormEvent, Fragment, useState } from 'react';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../api/client';
 import {
-  CreateMealPlanInput, CuisineMatches, DishPhoto, MealPlan, MealPlanDay, mealPlanApi, OffTarget, profileApi,
-  SERVING_OPTIONS,
+  CreateMealPlanInput, CuisineMatches, DayFiberSugar, DishPhoto, ItemNutrition, MealPlan, MealPlanDay, mealPlanApi, MealPlanItem, MicronutrientNeed, OffTarget, PlanDayMicronutrients, profileApi,
+  RecipeDetail, recipeApi, SERVING_OPTIONS, SideFood, SideFoodAlternative,
 } from '../api/endpoints';
 import { useAuth } from '../auth/AuthProvider';
 import { errorText, planNotes } from '../errors';
@@ -12,12 +12,31 @@ import {
   compactPreferences, DEFAULT_HEALTH, EMPTY_PREFERENCES, HealthFields, PreferencesFields, RequiredNumberInput,
 } from '../forms';
 import { LivePlanBasis, PlanBasis, useLiveMetrics } from '../healthSummary';
+import { getLang, num, t } from '../i18n';
+import { InfoToggle } from '../info';
+import { mealLayoutNote } from '../mealLayout';
 import { PageTitle } from '../pageTitle';
+import { DayMicronutrients } from '../recipeMicronutrients';
+import { SideFoodPhotoCredits, SideFoodThumb } from '../sideFoodPhotos';
+import {
+  ADJUSTED_PORTIONS_WARNING, adviceText, changedServings, changedServingsText, download, exportFileName, fiberSugarLine, missedTargets, PlanRecipes, PlanTexts, planToText, planToXlsx, shownAdvice,
+} from '../planExport';
 import { pageFrom, Pager, usePage } from '../paging';
-import { dateTime, ErrorBox, Field, kcal, label, servingsText } from '../ui';
+import { dateText, dateTime, ErrorBox, Field, kcal, label, rangeText, servingsText, signedPct } from '../ui';
 import { DishIngredients } from './DishIngredients';
+import { recipeText, RecipeText, useRecipeNames } from '../recipeText';
+import { sideText } from '../sideFoodText';
 
-const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+/** Must match GUEST_MAX_PLAN_DAYS in the Backend (guest-session.service.ts, ch.93). */
+const GUEST_MAX_PLAN_DAYS = 3;
+
+/** "1 day", "3 days": both forms are keys of the dictionary. */
+/** "6 meals = 3 main meals (breakfast, lunch, dinner) + 3 snacks. Order in the day: …" */
+const mealsHint = (meals: number): string => {
+  const note = mealLayoutNote(meals);
+  return note ? `${note.summary} ${note.order}` : t('Choose 3 to 6 meals.');
+};
+const plural = (n: number, one: string, many: string) => t(n === 1 ? one : many, { n });
 
 function CreatePlanForm() {
   const { role } = useAuth();
@@ -66,12 +85,13 @@ function CreatePlanForm() {
 
   return (
     <form className="card" onSubmit={submit}>
-      <h3>New meal plan</h3>
+      <h2>{t('New meal plan')}</h2>
       <div className="grid">
-        <Field label="Number of days">
-          <RequiredNumberInput min={1} max={7} value={days} onChange={setDays} />
+        <Field label={t('Number of days')}
+          hint={isGuest ? t('Up to {n} days in the trial, 7 with an account.', { n: GUEST_MAX_PLAN_DAYS }) : undefined}>
+          <RequiredNumberInput min={1} max={isGuest ? GUEST_MAX_PLAN_DAYS : 7} value={days} onChange={setDays} />
         </Field>
-        <Field label="Meals per day" hint="3 = breakfast/lunch/dinner; 4–6 add snacks.">
+        <Field label={t('Meals per day')} hint={mealsHint(mealsPerDay)}>
           <RequiredNumberInput min={3} max={6} value={mealsPerDay} onChange={setMealsPerDay} />
         </Field>
       </div>
@@ -83,17 +103,18 @@ function CreatePlanForm() {
           }} />
           <LivePlanBasis live={live} />
           <PreferencesFields value={prefs} onChange={setPrefs} />
-          <p className="muted small">Guest: body metrics are used for this plan only and are not saved.</p>
+          <p className="muted small">{t('Guest: body metrics are used for this plan only and are not saved.')}</p>
         </>
       ) : noProfile ? (
         <p className="warn">
-          You do not have a health profile yet. <Link to="/profile">Add one</Link> so your daily needs can be calculated.
+          {t('You do not have a health profile yet.')} <Link to="/profile">{t('Add one')}</Link>{' '}
+          {t('so your daily needs can be calculated.')}
         </p>
       ) : healthProfile.data ? (
         <>
           <PlanBasis input={healthProfile.data} metrics={healthProfile.data} />
           <p className="muted small">
-            To change these details or your food preferences, edit your <Link to="/profile">profile</Link>.
+            {t('To change these details or your food preferences, edit your')} <Link to="/profile">{t('profile')}</Link>.
           </p>
         </>
       ) : (
@@ -101,7 +122,7 @@ function CreatePlanForm() {
       )}
       <ErrorBox error={createError} />
       <button type="submit" className="primary" disabled={create.isPending || (!isGuest && !healthProfile.data)}>
-        {create.isPending ? 'Creating meal plan…' : 'Create meal plan'}
+        {create.isPending ? t('Creating meal plan…') : t('Create meal plan')}
       </button>
     </form>
   );
@@ -126,28 +147,28 @@ export function MealPlansPage() {
   });
   return (
     <section>
-      <PageTitle>Meal plans</PageTitle>
+      <PageTitle>{t('Meal plans')}</PageTitle>
       <CreatePlanForm />
-      <h3>Your meal plans</h3>
+      <h2>{t('Your meal plans')}</h2>
       <ErrorBox error={list.error ?? remove.error} />
-      {list.data?.total === 0 && <p className="muted">No meal plans yet. Create one with the form above.</p>}
+      {list.data?.total === 0 && <p className="muted">{t('No meal plans yet. Create one with the form above.')}</p>}
       <table className="table plans">
         <tbody>
           {list.data?.items.map((p) => (
             <tr key={p.id}>
-              <td><Link to={`/meal-plans/${p.id}`} state={{ listPage: page }}>From {p.startDate}</Link></td>
-              <td>{plural(p.days, 'day')} × {plural(p.mealsPerDay, 'meal')}</td>
-              <td>{kcal(p.targetDailyCalories)}/day</td>
+              <td><Link to={`/meal-plans/${p.id}`} state={{ listPage: page }}>{t('From {date}', { date: dateText(p.startDate) })}</Link></td>
+              <td>{plural(p.days, '{n} day', '{n} days')} × {plural(p.mealsPerDay, '{n} meal', '{n} meals')}</td>
+              <td>{kcal(p.targetDailyCalories)}{t('/day')}</td>
               <td className="muted">{dateTime(p.createdAt)}</td>
               <td>
                 <button type="button" className="link danger" disabled={remove.isPending}
-                  onClick={() => { if (confirm('Delete this meal plan?')) remove.mutate(p.id); }}>Delete</button>
+                  onClick={() => { if (confirm(t('Delete this meal plan?'))) remove.mutate(p.id); }}>{t('Delete')}</button>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      <Pager name="Meal plan pages" page={page} data={list.data} busy={list.isFetching} go={go} />
+      <Pager name={t('Meal plan pages')} page={page} data={list.data} busy={list.isFetching} go={go} />
     </section>
   );
 }
@@ -158,42 +179,155 @@ function DishThumb({ photo }: { photo?: DishPhoto }) {
   // Not loaded yet: keep the space so the rows do not move.
   if (!photo) return <div className="dish-thumb" aria-hidden="true" />;
   const url = photo.imageUrl ?? photo.illustration?.url;
-  if (!url || failed) return <div className="dish-thumb no-photo" aria-hidden="true">No photo</div>;
+  if (!url || failed) return <div className="dish-thumb no-photo" aria-hidden="true">{t('No photo')}</div>;
   return (
     <div className="dish-thumb-frame" data-dish-photo={photo.imageUrl ? 'own' : photo.illustration?.kind}>
       <img className="dish-thumb" src={url} alt="" loading="lazy" decoding="async"
         referrerPolicy="no-referrer" onError={() => setFailed(true)} />
-      {!photo.imageUrl && <span className="dish-thumb-label">Illustration</span>}
+      {!photo.imageUrl && <span className="dish-thumb-label">{t('Illustration')}</span>}
     </div>
   );
 }
 
-export function DayCard({ plan, day, photos, onReplace, replacing, onServings }: {
+/** "2 of 3 days meet every target", shown first so the result of the plan leads the page. */
+function PlanSummary({ plan }: { plan: MealPlan }) {
+  const checked = plan.dayPlans.filter((day) => day.nutrition && day.nutrition.withinTargets !== null);
+  if (checked.length === 0) return null;
+  const met = checked.filter((day) => missedTargets(day).length === 0).length;
+  const all = plan.dayPlans.length;
+  return (
+    <p className={met === all ? 'plan-summary met' : 'plan-summary'} data-plan-summary>
+      {t('{met} of {all} days meet every target', { met, all })}
+      {checked.length < all && ` ${t('({n} could not be checked)', { n: all - checked.length })}`}
+    </p>
+  );
+}
+
+/** "2 × 1 medium red pepper": portions of one USDA portion (food names and portions are English data). */
+function sideAmount(food: Pick<SideFood, 'portions' | 'portion'>): string {
+  return `${num(food.portions)} × ${sideText(food.portion).text}`;
+}
+
+function alternativeText(alt: SideFoodAlternative): string {
+  // Ch.115: "Name: amount, kcal"; names often have brackets of their own.
+  const text = `${sideText(alt.name).text}: ${sideAmount(alt)}, ${kcal(alt.calories)}`;
+  // Ch.112: the alternative also needs more of the day's other side food.
+  return alt.adjust
+    ? t('{alternative}, with {food} raised to {amount}', {
+      alternative: text, food: sideText(alt.adjust.name).text, amount: sideAmount(alt.adjust),
+    })
+    : text;
+}
+
+/**
+ * Ch.111: the day's side foods (USDA), counted in the day's totals, with the
+ * foods that may be eaten instead (shown only). Ch.114: each has a photo and,
+ * when the plan can be changed, a swap button (`replacing` = "side:<day>:<key>").
+ */
+function SideFoodRows({ foods, dayIndex, columns, replacing, onReplace }: {
+  foods: SideFood[]; dayIndex: number; columns: number; replacing: string | null;
+  onReplace?: (key: string) => void;
+}) {
+  return (
+    <>
+      {foods.map((food) => {
+        const busy = replacing === `side:${dayIndex}:${food.key}`;
+        return (
+          <tr key={food.key} className="side-food" data-side-food={food.key}>
+            <td>
+              <div className="dish">
+                <SideFoodThumb key={food.key} foodKey={food.key} />
+                <div>
+                  <span className="slot">{t('Side food')}</span>
+                  {/* Ch.115: name, amount and the alternatives each on a line of their own. */}
+                  <span className="side-food-name" lang={sideText(food.name).lang}>{sideText(food.name).text}</span>
+                  <span className="side-food-amount" lang={sideText(food.portion).lang}>{sideAmount(food)}</span>
+                  {food.alternatives.length > 0 && (
+                    <div className="side-food-alternatives muted small" data-side-alternatives>
+                      <span>{t('Or instead:')}</span>
+                      <ul>
+                        {food.alternatives.map((alt) => <li key={alt.key} lang={sideText(alt.name).lang}>{alternativeText(alt)}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </td>
+            <td>{kcal(food.calories)}</td>
+            {onReplace ? (
+              <>
+                <td colSpan={columns - 3} />
+                <td>
+                  <button type="button" className="link" disabled={replacing !== null} data-swap-side={food.key}
+                    onClick={() => onReplace(food.key)}
+                    aria-label={busy ? undefined : t('Swap side food: {name}', { name: sideText(food.name).text })}>
+                    {busy ? t('Swapping…') : t('Swap side food')}
+                  </button>
+                </td>
+              </>
+            ) : (
+              <td colSpan={columns - 2} />
+            )}
+          </tr>
+        );
+      })}
+    </>
+  );
+}
+
+export function DayCard({
+  plan, day, photos, micronutrients, micronutrientNeeds, onReplace, onReplaceSide, replacing, onServings, nameVi,
+}: {
+  /** Ch.117: a dish name in Vietnamese, or null (English). */
+  nameVi?: (recipeId: number, en: string) => string | null;
   plan: MealPlan; day: MealPlanDay; replacing: string | null;
   /** Photos by recipe id; absent when they could not be loaded. */
   photos?: Map<number, DishPhoto>;
+  /** Ch.102: loaded with the photos; absent when they could not be loaded. */
+  micronutrients?: PlanDayMicronutrients;
+  /** Ch.112: the needs the plan was made for (null: older plan). */
+  micronutrientNeeds?: MicronutrientNeed[] | null;
   onReplace: (itemId: string, recipeId: number) => void;
+  /** Ch.114: swap a side food of this day (absent: the plan cannot be changed). */
+  onReplaceSide?: (key: string) => void;
   onServings: (itemId: string, servings: number, recipeId: number) => void;
 }) {
   const n = day.nutrition;
-  const t = plan.nutritionTargets;
+  const tg = plan.nutritionTargets;
   const off = (nutrient: OffTarget['nutrient']) =>
     n?.offTargets?.find((o) => o.nutrient === nutrient)?.direction;
   const missed = missedTargets(day);
   const [open, setOpen] = useState<string[]>([]);
   const toggle = (id: string) =>
     setOpen((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]));
+  const dishName = (item: MealPlanItem) => nameVi?.(item.recipeId, item.recipeName) ?? item.recipeName;
+  // Ch.119: the dishes and side foods that give most of each nutrient, as eaten.
+  const top = (pick: (n: ItemNutrition) => number, unit: string) => topSources(day, pick, unit, dishName);
   return (
     <article className="card day">
+      <div className="day-layout">
+      <div className="day-main">
       <header>
-        <h3>Day {day.dayIndex + 1} <span className="muted small">{day.date}</span></h3>
+        <h2>{t('Day {n}', { n: day.dayIndex + 1 })} <span className="muted small">{dateText(day.date)}</span></h2>
         <span className={day.withinTolerance ? 'pill ok' : 'pill warn'}>
-          {kcal(day.totalCalories)} / {kcal(day.targetCalories)} ({day.deviationPct > 0 ? '+' : ''}{day.deviationPct}%)
+          {num(Math.round(day.totalCalories))} / {kcal(day.targetCalories)} ({signedPct(day.deviationPct)})
         </span>
+        {/* The day's verdict sits with its calories, before the dishes. */}
+        {n && n.withinTargets !== null && (missed.length === 0 ? (
+          <p className="small ok day-verdict">{t('All targets met')}</p>
+        ) : (
+          <p className="small warn day-verdict">
+            {t('Not all targets met: {targets}.', { targets: missed.join(', ') })}{' '}
+            {plan.swapAvailable ? t('Swap a dish or change servings.') : t('Change servings.')}
+          </p>
+        ))}
       </header>
       <table className="table">
         <tbody>
-          {day.items.map((item) => (
+          {day.items.map((item) => {
+            const vi = nameVi?.(item.recipeId, item.recipeName) ?? null;
+            const name = vi ?? item.recipeName;
+            return (
             <Fragment key={item.id}>
             <tr>
               <td>
@@ -202,21 +336,28 @@ export function DayCard({ plan, day, photos, onReplace, replacing, onServings }:
                   {photos && <DishThumb key={item.recipeId} photo={photos.get(item.recipeId)} />}
                   <div>
                     <span className="slot">{label(item.slot)}</span>
-                    <Link to={`/recipes/${item.recipeId}`}>{item.recipeName}</Link>
+                    <Link to={`/recipes/${item.recipeId}`}
+                      state={{ fromPlan: plan.id, planDay: day.dayIndex + 1, planSlot: item.slot, planServings: item.servings }} lang={vi === null ? 'en' : 'vi'}
+                      title={vi === null ? undefined : item.recipeName}>{name}</Link>
                     {item.servings !== 1 && <span className="servings"> × {servingsText(item.servings)}</span>}
                     <button type="button" className="link small show-ingredients" aria-expanded={open.includes(item.id)}
-                      aria-label={`${open.includes(item.id) ? 'Hide' : 'Show'} ingredients: ${item.recipeName}`}
+                      aria-label={t(open.includes(item.id) ? 'Hide ingredients: {name}' : 'Show ingredients: {name}', { name })}
                       onClick={() => toggle(item.id)}>
-                      {open.includes(item.id) ? 'Hide ingredients' : 'Show ingredients'}
+                      {open.includes(item.id) ? t('Hide ingredients') : t('Show ingredients')}
                     </button>
                   </div>
                 </div>
               </td>
-              <td title={item.caloriesPerServing !== null ? `${kcal(item.caloriesPerServing)} per serving` : undefined}>
+              <td title={item.caloriesPerServing !== null ? t('{kcal} per serving', { kcal: kcal(item.caloriesPerServing) }) : undefined}>
                 {kcal(item.calories)}
+                {(item.fiberG != null || item.sugarG != null) && (
+                  <span className="dish-fiber-sugar muted small">
+                    {t('Fibre {fiber}, sugar {sugar}', { fiber: gramsText(item.fiberG), sugar: gramsText(item.sugarG) })}
+                  </span>
+                )}
               </td>
               <td>
-                <select aria-label={`Servings: ${item.recipeName}`} className="servings-select"
+                <select aria-label={t('Servings: {name}', { name })} className="servings-select"
                   value={item.servings} disabled={replacing !== null}
                   onChange={(e) => onServings(item.id, Number(e.target.value), item.recipeId)}>
                   {SERVING_OPTIONS.map((s) => <option key={s} value={s}>{servingsText(s)}</option>)}
@@ -224,8 +365,9 @@ export function DayCard({ plan, day, photos, onReplace, replacing, onServings }:
               </td>
               {plan.swapAvailable && (
                 <td>
-                  <button type="button" className="link" disabled={replacing !== null} onClick={() => onReplace(item.id, item.recipeId)}>
-                    {replacing === item.id ? 'Swapping…' : 'Swap dish'}
+                  <button type="button" className="link" disabled={replacing !== null} onClick={() => onReplace(item.id, item.recipeId)}
+                    aria-label={replacing === item.id ? undefined : t('Swap dish: {name}', { name })}>
+                    {replacing === item.id ? t('Swapping…') : t('Swap dish')}
                   </button>
                 </td>
               )}
@@ -233,58 +375,144 @@ export function DayCard({ plan, day, photos, onReplace, replacing, onServings }:
             {open.includes(item.id) && (
               <tr className="dish-ingredients">
                 <td colSpan={plan.swapAvailable ? 4 : 3}>
-                  <DishIngredients recipeId={item.recipeId} name={item.recipeName} servings={item.servings} />
+                  <DishIngredients recipeId={item.recipeId} name={name} servings={item.servings} />
                 </td>
               </tr>
             )}
             </Fragment>
-          ))}
+            );
+          })}
+          {day.sideFoods && day.sideFoods.length > 0 && (
+            <SideFoodRows foods={day.sideFoods} dayIndex={day.dayIndex} columns={plan.swapAvailable ? 4 : 3}
+              replacing={replacing} onReplace={plan.swapAvailable ? onReplaceSide : undefined} />
+          )}
         </tbody>
       </table>
-      {n ? (
-        <>
-          <dl className="macros">
-            <MacroBar name="Protein" value={n.proteinG} unit="g" min={t?.proteinG.min} max={t?.proteinG.max}
-              upper={t?.proteinUpperLimitG} off={off('protein')} />
-            <MacroBar name="Fat" value={n.fatG} unit="g" min={t?.fatG.min} max={t?.fatG.max} off={off('fat')} />
-            <MacroBar name="Saturated fat" value={n.saturatedFatG} unit="g" min={t ? 0 : undefined} max={t?.saturatedFatMaxG}
-              off={off('saturatedFat')} />
-            <MacroBar name="Carbohydrate" value={n.carbohydrateG} unit="g" min={t?.carbohydrateG.min} max={t?.carbohydrateG.max}
-              off={off('carbohydrate')} />
-            <MacroBar name="Sodium" value={n.sodiumMg} unit="mg" min={t ? 0 : undefined} max={t?.sodiumMaxMg}
-              off={off('sodium')} />
-          </dl>
-          {n.withinTargets !== null && (missed.length === 0 ? (
-            <p className="small ok">✓ all targets met</p>
-          ) : (
-            <p className="small warn">
-              Not all targets met: {missed.join(', ')}.{' '}
-              {plan.swapAvailable ? 'Swap a dish or change servings.' : 'Change servings.'}
-            </p>
-          ))}
-        </>
-      ) : (
-        <p className="small warn">
-          Nutrition totals are not shown because at least one dish has incomplete nutrition data
-          {t ? ', so this day can’t be checked against your nutrition targets.' : '.'}
-        </p>
+      {day.sideFoods && day.sideFoods.length > 0 && (
+        // Ch.115: one idea per line; photo credits on a line of their own.
+        <div className="small muted side-food-note">
+          <ul className="note-list">
+            <li>
+              {t('Side foods fill about {share}% of the day’s calories and add vitamins and minerals the dishes lack.', {
+                share: Math.round((plan.sideFoodShare ?? 0.1) * 100),
+              })}
+            </li>
+            <li>{t('They are counted in the totals. Foods after “Or instead” give about as much and are not counted.')}</li>
+            <li>{t('Values are estimates from USDA FoodData Central.')}</li>
+            <li>{t('If you take warfarin, keep vitamin K foods steady from week to week, do not eat large amounts of leafy greens and ask your doctor. This app does not count vitamin K.')}</li>
+          </ul>
+          <p className="photo-credits"><SideFoodPhotoCredits keys={day.sideFoods.map((food) => food.key)} /></p>
+        </div>
       )}
+      <ServingsNote day={day} nameVi={nameVi} />
+      </div>
+      {/* Ch.119 (D+): the day's numbers as one nutrition label beside the dishes. */}
+      <aside className="day-label" aria-label={t('Day {n} against your targets', { n: day.dayIndex + 1 })}>
+        <p className="day-label-kcal">
+          <span>{t('Calories')}</span>
+          <b>{num(Math.round(day.totalCalories))}</b>
+        </p>
+        <p className="day-label-target">{t('Target {kcal}, within ±5%', { kcal: kcal(day.targetCalories) })}</p>
+        {n ? (
+          <dl className="macros">
+            <MacroBar name={t('Protein')} value={n.proteinG} unit="g" min={tg?.proteinG.min} max={tg?.proteinG.max}
+              upper={tg?.proteinUpperLimitG} off={off('protein')} top={top((x) => x.proteinG, 'g')} />
+            <MacroBar name={t('Fat')} value={n.fatG} unit="g" min={tg?.fatG.min} max={tg?.fatG.max} off={off('fat')}
+              top={top((x) => x.fatG, 'g')} />
+            <MacroBar name={t('Saturated fat')} value={n.saturatedFatG} unit="g" min={tg ? 0 : undefined} max={tg?.saturatedFatMaxG}
+              off={off('saturatedFat')} top={top((x) => x.saturatedFatG, 'g')} />
+            <MacroBar name={t('Carbohydrate')} value={n.carbohydrateG} unit="g" min={tg?.carbohydrateG.min} max={tg?.carbohydrateG.max}
+              off={off('carbohydrate')} top={top((x) => x.carbohydrateG, 'g')} />
+            <MacroBar name={t('Sodium')} value={n.sodiumMg} unit="mg" min={tg ? 0 : undefined} max={tg?.sodiumMaxMg}
+              off={off('sodium')} top={top((x) => x.sodiumMg, 'mg')} />
+          </dl>
+        ) : (
+          <p className="small warn">
+            {tg
+              ? t('Nutrition totals are not shown because at least one dish has incomplete nutrition data, so this day can’t be checked against your nutrition targets.')
+              : t('Nutrition totals are not shown because at least one dish has incomplete nutrition data.')}
+          </p>
+        )}
+        {day.fiberSugar && <FiberSugar fs={day.fiberSugar} fiberTarget={tg?.fiberMinG !== undefined} />}
+        {micronutrients && <DayMicronutrients day={micronutrients} needs={micronutrientNeeds} />}
+      </aside>
+      </div>
     </article>
   );
 }
 
-const NUTRIENT_TEXT: Record<OffTarget['nutrient'], string> = {
-  protein: 'protein', fat: 'fat', carbohydrate: 'carbohydrate', saturatedFat: 'saturated fat', sodium: 'sodium',
-};
-const tooText = (direction: OffTarget['direction']) => (direction === 'below' ? 'too low' : 'too high');
+/** Ch.114: at most this many recipe details are asked for at once while a file is prepared. */
+const EXPORT_CONCURRENCY = 4;
 
-/** Every target the day misses, calories (withinTolerance from the API) included. */
-function missedTargets(day: MealPlanDay): string[] {
-  const missed = (day.nutrition?.offTargets ?? [])
-    .map((o) => `${NUTRIENT_TEXT[o.nutrient]} ${tooText(o.direction)}`);
-  return day.withinTolerance
-    ? missed
-    : [`calories ${tooText(day.totalCalories < day.targetCalories ? 'below' : 'above')}`, ...missed];
+/**
+ * Ch.114: the details (ingredients, steps) of every dish of the plan, with the
+ * recipe page's query key, so dishes already opened need no new request.
+ * A dish that fails is null: the file says so and is still written.
+ */
+async function loadPlanRecipes(queryClient: QueryClient, plan: MealPlan): Promise<PlanRecipes> {
+  const ids = [...new Set(plan.dayPlans.flatMap((day) => day.items.map((item) => item.recipeId)))];
+  const recipes = new Map<number, RecipeDetail | null>();
+  let next = 0;
+  const worker = async () => {
+    while (next < ids.length) {
+      const id = ids[next++];
+      try {
+        recipes.set(id, await queryClient.fetchQuery({
+          queryKey: ['recipe', id], queryFn: () => recipeApi.get(id), staleTime: 5 * 60_000,
+        }));
+      } catch {
+        recipes.set(id, null);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(EXPORT_CONCURRENCY, ids.length) }, worker));
+  return recipes;
+}
+
+/**
+ * Ch.117: the Vietnamese text of the plan's dishes that are translated already. Dishes still being
+ * translated (or that cannot be) are written in English; a failure leaves the whole file in English.
+ */
+async function loadPlanTexts(plan: MealPlan): Promise<PlanTexts | undefined> {
+  const ids = [...new Set(plan.dayPlans.flatMap((day) => day.items.map((item) => item.recipeId)))];
+  if (ids.length === 0) return undefined;
+  try {
+    const { items } = await recipeApi.translations(ids.slice(0, 60));
+    return new Map<number, RecipeText>(items.map((item) => [item.id, recipeText(item)]));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Download the plan on screen as Excel or text (ch.94); the same for Guests and accounts. */
+export function PlanExport({ plan }: { plan: MealPlan }) {
+  const queryClient = useQueryClient();
+  const [preparing, setPreparing] = useState<'xlsx' | 'txt' | null>(null);
+  const save = async (kind: 'xlsx' | 'txt') => {
+    setPreparing(kind);
+    try {
+      const recipes = await loadPlanRecipes(queryClient, plan);
+      const texts = getLang() === 'vi' ? await loadPlanTexts(plan) : undefined;
+      if (kind === 'xlsx') {
+        download(exportFileName(plan, 'xlsx'), planToXlsx(plan, recipes, texts),
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      } else {
+        download(exportFileName(plan, 'txt'), `\uFEFF${planToText(plan, recipes, texts)}`, 'text/plain;charset=utf-8');
+      }
+    } finally {
+      setPreparing(null);
+    }
+  };
+  return (
+    <div className="actions plan-export" aria-busy={preparing !== null}>
+      <button type="button" data-export="xlsx" disabled={preparing !== null} onClick={() => void save('xlsx')}>
+        {preparing === 'xlsx' ? t('Preparing the file…') : t('Download Excel (.xlsx)')}
+      </button>
+      <button type="button" data-export="txt" disabled={preparing !== null} onClick={() => void save('txt')}>
+        {preparing === 'txt' ? t('Preparing the file…') : t('Download text (.txt)')}
+      </button>
+    </div>
+  );
 }
 
 /**
@@ -293,9 +521,60 @@ function missedTargets(day: MealPlanDay): string[] {
  * Whether the value is off target comes from the Backend (`off`): the amounts
  * here are rounded, and protein may go past its range up to `upper`.
  */
-function MacroBar({ name, value, unit, min, max, upper, off }: {
+const gramsText = (g: number | null | undefined) => (g == null ? t('no data') : `${num(g)} g`);
+
+/**
+ * Ch.98: fibre and sugar of a day. Sugar is advice only. Since ch.99 fibre is a
+ * plan target when the plan has fiberMinG: a shortfall is then listed with the
+ * other targets (offTargets), not repeated here as advice.
+ */
+function FiberSugar({ fs, fiberTarget }: { fs: DayFiberSugar; fiberTarget: boolean }) {
+  // Plans made before ch.98, or a dish without published values.
+  if (fs.fiberG === null && fs.sugarG === null) {
+    return <p className="muted small" data-fiber-sugar>{t('Fibre and sugar: no data for this day.')}</p>;
+  }
+  return (
+    <div className="fiber-sugar" data-fiber-sugar>
+      <p className="small">
+        {fiberSugarLine(fs, fiberTarget, gramsText)}
+      </p>
+      {shownAdvice(fs, fiberTarget).length > 0 && (
+        <p className="small warn">
+          {adviceText(fs, fiberTarget)}
+          {fs.advice.includes('less_sugar') && ` ${t('Total sugar also counts the natural sugar of fruit and milk.')}`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+interface Source { name: string; lang: 'en' | 'vi'; amount: string }
+
+/**
+ * Ch.119: the (at most) three dishes or side foods of a day that give the most
+ * of one nutrient, as eaten. Dishes without complete data (nutrition null) are
+ * left out.
+ */
+export function topSources(
+  day: MealPlanDay, pick: (n: ItemNutrition) => number, unit: string,
+  nameOf: (item: MealPlanItem) => string,
+): Source[] {
+  const rows = [
+    ...day.items.filter((item) => item.nutrition).map((item) => {
+      const name = nameOf(item);
+      return { name, lang: (name === item.recipeName ? 'en' : 'vi') as Source['lang'], value: pick(item.nutrition!) };
+    }),
+    ...(day.sideFoods ?? []).map((side) => ({ name: sideText(side.name).text, lang: sideText(side.name).lang, value: pick(side) })),
+  ];
+  return rows.filter((row) => row.value > 0).sort((a, b) => b.value - a.value).slice(0, 3)
+    .map((row) => ({ name: row.name, lang: row.lang, amount: `${num(Math.round(row.value))} ${unit}` }));
+}
+
+function MacroBar({ name, value, unit, min, max, upper, off, top }: {
   name: string; value: number; unit: string; min?: number; max?: number;
   upper?: number; off?: OffTarget['direction'];
+  /** Ch.119: where most of it comes from (shown only with a target). */
+  top?: Source[];
 }) {
   const hasTarget = min !== undefined && max !== undefined;
   const out = hasTarget && off !== undefined;
@@ -305,7 +584,7 @@ function MacroBar({ name, value, unit, min, max, upper, off }: {
   const pct = (x: number) => `${Math.min(100, (x / scale) * 100)}%`;
   return (
     <div className={out ? 'macro out' : 'macro'}>
-      <dt>{name} <b>{value} {unit}</b></dt>
+      <dt>{name} <b>{num(value)} {unit}</b></dt>
       <dd>
         {/* Without a target range (older plans with custom calories) a bar would say nothing: show the number only. */}
         {hasTarget && (
@@ -316,20 +595,30 @@ function MacroBar({ name, value, unit, min, max, upper, off }: {
         )}
         {hasTarget && (
           <span className="range">
-            {min === 0 ? `limit ${max} ${unit}` : `target ${min}–${max} ${unit}`}
-            {aboveRange && `, up to ${upper} ${unit} is fine`}
+            {/* Ch.115: worded and capitalised like the vitamin and mineral bars. */}
+            {min === 0 ? t('Limit {max} {unit}', { max: num(max), unit }) : t('Target {range}', { range: rangeText(min, max, unit) })}
+            {aboveRange && `, ${t('up to {upper} {unit} is fine', { upper: num(upper ?? 0), unit })}`}
             {/* A rounded amount can equal the limit it is past. */}
-            {out && `, ${value === limit ? 'just ' : ''}${off}`}
+            {out && `, ${t(value !== limit ? off ?? '' : off === 'below' ? 'just below' : 'just above')}`}
           </span>
+        )}
+        {hasTarget && top && top.length > 0 && (
+          <details className="macro-top">
+            <summary>{t('Most of it comes from')}</summary>
+            <ol>
+              {top.map((source) => (
+                <li key={source.name}><span lang={source.lang}>{source.name}</span> <b>{source.amount}</b></li>
+              ))}
+            </ol>
+          </details>
         )}
       </dd>
     </div>
   );
 }
 
-/** "middle_eastern" -> "Middle Eastern" */
-const cuisineName = (cuisine: string) =>
-  cuisine.split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+/** "middle_eastern" -> "Middle Eastern" (English) or its Vietnamese name. */
+const cuisineName = (cuisine: string) => label(cuisine);
 
 /** Says how many dishes match the favourite cuisines and where there were too few. */
 export function CuisineSummary({ matches }: { matches: CuisineMatches }) {
@@ -338,32 +627,181 @@ export function CuisineSummary({ matches }: { matches: CuisineMatches }) {
   return (
     <div className="small" data-cuisine-summary>
       <p>
-        Favourite cuisines in this plan:{' '}
-        {matches.cuisines.map((c) => `${cuisineName(c.cuisine)} ${plural(c.dishes, 'dish', 'dishes')}`).join(', ')}.
-        {matches.cuisines.length > 1 && ' A dish can count for more than one cuisine.'}
+        {t('Favourite cuisines in this plan:')}{' '}
+        {matches.cuisines.map((c) => `${cuisineName(c.cuisine)} ${plural(c.dishes, '{n} dish', '{n} dishes')}`).join(', ')}.
+        {matches.cuisines.length > 1 && ` ${t('A dish can count for more than one cuisine.')}`}
       </p>
       {(missing.length > 0 || short.length > 0) && (
         <p className="warn">
-          {missing.length > 0 && `No dishes: ${missing.join(', ')}. `}
-          {short.length > 0 && `Dishes from other cuisines: ${short
-            .map((s) => `${label(s.slot)} ${s.dishes - s.matching} of ${s.dishes}`).join(', ')}. `}
-          Either too few recipes fit, or other dishes were needed for your calorie and nutrition targets.
+          {missing.length > 0 && `${t('No dishes: {cuisines}.', { cuisines: missing.join(', ') })} `}
+          {short.length > 0 && `${t('Dishes from other cuisines: {slots}.', {
+            slots: short.map((s) => `${label(s.slot)} ${t('{n} of {total}', { n: s.dishes - s.matching, total: s.dishes })}`).join(', '),
+          })} `}
+          {t('Either too few recipes fit, or other dishes were needed for your calorie and nutrition targets.')}
         </p>
       )}
     </div>
   );
 }
 
+/**
+ * What an account's ratings did to this plan (ch.93). The Backend marks the
+ * strategy "+liked" when it favoured recipes similar to 4-5 star ratings;
+ * recipes rated 1-2 stars are always left out of account plans.
+ */
+export function RatingsNote({ strategy }: { strategy: string }) {
+  return strategy.includes('+liked') ? (
+    <p className="small" data-ratings-note>
+      {t('Personalised: this plan favours recipes similar to the ones you rated 4–5 stars and leaves out recipes you rated 1–2 stars.')}
+    </p>
+  ) : (
+    <p className="muted small" data-ratings-note>
+      {t('Not personalised yet: rate recipes you like 4–5 stars and new meal plans will favour similar ones. Recipes you rate 1–2 stars are left out.')}{' '}
+      <Link to="/recipes">{t('Find recipes')}</Link>
+    </p>
+  );
+}
+
+/** Shown in the day itself and gone once every dish is back to its suggested servings (ch.108). */
+export function ServingsNote({ day, nameVi }: { day: MealPlanDay; nameVi?: (recipeId: number, en: string) => string | null }) {
+  if (changedServings(day).length === 0) return null;
+  return (
+    <div className="small servings-note" data-adjustment>
+      <p>
+        {t('Servings changed from the suggestion:')}{' '}
+        {changedServingsText(day, (item) => nameVi?.(item.recipeId, item.recipeName) ?? item.recipeName)}.
+      </p>
+      <p className="warn">{t(ADJUSTED_PORTIONS_WARNING)}</p>
+    </div>
+  );
+}
+
+/** Ch.119: the short result of a day, for its tab. */
+export function dayState(day: MealPlanDay): { text: string; ok: boolean | null } {
+  if (!day.nutrition || day.nutrition.withinTargets === null) {
+    return day.withinTolerance
+      ? { text: t('Calories on target'), ok: null }
+      : { text: t('Off target: {targets}', { targets: missedTargets(day).join(', ') }), ok: false };
+  }
+  const missed = missedTargets(day);
+  return missed.length === 0
+    ? { text: t('Every target met'), ok: true }
+    : { text: t('Off target: {targets}', { targets: missed.join(', ') }), ok: false };
+}
+
+/**
+ * Ch.119 (D+): one tab per day with its calories and result, so a long plan
+ * shows one day at a time. Arrow keys move between tabs (WAI-ARIA tabs pattern).
+ */
+export function DayTabs({ days, selected, onSelect }: {
+  days: MealPlanDay[]; selected: number; onSelect: (index: number) => void;
+}) {
+  const move = (index: number) => {
+    const next = (index + days.length) % days.length;
+    onSelect(next);
+    document.getElementById(`day-tab-${days[next].dayIndex}`)?.focus();
+  };
+  return (
+    <div className="day-tabs" role="tablist" aria-label={t('Days of the plan')}>
+      {days.map((day, i) => {
+        const state = dayState(day);
+        return (
+          <button key={day.dayIndex} type="button" role="tab" id={`day-tab-${day.dayIndex}`}
+            aria-controls={`day-panel-${day.dayIndex}`} aria-selected={i === selected} tabIndex={i === selected ? 0 : -1}
+            className={i === selected ? 'day-tab selected' : 'day-tab'} onClick={() => onSelect(i)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight') { e.preventDefault(); move(i + 1); }
+              else if (e.key === 'ArrowLeft') { e.preventDefault(); move(i - 1); }
+              else if (e.key === 'Home') { e.preventDefault(); move(0); }
+              else if (e.key === 'End') { e.preventDefault(); move(days.length - 1); }
+            }}>
+            <span className="day-tab-head">
+              <b>{t('Day {n}', { n: day.dayIndex + 1 })}</b>
+              <span>{kcal(Math.round(day.totalCalories))}</span>
+            </span>
+            <span className={state.ok === false ? 'day-tab-state warn' : 'day-tab-state ok'}>{state.text}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Ch.119: what the last change did, kept until the next change. */
+export interface PlanChange {
+  kind: 'dish' | 'side' | 'servings';
+  dayIndex: number;
+  /** Dish swapped: recipe ids and English names before and after. */
+  from?: { recipeId: number; name: string };
+  to?: { recipeId: number; name: string };
+  /** Side food swapped: names (English data, shown through sideText). */
+  sideFrom?: string;
+  sideTo?: string;
+  kcalBefore: number;
+}
+
+const dayOfItem = (plan: MealPlan, itemId: string) =>
+  plan.dayPlans.find((day) => day.items.some((item) => item.id === itemId))?.dayIndex ?? 0;
+
+export function planChange(kind: PlanChange['kind'], before: MealPlan, after: MealPlan, dayIndex: number, ref: string): PlanChange | null {
+  const old = before.dayPlans.find((day) => day.dayIndex === dayIndex);
+  const now = after.dayPlans.find((day) => day.dayIndex === dayIndex);
+  if (!old || !now) return null;
+  const change: PlanChange = { kind, dayIndex, kcalBefore: old.totalCalories };
+  if (kind === 'dish') {
+    const a = old.items.find((item) => item.id === ref);
+    const b = now.items.find((item) => item.id === ref);
+    if (a && b) {
+      change.from = { recipeId: a.recipeId, name: a.recipeName };
+      change.to = { recipeId: b.recipeId, name: b.recipeName };
+    }
+  } else if (kind === 'side') {
+    const keys = new Set((old.sideFoods ?? []).map((side) => side.key));
+    change.sideFrom = old.sideFoods?.find((side) => side.key === ref)?.name;
+    change.sideTo = now.sideFoods?.find((side) => !keys.has(side.key))?.name;
+  }
+  return change;
+}
+
+/** "Day 2: Chicken curry replaced by Lentil curry. Day total 2,066 → 2,056 kcal. Every target met." */
+export function ChangeNote({ change, plan, nameVi }: {
+  change: PlanChange; plan: MealPlan; nameVi?: (recipeId: number, en: string) => string | null;
+}) {
+  const day = plan.dayPlans.find((d) => d.dayIndex === change.dayIndex);
+  if (!day) return null;
+  const dish = (d: { recipeId: number; name: string }) => nameVi?.(d.recipeId, d.name) ?? d.name;
+  const n = change.dayIndex + 1;
+  const what = change.kind === 'dish' && change.from && change.to
+    ? t('Day {n}: {dish} replaced by {other}.', { n, dish: dish(change.from), other: dish(change.to) })
+    : change.kind === 'side' && change.sideFrom && change.sideTo
+      ? t('Day {n}: side food {dish} replaced by {other}.', { n, dish: sideText(change.sideFrom).text, other: sideText(change.sideTo).text })
+      : t('Day {n}: servings changed.', { n });
+  const state = dayState(day);
+  return (
+    <p className={state.ok === false ? 'change-note warn' : 'change-note'} role="status" data-change-note>
+      <b>{what}</b>{' '}
+      {t('Day total {before} → {after}.', { before: kcal(Math.round(change.kcalBefore)), after: kcal(Math.round(day.totalCalories)) })}{' '}
+      {state.text}.
+    </p>
+  );
+}
+
 export function MealPlanDetailPage() {
+  const { role } = useAuth();
+  const isAccount = role === 'user' || role === 'admin';
   const id = useParams().id ?? '';
   const queryClient = useQueryClient();
   // Set by the list's links and kept in the browser history; a new plan or a direct visit has none (page 1).
   const listPage = pageFrom(String((useLocation().state as { listPage?: unknown } | null)?.listPage ?? ''));
   const plan = useQuery({ queryKey: ['meal-plan', id], queryFn: () => mealPlanApi.get(id) });
   // Loaded apart from the plan: without the recommendation service only the photos are missing.
-  const recipeIds = [...new Set(plan.data?.dayPlans.flatMap((day) => day.items.map((item) => item.recipeId)))].sort();
+  // Ch.114: servings and side foods are in the key too, so the day's vitamins and minerals follow them.
+  const planShape = (plan.data?.dayPlans ?? []).map((day) => [
+    ...day.items.map((item) => `${item.recipeId}x${item.servings}`),
+    ...(day.sideFoods ?? []).map((side) => `${side.key}x${side.portions}`),
+  ].join(',')).join('|');
   const photoList = useQuery({
-    queryKey: ['meal-plan-photos', id, recipeIds.join()],
+    queryKey: ['meal-plan-photos', id, planShape],
     queryFn: () => mealPlanApi.photos(id),
     enabled: plan.isSuccess,
     placeholderData: keepPreviousData,
@@ -371,7 +809,17 @@ export function MealPlanDetailPage() {
   const photos = photoList.isError
     ? undefined
     : new Map(photoList.data?.items.map((photo) => [photo.recipeId, photo]));
+  // Ch.117: dish names in Vietnamese; dishes not translated yet are translated in the background.
+  const nameVi = useRecipeNames((plan.data?.dayPlans ?? []).flatMap((day) => day.items.map((item) => item.recipeId)));
   const [replacing, setReplacing] = useState<string | null>(null);
+  // Ch.119: the day shown (when the plan has more than one) and what the last change did to it.
+  const [selectedDay, setSelectedDay] = useState(0);
+  const [change, setChange] = useState<PlanChange | null>(null);
+  const applied = (kind: PlanChange['kind'], dayIndex: number, ref: string) => (updated: MealPlan) => {
+    const before = queryClient.getQueryData<MealPlan>(['meal-plan', id]);
+    setChange(before ? planChange(kind, before, updated, dayIndex, ref) : null);
+    queryClient.setQueryData(['meal-plan', id], updated);
+  };
   // The plan on screen is out of date (changed in another tab or device): load it again.
   const reloadIfChanged = (error: unknown) => {
     if (error instanceof ApiError && error.code === 'meal_plan_changed') {
@@ -382,54 +830,104 @@ export function MealPlanDetailPage() {
     mutationFn: ({ itemId, recipeId }: { itemId: string; recipeId: number }) =>
       mealPlanApi.replaceItem(id, itemId, recipeId),
     // The two changes share one error box: a new change clears the other one's old error.
-    onMutate: ({ itemId }) => { portions.reset(); setReplacing(itemId); },
+    onMutate: ({ itemId }) => { portions.reset(); replaceSide.reset(); setChange(null); setReplacing(itemId); },
     onError: reloadIfChanged,
     onSettled: () => setReplacing(null),
-    onSuccess: (updated) => queryClient.setQueryData(['meal-plan', id], updated),
+    onSuccess: (updated, { itemId }) => applied('dish', dayOfItem(updated, itemId), itemId)(updated),
   });
+  // Ch.114: one side food swapped for another that keeps the day on target.
+  const replaceSide = useMutation({
+    mutationFn: ({ dayIndex, key }: { dayIndex: number; key: string }) =>
+      mealPlanApi.replaceSideFood(id, dayIndex, key),
+    onMutate: ({ dayIndex, key }) => { replace.reset(); portions.reset(); setChange(null); setReplacing(`side:${dayIndex}:${key}`); },
+    onError: reloadIfChanged,
+    onSettled: () => setReplacing(null),
+    onSuccess: (updated, { dayIndex, key }) => applied('side', dayIndex, key)(updated),
+  });
+  // On by default (ch.94): the other dishes of the day get new portions to keep the day on target.
+  const [adjustOthers, setAdjustOthers] = useState(true);
   const portions = useMutation({
     mutationFn: ({ itemId, servings, recipeId }: { itemId: string; servings: number; recipeId: number }) =>
-      mealPlanApi.setServings(id, itemId, servings, recipeId),
-    onMutate: ({ itemId }) => { replace.reset(); setReplacing(itemId); },
+      mealPlanApi.setServings(id, itemId, servings, recipeId, adjustOthers),
+    onMutate: ({ itemId }) => { replace.reset(); replaceSide.reset(); setChange(null); setReplacing(itemId); },
     onError: reloadIfChanged,
     onSettled: () => setReplacing(null),
-    onSuccess: (updated) => queryClient.setQueryData(['meal-plan', id], updated),
+    onSuccess: (updated, { itemId }) => applied('servings', dayOfItem(updated, itemId), itemId)(updated),
   });
 
-  if (plan.isLoading) return <p className="muted">Loading…</p>;
+  if (plan.isLoading) return <p className="muted">{t('Loading…')}</p>;
   if (plan.error || !plan.data) return <ErrorBox error={plan.error ?? new Error('Meal plan not found.')} />;
   const p = plan.data;
+  const shownDay = Math.min(selectedDay, p.dayPlans.length - 1);
+  const tabs = p.dayPlans.length > 1;
   return (
-    <section>
-      <p className="back"><Link to={listPage === 1 ? '/meal-plans' : `/meal-plans?page=${listPage}`}>All meal plans</Link></p>
-      <PageTitle>{`Meal plan from ${p.startDate}`}</PageTitle>
-      <p className="meta">
-        <span>{plural(p.days, 'day')} × {plural(p.mealsPerDay, 'meal')}</span>{' '}
-        <span>target {kcal(p.targetDailyCalories)}/day</span>{' '}
-        <span>{label(p.goal)}</span>
-      </p>
-      {p.notes.length > 0 && (
-        <ul className="notes">{planNotes(p.noteCodes, p.notes).map((note) => <li key={note}>{note}</li>)}</ul>
-      )}
+    <section className="plan-detail">
+      <p className="back"><Link to={listPage === 1 ? '/meal-plans' : `/meal-plans?page=${listPage}`}>{t('All meal plans')}</Link></p>
+      {/* Ch.119 (D+): title and the daily target first, the downloads beside them. */}
+      <div className="plan-head">
+        <div className="plan-head-main">
+          <PageTitle>{t('Meal plan from {date}', { date: dateText(p.startDate) })}</PageTitle>
+          <p className="meta">
+            <span>{plural(p.days, '{n} day', '{n} days')} × {plural(p.mealsPerDay, '{n} meal', '{n} meals')}</span>{' '}
+            <span>{label(p.goal)}</span>
+          </p>
+          <PlanSummary plan={p} />
+        </div>
+        <div className="plan-head-side">
+          <p className="plan-kcal">
+            <b>{num(p.targetDailyCalories)}</b>
+            <span>{t('kcal a day, within ±5%')}</span>
+          </p>
+          <PlanExport plan={p} />
+        </div>
+      </div>
       {!p.swapAvailable && (
         <p className="small warn">
-          Dishes in this plan can’t be swapped: it was made before food restrictions were saved with each plan, so a
-          new dish might not respect them. You can still change servings, or <Link to="/meal-plans">create a new meal plan</Link>.
+          {t('Dishes in this plan can’t be swapped: it was made before food restrictions were saved with each plan, so a new dish might not respect them. You can still change servings, or')}{' '}
+          <Link to="/meal-plans">{t('create a new meal plan')}</Link>.
         </p>
       )}
-      {!photoList.isError && !photoList.isPlaceholderData && photoList.data?.cuisineMatches && (
-        <CuisineSummary matches={photoList.data.cuisineMatches} />
-      )}
-      <ErrorBox error={replace.error ?? portions.error} />
+      {tabs && <DayTabs days={p.dayPlans} selected={shownDay} onSelect={setSelectedDay} />}
+      <ErrorBox error={replace.error ?? portions.error ?? replaceSide.error} />
+      {change && <ChangeNote change={change} plan={p} nameVi={nameVi} />}
+      <label className="inline adjust-others">
+        <input type="checkbox" checked={adjustOthers} onChange={(e) => setAdjustOthers(e.target.checked)} />
+        {t('When I change servings, adjust the other dishes of that day to keep it on target')}
+      </label>
       {p.dayPlans.map((day) => (
-        <DayCard key={day.dayIndex} plan={p} day={day} photos={photos} replacing={replacing}
-          onReplace={(itemId, recipeId) => replace.mutate({ itemId, recipeId })}
-          onServings={(itemId, servings, recipeId) => portions.mutate({ itemId, servings, recipeId })} />
+        // Every day stays in the page (the file export and search in the page still see it); only one is shown.
+        <div key={day.dayIndex} className="day-panel" id={`day-panel-${day.dayIndex}`}
+          {...(tabs ? { role: 'tabpanel', 'aria-labelledby': `day-tab-${day.dayIndex}`, hidden: day.dayIndex !== p.dayPlans[shownDay].dayIndex } : {})}>
+          <DayCard plan={p} day={day} photos={photos} replacing={replacing} nameVi={nameVi}
+            micronutrients={photoList.isError || photoList.isPlaceholderData
+              ? undefined
+              : photoList.data?.micronutrients?.find((m) => m.dayIndex === day.dayIndex)}
+            micronutrientNeeds={photoList.isError || photoList.isPlaceholderData ? undefined : photoList.data?.micronutrientNeeds}
+            onReplace={(itemId, recipeId) => replace.mutate({ itemId, recipeId })}
+            onReplaceSide={(key) => replaceSide.mutate({ dayIndex: day.dayIndex, key })}
+            onServings={(itemId, servings, recipeId) => portions.mutate({ itemId, servings, recipeId })} />
+        </div>
       ))}
-      <p className="muted small">
-        Food.com nutrition is per serving; a meal plan can use 0.5–2 servings per dish to get closer to the target
-        (change it in the servings column). Errors can be large for recipes with missing data.
-      </p>
+      {/* Limits stay visible on every plan (principle 2), after the plan itself and without alarm colours. */}
+      <div className="plan-notes">
+        <h2>{t('Notes')}</h2>
+        {/* Ch.119: about the plan as a whole, after the days instead of before them. */}
+        <div className="plan-tools">
+          <InfoToggle topic="plan-check" label={t('How each day is checked')} />
+          <InfoToggle topic="fiber" label={t('Fibre advice')} />
+          <InfoToggle topic="sugar" label={t('Sugar advice')} />
+        </div>
+        {isAccount && <RatingsNote strategy={p.strategy} />}
+        {!photoList.isError && !photoList.isPlaceholderData && photoList.data?.cuisineMatches && (
+          <CuisineSummary matches={photoList.data.cuisineMatches} />
+        )}
+        {p.notes.length > 0 && (
+          <ul className="notes">{planNotes(p.noteCodes, p.notes).map((note) => <li key={note}>{note}</li>)}</ul>
+        )}
+        <p className="small">
+          {t('Food.com nutrition is per serving. A meal plan can use 0.25–2 servings per dish to get closer to the target (change it in the servings column). Errors can be large for recipes with missing data.')}
+        </p>
+      </div>
     </section>
   );
 }

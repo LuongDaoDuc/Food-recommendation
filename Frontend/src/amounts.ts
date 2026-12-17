@@ -93,6 +93,16 @@ export function scaleLine(line: string, factor: number): string | null {
   return `${formatAmounts(ends, METRIC.test(rest))} ${rest}`;
 }
 
+/**
+ * Ch.117: only the recalculated amount of scaleLine ("1 1/2"), to put into a translated line, or null
+ * when scaleLine leaves the line as it is.
+ */
+export function scaledAmount(line: string, factor: number): string | null {
+  const scaled = scaleLine(line, factor);
+  const rest = LINE.exec(line.trim())?.[3];
+  return scaled === null || rest === undefined ? null : scaled.slice(0, scaled.length - rest.length - 1);
+}
+
 const AMOUNT = new RegExp(
   String.raw`[\d¼-¾⅐-⅞]|\b(?:${NUMBER_WORD}|an?|some|pinch|pinches|dash|dashes|cups?|cans?|packages?|jars?|bags?|bottles?|box|slices?|cloves?|bunch|handful|sprigs?|teaspoons?|tablespoons?|${MEASURE})\b`, 'i');
 
@@ -103,20 +113,24 @@ export interface PortionLines {
   wholeRecipe: string[];
   /** How many lines of `portion` were recalculated. */
   scaled: number;
+  /** The recipe's own line behind each line of `portion` (ch.117: to find its translation). */
+  portionFrom: string[];
 }
 
 /** Split a recipe's lines for `servings` eaten out of `recipeServings`. */
 export function portionLines(lines: string[], servings: number, recipeServings: number): PortionLines {
-  const result: PortionLines = { portion: [], wholeRecipe: [], scaled: 0 };
+  const result: PortionLines = { portion: [], wholeRecipe: [], scaled: 0, portionFrom: [] };
   for (const line of lines) {
     const scaled = scaleLine(line, servings / recipeServings);
     if (scaled !== null) {
       result.portion.push(scaled);
+      result.portionFrom.push(line);
       result.scaled += 1;
     } else if (AMOUNT.test(line)) {
       result.wholeRecipe.push(line);
     } else {
       result.portion.push(line);
+      result.portionFrom.push(line);
     }
   }
   return result;

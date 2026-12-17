@@ -303,7 +303,8 @@ describe('a trial and an account on one browser (ch.82)', () => {
     open('/login');
     await signIn();
     fireEvent.click(screen.getByRole('link', { name: 'Meal plans' }));
-    await waitFor(() => expect(where).toBe('/meal-plans'));
+    // Lazy page: under load (JSON reporter, ch.118) the default 1 s was too short.
+    await waitFor(() => expect(where).toBe('/meal-plans'), { timeout: 5000 });
     act(() => setSession(null, true));
     expect(await screen.findByRole('heading', { name: 'Sign in' }, { timeout: 5000 })).toBeTruthy();
     expect(guestToken.trial()).toBe('paused');

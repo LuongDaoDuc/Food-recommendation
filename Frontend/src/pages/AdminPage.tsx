@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { adminApi, AdminMlStatus, AdminUser, AuditEvent, EmailOutboxItem } from '../api/endpoints';
 import { useAuth } from '../auth/AuthProvider';
+import { locale, t } from '../i18n';
 import { PageTitle } from '../pageTitle';
 import { Pager } from '../paging';
 import { useStepUp } from '../stepUp';
@@ -33,7 +34,7 @@ function Stats() {
   ];
   return (
     <div className="tiles">
-      {tiles.map(([name, value]) => <div key={name} className="tile"><b>{value}</b><span>{name}</span></div>)}
+      {tiles.map(([name, value]) => <div key={name} className="tile"><b>{value}</b><span>{t(name)}</span></div>)}
     </div>
   );
 }
@@ -54,15 +55,15 @@ export function MlStatus() {
   });
   return (
     <div className="card">
-      <h3>Recommendation engine</h3>
+      <h2>{t('Recommendation engine')}</h2>
       <ErrorBox error={ml.error} />
-      {ml.isLoading && <p className="muted">Loading…</p>}
+      {ml.isLoading && <p className="muted">{t('Loading…')}</p>}
       {ml.data && !ml.error && (
         <p>
-          {ML_STATUS_TEXT[ml.data.status]}
-          {ml.data.recipes !== null && `, ${ml.data.recipes.toLocaleString('en-US')} recipes`}
+          {t(ML_STATUS_TEXT[ml.data.status])}
+          {ml.data.recipes !== null && `, ${t('{n} recipes', { n: ml.data.recipes.toLocaleString(locale()) })}`}
           <br />
-          <span className="muted small">Checked {dateTime(ml.data.checkedAt)}</span>
+          <span className="muted small">{t('Checked {time}', { time: dateTime(ml.data.checkedAt) })}</span>
         </p>
       )}
     </div>
@@ -81,22 +82,22 @@ function Users() {
   const pages = users.data ? Math.max(1, Math.ceil(users.data.total / users.data.limit)) : 1;
   return (
     <div className="card">
-      <h3>Accounts</h3>
+      <h2>{t('Accounts')}</h2>
       <div className="row">
-        <input aria-label="Search by email" placeholder="Search by email" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
-        <select aria-label="Role" value={role} onChange={(e) => { setRole(e.target.value); setPage(1); }}>
-          <option value="">All roles</option>
+        <input aria-label={t('Search by email')} placeholder={t('Search by email')} value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+        <select aria-label={t('Role')} value={role} onChange={(e) => { setRole(e.target.value); setPage(1); }}>
+          <option value="">{t('All roles')}</option>
           <option value="user">{label('user')}</option>
           <option value="admin">{label('admin')}</option>
         </select>
-        <select aria-label="Account status" value={st} onChange={(e) => { setSt(e.target.value); setPage(1); }}>
-          <option value="">All statuses</option>
+        <select aria-label={t('Account status')} value={st} onChange={(e) => { setSt(e.target.value); setPage(1); }}>
+          <option value="">{t('All statuses')}</option>
           {STATUS_FILTERS.map((s) => <option key={s} value={s}>{label(s === 'active' ? 'active_status' : s)}</option>)}
         </select>
       </div>
       <ErrorBox error={users.error} />
       <table className="table">
-        <thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Sessions</th><th>Last sign-in</th></tr></thead>
+        <thead><tr><th>{t('Email')}</th><th>{t('Role')}</th><th>{t('Status')}</th><th>{t('Sessions')}</th><th>{t('Last sign-in')}</th></tr></thead>
         <tbody>
           {users.data?.items.map((u) => (
             <tr key={u.id}>
@@ -111,7 +112,7 @@ function Users() {
       </table>
       <div className="row">
         <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button>
-        <span>Page {page}/{pages}, {users.data?.total ?? 0} accounts</span>
+        <span>{t('Page {page}/{pages}, {n} accounts', { page, pages, n: users.data?.total ?? 0 })}</span>
         <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>›</button>
       </div>
     </div>
@@ -131,7 +132,7 @@ export function auditDetails(event: Pick<AuditEvent, 'eventType' | 'metadata'>):
     parts.push(`${label(from)} → ${label(to)}`);
   }
   if (typeof reason === 'string') {
-    parts.push(event.eventType.startsWith('admin.') ? reason : AUDIT_REASON_TEXT[reason] ?? reason);
+    parts.push(event.eventType.startsWith('admin.') ? reason : AUDIT_REASON_TEXT[reason] ? t(AUDIT_REASON_TEXT[reason]) : reason);
   }
   return parts.join(': ') || '—';
 }
@@ -149,12 +150,12 @@ export function AuditList({ userId }: { userId?: string }) {
   });
   return (
     <div className="card">
-      <h3>Audit log</h3>
-      <input aria-label="Event type" placeholder="Filter by event type prefix, e.g. admin." value={type}
+      <h2>{t('Audit log')}</h2>
+      <input aria-label={t('Event type')} placeholder={t('Filter by event type prefix, e.g. admin.')} value={type}
         onChange={(e) => { setType(e.target.value.toLowerCase().replace(/[^a-z_.]/g, '')); setPage(1); }} />
       <ErrorBox error={audit.error} />
       <table className="table small">
-        <thead><tr><th>Time</th><th>Event</th><th>Outcome</th><th>Actor</th><th>Target</th><th>Details</th></tr></thead>
+        <thead><tr><th>{t('Time')}</th><th>{t('Event')}</th><th>{t('Outcome')}</th><th>{t('Actor')}</th><th>{t('Target')}</th><th>{t('Details')}</th></tr></thead>
         <tbody>
           {audit.data?.items.map((e) => (
             <tr key={e.id}>
@@ -167,11 +168,11 @@ export function AuditList({ userId }: { userId?: string }) {
             </tr>
           ))}
           {audit.data && audit.data.items.length === 0 && (
-            <tr><td colSpan={6} className="muted">No events.</td></tr>
+            <tr><td colSpan={6} className="muted">{t('No events.')}</td></tr>
           )}
         </tbody>
       </table>
-      <Pager name="Audit log pages" page={page} data={audit.data} busy={audit.isFetching} go={setPage} />
+      <Pager name={t('Audit log pages')} page={page} data={audit.data} busy={audit.isFetching} go={setPage} />
     </div>
   );
 }
@@ -183,12 +184,14 @@ const OUTBOX_STATUS_TEXT: Record<string, string> = {
 const MESSAGE_TYPE_TEXT: Record<string, string> = {
   verify_email: 'Email verification', password_reset: 'Password reset',
 };
+const statusText = (s: string) => (OUTBOX_STATUS_TEXT[s] ? t(OUTBOX_STATUS_TEXT[s]) : s);
+const typeText = (s: string) => (MESSAGE_TYPE_TEXT[s] ? t(MESSAGE_TYPE_TEXT[s]) : s);
 
 /** Readable hint for a stored delivery error code (the raw code is shown next to it). */
 export function deliveryErrorText(code: string | null): string {
   if (!code) return '—';
-  if (/^smtp_5\d\d$/.test(code)) return 'Permanently rejected by the mail server';
-  if (/^smtp_4\d\d$/.test(code)) return 'Temporarily rejected by the mail server';
+  if (/^smtp_5\d\d$/.test(code)) return t('Permanently rejected by the mail server');
+  if (/^smtp_4\d\d$/.test(code)) return t('Temporarily rejected by the mail server');
   const known: Record<string, string> = {
     eauth: 'Wrong SMTP credentials', econnection: 'Cannot connect to the mail server',
     etimedout: 'Mail server timed out', eenvelope: 'Invalid recipient address',
@@ -196,7 +199,7 @@ export function deliveryErrorText(code: string | null): string {
     payload_invalid: 'Invalid email content', token_inactive: 'Code already used or replaced',
     send_failed: 'Sending failed',
   };
-  return known[code] ?? 'Other error';
+  return t(known[code] ?? 'Other error');
 }
 
 export function EmailOutbox() {
@@ -216,7 +219,9 @@ export function EmailOutbox() {
   const resend = useMutation({
     mutationFn: (item: EmailOutboxItem) => stepUp.run(() => adminApi.resendEmail(item.id, reason.trim())),
     onSuccess: (result, item) => {
-      setDone(`Created a new "${MESSAGE_TYPE_TEXT[item.messageType] ?? item.messageType}" email for ${item.email} (${OUTBOX_STATUS_TEXT[result.outbox.status] ?? result.outbox.status}).`);
+      setDone(t('Created a new "{type}" email for {email} ({status}).', {
+        type: typeText(item.messageType), email: item.email, status: statusText(result.outbox.status),
+      }));
       setTarget(null);
       setReason('');
       void queryClient.invalidateQueries({ queryKey: ['admin'] });
@@ -229,70 +234,74 @@ export function EmailOutbox() {
   };
   return (
     <div className="card" aria-labelledby="email-outbox-title">
-      <h3 id="email-outbox-title">Email outbox</h3>
+      <h2 id="email-outbox-title">{t('Email outbox')}</h2>
       <ErrorBox error={summary.error} />
       {summary.data && (
         <p className="small">
-          {Object.entries(summary.data.byStatus).map(([s, n]) => `${OUTBOX_STATUS_TEXT[s] ?? s}: ${n}`).join(', ')}
+          {Object.entries(summary.data.byStatus).map(([s, n]) => `${statusText(s)}: ${n}`).join(', ')}
           <br />
           <span className="muted">
-            Failed in the last 24 hours: {summary.data.deadLetterLast24h}
-            {summary.data.deadLetterErrors.length > 0 && `; common errors: ${summary.data.deadLetterErrors
-              .map((e) => `${e.code ?? '—'} (${e.count})`).join(', ')}`}
-            {summary.data.oldestWaitingAt && `; oldest waiting since ${dateTime(summary.data.oldestWaitingAt)}`}
+            {t('Failed in the last 24 hours: {n}', { n: summary.data.deadLetterLast24h })}
+            {summary.data.deadLetterErrors.length > 0 && `; ${t('common errors: {errors}', {
+              errors: summary.data.deadLetterErrors.map((e) => `${e.code ?? '—'} (${e.count})`).join(', '),
+            })}`}
+            {summary.data.oldestWaitingAt && `; ${t('oldest waiting since {time}', { time: dateTime(summary.data.oldestWaitingAt) })}`}
           </span>
         </p>
       )}
       <div className="row">
-        <select aria-label="Email status" value={st} onChange={(e) => { setSt(e.target.value); setPage(1); }}>
-          <option value="">All statuses</option>
-          {Object.entries(OUTBOX_STATUS_TEXT).map(([s, t]) => <option key={s} value={s}>{t}</option>)}
+        <select aria-label={t('Email status')} value={st} onChange={(e) => { setSt(e.target.value); setPage(1); }}>
+          <option value="">{t('All statuses')}</option>
+          {Object.keys(OUTBOX_STATUS_TEXT).map((s) => <option key={s} value={s}>{statusText(s)}</option>)}
         </select>
-        <select aria-label="Email type" value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}>
-          <option value="">All email types</option>
-          {Object.entries(MESSAGE_TYPE_TEXT).map(([s, t]) => <option key={s} value={s}>{t}</option>)}
+        <select aria-label={t('Email type')} value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}>
+          <option value="">{t('All email types')}</option>
+          {Object.keys(MESSAGE_TYPE_TEXT).map((s) => <option key={s} value={s}>{typeText(s)}</option>)}
         </select>
       </div>
-      <p className="muted small">The content and code of a failed email are erased, so "Resend" creates a new link and invalidates the old one.</p>
+      <p className="muted small">{t('The content and code of a failed email are erased, so "Resend" creates a new link and invalidates the old one.')}</p>
       {done && <p className="ok" role="status">{done}</p>}
       <ErrorBox error={list.error} />
       <table className="table small">
-        <thead><tr><th>Created</th><th>Email</th><th>Type</th><th>Status</th><th>Attempts</th><th>Error</th><th></th></tr></thead>
+        <thead><tr><th>{t('Created')}</th><th>{t('Email')}</th><th>{t('Type')}</th><th>{t('Status')}</th><th>{t('Attempts')}</th><th>{t('Error')}</th><th></th></tr></thead>
         <tbody>
           {list.data?.items.map((m) => (
             <tr key={m.id}>
               <td>{dateTime(m.createdAt)}</td>
               <td><Link to={`/admin/users/${m.userId}`}>{m.email}</Link></td>
-              <td>{MESSAGE_TYPE_TEXT[m.messageType] ?? m.messageType}</td>
-              <td>{OUTBOX_STATUS_TEXT[m.status] ?? m.status}</td>
+              <td>{typeText(m.messageType)}</td>
+              <td>{statusText(m.status)}</td>
               <td>{m.attemptCount}/{m.maxAttempts}</td>
               <td>{deliveryErrorText(m.lastErrorCode)}{m.lastErrorCode && <> <code>{m.lastErrorCode}</code></>}</td>
               <td>
                 {m.resendable && (
                   <button type="button" disabled={resend.isPending}
-                    onClick={() => { setTarget(m); setDone(null); resend.reset(); }}>Resend</button>
+                    onClick={() => { setTarget(m); setDone(null); resend.reset(); }}>{t('Resend')}</button>
                 )}
               </td>
             </tr>
           ))}
           {list.data && list.data.items.length === 0 && (
-            <tr><td colSpan={7} className="muted">No emails.</td></tr>
+            <tr><td colSpan={7} className="muted">{t('No emails.')}</td></tr>
           )}
         </tbody>
       </table>
       <div className="row">
         <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button>
-        <span>Page {page}/{pages}, {list.data?.total ?? 0} emails</span>
+        <span>{t('Page {page}/{pages}, {n} emails', { page, pages, n: list.data?.total ?? 0 })}</span>
         <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>›</button>
       </div>
       {target && (
         <form onSubmit={submit} className="confirm">
-          <p><b>Resend {MESSAGE_TYPE_TEXT[target.messageType]?.toLowerCase()} to {target.email}</b> — the reason will be written to the audit log.</p>
-          <input disabled={resend.isPending} required minLength={3} maxLength={200} aria-label="Reason" placeholder="Reason (3–200 characters)" value={reason}
-            onChange={(e) => setReason(e.target.value)} />
+          <p>
+            <b>{t('Resend {type} to {email}', { type: typeText(target.messageType).toLowerCase(), email: target.email })}</b>
+            {' — '}{t('the reason will be written to the audit log.')}
+          </p>
+          <input disabled={resend.isPending} required minLength={3} maxLength={200} aria-label={t('Reason')}
+            placeholder={t('Reason (3–200 characters)')} value={reason} onChange={(e) => setReason(e.target.value)} />
           <div className="row">
-            <button type="submit" className="primary" disabled={resend.isPending}>Confirm resend</button>
-            <button type="button" onClick={() => setTarget(null)} disabled={resend.isPending}>Cancel</button>
+            <button type="submit" className="primary" disabled={resend.isPending}>{t('Confirm resend')}</button>
+            <button type="button" onClick={() => setTarget(null)} disabled={resend.isPending}>{t('Cancel')}</button>
           </div>
         </form>
       )}
@@ -305,7 +314,7 @@ export function EmailOutbox() {
 export function AdminPage() {
   return (
     <section>
-      <PageTitle>Admin</PageTitle>
+      <PageTitle>{t('Admin')}</PageTitle>
       <Stats />
       <MlStatus />
       <Users />
@@ -358,7 +367,7 @@ function AdminUserDetail({ id }: { id: string }) {
     },
   });
 
-  if (target.isLoading) return <p className="muted">Loading…</p>;
+  if (target.isLoading) return <p className="muted">{t('Loading…')}</p>;
   if (target.error || !target.data) return <ErrorBox error={target.error ?? new Error('Account not found.')} />;
   const u = target.data;
   const self = me?.email.toLowerCase() === u.email.toLowerCase();
@@ -374,30 +383,35 @@ function AdminUserDetail({ id }: { id: string }) {
   };
   return (
     <section>
-      <p className="back"><Link to="/admin">All users</Link></p>
+      <p className="back"><Link to="/admin">{t('All users')}</Link></p>
       {/* The tab title is kept in the browser history: no email there. */}
-      <PageTitle title="Account details">{u.email}</PageTitle>
+      <PageTitle title={t('Account details')}>{u.email}</PageTitle>
       <div className="card">
-        <p>{label(u.role)}, {status(u)}, {u.activeSessions} active session{u.activeSessions === 1 ? '' : 's'}</p>
-        <p className="muted small">Created {dateTime(u.createdAt)}; last sign-in {dateTime(u.lastLoginAt)}
-          {isLocked(u) ? `; locked until ${dateTime(u.lockedUntil)}` : ''}</p>
-        <p className="muted small">Administrators cannot see users' health data (by design).</p>
+        <p>
+          {label(u.role)}, {status(u)},{' '}
+          {t(u.activeSessions === 1 ? '{n} active session' : '{n} active sessions', { n: u.activeSessions })}
+        </p>
+        <p className="muted small">
+          {t('Created {created}. Last sign-in {last}', { created: dateTime(u.createdAt), last: dateTime(u.lastLoginAt) })}
+          {isLocked(u) ? `; ${t('locked until {time}', { time: dateTime(u.lockedUntil) })}` : ''}
+        </p>
+        <p className="muted small">{t("Administrators cannot see users' health data (by design).")}</p>
         <div className="row">
           {actions.map((a) => (
             <button key={a} type="button" className={a === 'disable' ? 'danger' : ''}
               disabled={run.isPending || (self && (a === 'disable' || a === 'make-user'))}
-              title={self && (a === 'disable' || a === 'make-user') ? 'You cannot disable or demote yourself' : undefined}
-              onClick={() => { setAction(a); run.reset(); }}>{ACTION_TEXT[a]}</button>
+              title={self && (a === 'disable' || a === 'make-user') ? t('You cannot disable or demote yourself') : undefined}
+              onClick={() => { setAction(a); run.reset(); }}>{t(ACTION_TEXT[a])}</button>
           ))}
         </div>
         {action && (
           <form onSubmit={submit} className="confirm">
-            <p><b>{ACTION_TEXT[action]}</b> — the reason will be written to the audit log.</p>
-            <input disabled={run.isPending} required minLength={3} maxLength={200} aria-label="Reason" placeholder="Reason (3–200 characters)" value={reason}
-              onChange={(e) => setReason(e.target.value)} />
+            <p><b>{t(ACTION_TEXT[action])}</b>{' — '}{t('the reason will be written to the audit log.')}</p>
+            <input disabled={run.isPending} required minLength={3} maxLength={200} aria-label={t('Reason')}
+              placeholder={t('Reason (3–200 characters)')} value={reason} onChange={(e) => setReason(e.target.value)} />
             <div className="row">
-              <button type="submit" className="primary" disabled={run.isPending}>Confirm</button>
-              <button type="button" onClick={() => setAction(null)} disabled={run.isPending}>Cancel</button>
+              <button type="submit" className="primary" disabled={run.isPending}>{t('Confirm')}</button>
+              <button type="button" onClick={() => setAction(null)} disabled={run.isPending}>{t('Cancel')}</button>
             </div>
           </form>
         )}

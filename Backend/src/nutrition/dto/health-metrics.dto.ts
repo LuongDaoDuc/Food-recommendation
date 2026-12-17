@@ -1,4 +1,13 @@
 import { ApiProperty } from '@nestjs/swagger';
+import {
+  MICRONUTRIENT_AGE_GROUPS,
+  MICRONUTRIENT_NOTES,
+  MICRONUTRIENTS,
+  Micronutrient,
+  MicronutrientAgeGroup,
+  MicronutrientNote,
+  UpperLimitScope,
+} from '../micronutrients';
 
 export class RangeDto {
   @ApiProperty({ example: 70 })
@@ -52,6 +61,59 @@ export class MacroTargetsDto {
 
   @ApiProperty({ example: 2000, description: 'Sodium upper limit, mg/day (WHO).' })
   sodiumMaxMg!: number;
+
+  @ApiProperty({
+    example: 31,
+    description: 'Fibre at least, g/day (14 g per 1,000 kcal, IOM 2005); a meal plan target since ch.99.',
+  })
+  fiberMinG!: number;
+
+  @ApiProperty({
+    example: 55,
+    description:
+      'Advice only, not a plan target: sugar below, g/day (WHO: free sugars < 10 % of energy; ' +
+      'recipe data has total sugar, so the comparison is stricter than the advice).',
+  })
+  sugarMaxG!: number;
+}
+
+export class MicronutrientTargetDto {
+  @ApiProperty({ enum: MICRONUTRIENTS, example: 'iron' })
+  nutrient!: Micronutrient;
+
+  @ApiProperty({ enum: ['mg', 'µg'], example: 'mg' })
+  unit!: 'mg' | 'µg';
+
+  @ApiProperty({ enum: ['RDA', 'AI'], description: 'Recommended Dietary Allowance, or Adequate Intake where no RDA is set.' })
+  basis!: 'RDA' | 'AI';
+
+  @ApiProperty({ example: 18, description: 'Daily amount (vitamin A as RAE, folate as DFE, vitamin E as alpha-tocopherol).' })
+  amount!: number;
+
+  @ApiProperty({ nullable: true, type: Number, example: 45, description: 'Tolerable Upper Intake Level; sodium: WHO limit. null when none is set.' })
+  upperLimit!: number | null;
+
+  @ApiProperty({
+    nullable: true,
+    enum: ['total', 'preformed_only', 'synthetic_only', 'supplements_only', 'who_limit'],
+    description: 'What the upper limit counts: all sources, preformed vitamin A only, synthetic forms only, '
+      + 'supplements/medicines only, or the WHO sodium limit.',
+  })
+  upperLimitScope!: UpperLimitScope | null;
+}
+
+export class MicronutrientTargetsDto {
+  @ApiProperty({ enum: ['iom_dri'], description: 'US/Canada Dietary Reference Intakes (Institute of Medicine).' })
+  standard!: 'iom_dri';
+
+  @ApiProperty({ enum: MICRONUTRIENT_AGE_GROUPS, example: '19-30', description: 'DRI age group (by sex and age only).' })
+  ageGroup!: MicronutrientAgeGroup;
+
+  @ApiProperty({ type: [MicronutrientTargetDto] })
+  targets!: MicronutrientTargetDto[];
+
+  @ApiProperty({ enum: MICRONUTRIENT_NOTES, isArray: true, description: 'Notes that apply to this person (smokers, vegetarians, activity, goal, BMI).' })
+  notes!: MicronutrientNote[];
 }
 
 export class WeightProjectionDto {
@@ -100,6 +162,12 @@ export class HealthMetricsDto {
 
   @ApiProperty({ type: MacroTargetsDto })
   macroTargets!: MacroTargetsDto;
+
+  @ApiProperty({
+    type: MicronutrientTargetsDto,
+    description: 'Ch.100: daily vitamin and mineral needs by sex and age (DRI). Information only: meal plans are not checked against them.',
+  })
+  micronutrientTargets!: MicronutrientTargetsDto;
 
   @ApiProperty({ type: WeightProjectionDto })
   weightProjection!: WeightProjectionDto;

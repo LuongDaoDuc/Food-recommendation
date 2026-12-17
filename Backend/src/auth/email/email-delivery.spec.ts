@@ -22,7 +22,13 @@ describe('OutboxCrypto', () => {
     expect(stored).not.toContain(RECIPIENT);
     expect(sealed.payloadNonce).toHaveLength(12);
     expect(sealed.wrappedDataKey).toHaveLength(12 + 32 + 16);
-    expect(crypto.decrypt(OUTBOX_ID, 'verify_email', sealed)).toEqual({ recipient: RECIPIENT, rawToken: RAW_TOKEN });
+    // A payload sealed before ch.95 has no language: it is sent in English.
+    expect(crypto.decrypt(OUTBOX_ID, 'verify_email', sealed)).toEqual({ recipient: RECIPIENT, rawToken: RAW_TOKEN, language: 'en' });
+  });
+
+  it('keeps the e-mail language inside the sealed payload (ch.95)', () => {
+    const sealed = crypto.encrypt(OUTBOX_ID, 'verify_email', { recipient: RECIPIENT, rawToken: RAW_TOKEN, language: 'vi' });
+    expect(crypto.decrypt(OUTBOX_ID, 'verify_email', sealed).language).toBe('vi');
   });
 
   it('uses a fresh data key and nonce per message', () => {
@@ -88,6 +94,26 @@ describe('email templates', () => {
     });
     expect(hostile.html).not.toContain('<script>');
   });
+
+  it('renders Vietnamese bodies when asked, English for unknown languages (ch.95)', () => {
+    const options = {
+      publicUrl: 'https://app.example.com',
+      rawToken: RAW_TOKEN,
+      expiresAt: new Date('2026-11-26T03:30:00Z'),
+      timeZone: 'Asia/Ho_Chi_Minh',
+    };
+    const vi = renderEmail('verify_email', { ...options, language: 'vi' });
+    expect(vi.subject).toContain('Xác minh địa chỉ email');
+    expect(vi.text).toContain('24 giờ');
+    expect(vi.text).toContain('10:30');
+    expect(vi.text).toContain(`https://app.example.com/verify-email?token=${RAW_TOKEN}`);
+    expect(vi.html).toContain('lang="vi"');
+    const reset = renderEmail('password_reset', { ...options, language: 'vi' });
+    expect(reset.subject).toContain('Đặt lại mật khẩu');
+    expect(reset.text).toContain('30 phút');
+    const unknown = renderEmail('verify_email', { ...options, language: 'fr' as never });
+    expect(unknown.subject).toContain('Verify your email address');
+  });
 });
 
 describe('classifyDeliveryError', () => {
@@ -132,7 +158,7 @@ describe('EncryptedEmailOutbox', () => {
     });
     expect(data.payloadPurgedAt).toBeUndefined();
     expect(Buffer.concat([data.payloadCiphertext, data.wrappedDataKey]).toString('latin1')).not.toContain(RAW_TOKEN);
-    expect(crypto.decrypt(OUTBOX_ID, 'password_reset', data)).toEqual({ recipient: RECIPIENT, rawToken: RAW_TOKEN });
+    expect(crypto.decrypt(OUTBOX_ID, 'password_reset', data)).toEqual({ recipient: RECIPIENT, rawToken: RAW_TOKEN, language: 'en' });
   });
 });
 

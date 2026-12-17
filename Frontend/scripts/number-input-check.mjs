@@ -31,8 +31,8 @@ const FIELDS = {
   days: { role: 'user', path: '/meal-plans', label: 'Number of days', retype: '5' },
   mealsPerDay: { role: 'user', path: '/meal-plans', label: 'Meals per day', retype: '4' },
   age: { role: 'user', path: '/profile', label: 'Age (18–45)', retype: '30' },
-  heightCm: { role: 'user', path: '/profile', label: 'Height (cm)', retype: '170.5' },
-  weightKg: { role: 'user', path: '/profile', label: 'Weight (kg)', retype: '60.5' },
+  heightCm: { role: 'user', path: '/profile', label: 'Height (cm, 120–230)', retype: '170.5' },
+  weightKg: { role: 'user', path: '/profile', label: 'Weight (kg, 30–300)', retype: '60.5' },
 };
 const ACTIONS = {
   '/meal-plans': [{ button: 'Create meal plan', method: 'POST', url: '/api/v1/meal-plans' }],

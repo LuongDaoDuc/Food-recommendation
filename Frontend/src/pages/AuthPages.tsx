@@ -5,7 +5,8 @@ import { authApi } from '../api/endpoints';
 import { useAuth } from '../auth/AuthProvider';
 import { flash } from '../flash';
 import { PageTitle } from '../pageTitle';
-import { PASSWORD_HINT, PasswordField } from '../passwordField';
+import { t } from '../i18n';
+import { passwordHint, PasswordField } from '../passwordField';
 import { ErrorBox, Field } from '../ui';
 
 export const INVALID_LOGIN = 'Incorrect email or password, or the account is locked.';
@@ -71,25 +72,24 @@ export function LoginPage() {
   if (ready && user) return <Navigate to={pageAfterLogin(user.role, state?.from)} replace />;
   return (
     <form className="card narrow" onSubmit={submit}>
-      <PageTitle>Sign in</PageTitle>
-      {notice && <p className="ok" role="status">{notice}</p>}
+      <PageTitle>{t('Sign in')}</PageTitle>
+      {notice && <p className="ok" role="status">{t(notice)}</p>}
       {trial === 'active' && (
         <p className="muted">
-          Trial meal plans and preferences are not added to your account. After you sign out, you can continue the
-          trial from the home page of this browser until it expires.
+          {t('Trial meal plans and preferences are not added to your account. After you sign out, you can continue the trial from the home page of this browser until it expires.')}
         </p>
       )}
-      <Field label="Email">
+      <Field label={t('Email')}>
         <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
       </Field>
-      <PasswordField label="Password" autoComplete="current-password" value={password} onChange={setPassword} />
+      <PasswordField label={t('Password')} autoComplete="current-password" value={password} onChange={setPassword} />
       <ErrorBox error={error} />
-      <button type="submit" className="primary" disabled={busy}>Sign in</button>
+      <button type="submit" className="primary" disabled={busy}>{t('Sign in')}</button>
       <p className="small links">
-        <Link to="/forgot-password">Forgot password?</Link> <Link to="/register">Create account</Link>{' '}
-        <Link to="/verify-email">Verify email</Link>
+        <Link to="/forgot-password">{t('Forgot password?')}</Link> <Link to="/register">{t('Create account')}</Link>{' '}
+        <Link to="/verify-email">{t('Verify email')}</Link>
       </p>
-      <p className="muted small">After 5 wrong attempts the account is locked for 15 minutes.</p>
+      <p className="muted small">{t('After 5 wrong attempts the account is locked for 15 minutes.')}</p>
     </form>
   );
 }
@@ -113,26 +113,27 @@ export function RegisterPage() {
   if (done) {
     return (
       <div className="card narrow">
-        <PageTitle>Check your email</PageTitle>
-        <p>{done}</p>
+        <PageTitle>{t('Check your email')}</PageTitle>
+        <p>{t(done)}</p>
         <p>
-          Open the verification link in the email, or paste the code on the <Link to="/verify-email">verify email</Link>{' '}
-          page. You will need the password you just chose.
+          {t('Open the verification link in the email, or paste the code on the')}{' '}
+          <Link to="/verify-email">{t('verify email')}</Link>{' '}
+          {t('page. You will need the password you just chose.')}
         </p>
       </div>
     );
   }
   return (
     <form className="card narrow" onSubmit={submit}>
-      <PageTitle>Create account</PageTitle>
-      <Field label="Email">
+      <PageTitle>{t('Create account')}</PageTitle>
+      <Field label={t('Email')}>
         <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
       </Field>
-      <PasswordField label="Password" hint={PASSWORD_HINT} autoComplete="new-password" checkPolicy value={password}
+      <PasswordField label={t('Password')} hint={passwordHint()} autoComplete="new-password" checkPolicy value={password}
         onChange={setPassword} />
-      <PasswordField label="Confirm password" autoComplete="new-password" value={confirm} onChange={setConfirm} />
+      <PasswordField label={t('Confirm password')} autoComplete="new-password" value={confirm} onChange={setConfirm} />
       <ErrorBox error={error} />
-      <button type="submit" className="primary" disabled={busy}>Register</button>
+      <button type="submit" className="primary" disabled={busy}>{t('Register')}</button>
     </form>
   );
 }
@@ -165,7 +166,7 @@ export function VerifyEmailPage() {
 
   return (
     <div className="card narrow">
-      <PageTitle>Verify email</PageTitle>
+      <PageTitle>{t('Verify email')}</PageTitle>
       <form onSubmit={(e) => {
         e.preventDefault();
         void verify.run(async () => {
@@ -174,16 +175,16 @@ export function VerifyEmailPage() {
           setMessage('Your email has been verified. You can now sign in.');
         });
       }}>
-        <Field label="Verification code">
+        <Field label={t('Verification code')}>
           <input required value={token} onChange={(e) => setToken(e.target.value)} />
         </Field>
-        <PasswordField label="Password you registered with" autoComplete="current-password"
-          hint="This stops someone else from activating an account with your email." value={password}
+        <PasswordField label={t('Password you registered with')} autoComplete="current-password"
+          hint={t('This stops someone else from activating an account with your email.')} value={password}
           onChange={setPassword} />
         <ErrorBox error={verify.error} />
-        <button type="submit" className="primary" disabled={verify.busy}>Verify</button>
+        <button type="submit" className="primary" disabled={verify.busy}>{t('Verify')}</button>
       </form>
-      {message && <p className="ok">{message} <Link to="/login">Sign in</Link></p>}
+      {message && <p className="ok">{t(message)} <Link to="/login">{t('Sign in')}</Link></p>}
       <hr />
       <form onSubmit={(e) => {
         e.preventDefault();
@@ -192,11 +193,11 @@ export function VerifyEmailPage() {
           setMessage(RESEND_ACCEPTED);
         });
       }}>
-        <Field label="Didn't get it? Resend to email">
+        <Field label={t("Didn't get it? Resend to email")}>
           <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
         <ErrorBox error={resend.error} />
-        <button type="submit" disabled={resend.busy}>Resend (every 60 seconds)</button>
+        <button type="submit" disabled={resend.busy}>{t('Resend (every 60 seconds)')}</button>
       </form>
     </div>
   );
@@ -214,13 +215,17 @@ export function ForgotPasswordPage() {
         setMessage(FORGOT_ACCEPTED);
       });
     }}>
-      <PageTitle>Forgot password</PageTitle>
-      <Field label="Email">
+      <PageTitle>{t('Forgot password')}</PageTitle>
+      <Field label={t('Email')}>
         <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
       </Field>
       <ErrorBox error={error} />
-      {message && <p className="ok">{message} The link is valid for 30 minutes. <Link to="/reset-password">Enter code</Link></p>}
-      <button type="submit" className="primary" disabled={busy}>Send reset link</button>
+      {message && (
+        <p className="ok">
+          {t(message)} {t('The link is valid for 30 minutes.')} <Link to="/reset-password">{t('Enter code')}</Link>
+        </p>
+      )}
+      <button type="submit" className="primary" disabled={busy}>{t('Send reset link')}</button>
     </form>
   );
 }
@@ -233,8 +238,8 @@ export function ResetPasswordPage() {
   if (done) {
     return (
       <div className="card narrow">
-        <p className="ok">Your new password is set; all old sessions have been signed out.</p>
-        <Link to="/login" className="button primary">Sign in</Link>
+        <p className="ok">{t('Your new password is set. All old sessions have been signed out.')}</p>
+        <Link to="/login" className="button primary">{t('Sign in')}</Link>
       </div>
     );
   }
@@ -246,14 +251,14 @@ export function ResetPasswordPage() {
         setDone(true);
       });
     }}>
-      <PageTitle>Reset password</PageTitle>
-      <Field label="Reset code">
+      <PageTitle>{t('Reset password')}</PageTitle>
+      <Field label={t('Reset code')}>
         <input required value={token} onChange={(e) => setToken(e.target.value)} />
       </Field>
-      <PasswordField label="New password" hint={PASSWORD_HINT} autoComplete="new-password" checkPolicy value={password}
+      <PasswordField label={t('New password')} hint={passwordHint()} autoComplete="new-password" checkPolicy value={password}
         onChange={setPassword} />
       <ErrorBox error={error} />
-      <button type="submit" className="primary" disabled={busy}>Set password</button>
+      <button type="submit" className="primary" disabled={busy}>{t('Set password')}</button>
     </form>
   );
 }

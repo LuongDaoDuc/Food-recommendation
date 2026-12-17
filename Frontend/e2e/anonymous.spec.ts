@@ -42,8 +42,8 @@ test('tìm công thức và mở chi tiết (ML thật)', async ({ page }) => {
   const name = (await first.textContent())?.trim();
   await first.click();
   await expect(page).toHaveURL(/\/recipes\/\d+$/);
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(name ?? '');
-  await expect(page.getByText('to rate; your ratings')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(name ?? '');
+  await expect(page.getByText('to rate. Your ratings')).toBeVisible();
   await expect(page.locator('.rating')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Similar recipes' })).toBeVisible();
   await expect(page.locator('article.recipe').first()).toBeVisible();
@@ -52,7 +52,7 @@ test('tìm công thức và mở chi tiết (ML thật)', async ({ page }) => {
   // Deep link straight into the SPA (Vite falls back to index.html).
   const url = page.url();
   await page.goto(url);
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(name ?? '');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(name ?? '');
 });
 
 test('đường dẫn lạ hiện "Không tìm thấy trang"', async ({ page }) => {

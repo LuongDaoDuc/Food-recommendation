@@ -11,7 +11,18 @@ served recipe that has no photo of its own, in this order:
              A type is skipped when the name has a word that makes its photo
              wrong ("crab cakes", "vegan chili"; lists written by Claude), or
              a word saying the dish is something else ("pasta with pesto").
-Neither shows the recipe itself, so clients must label them as illustrations.
+             From ch.90 also Openverse photos (mostly Flickr) and broad types.
+  dish_type  (ch.92) also a dish type named inside the name, not only at its end
+             (dish_type_anywhere: "chicken salad ala low fat").
+  similar_name (ch.92) the Food.com photo of the recipe with the most similar name (TF-IDF
+             of the words and word pairs, cosine >= 0.5); the photo may not add a meat, a
+             fruit, a vegetable or a dish form the name does not have (similar_ok).
+  category   (ch.90, stored with kind dish_type) the photo of the recipe's category
+             (main_dish, dessert, ...; 'other' and unknown ones get the main_dish
+             photo) for every recipe left: the user asked
+             that every recipe without a photo gets an illustration.
+PHOTO_STEPS=ch90 rebuilds the ch.90 file; PHOTO_SIMILAR_FOR=conflict the first ch.92 file.
+None shows the recipe itself, so clients must label them as illustrations.
 
 Usage (repo root; the stats file is never overwritten):
   venv\\Scripts\\python -I ML/src/preprocessing/build_photo_fallbacks.py \
@@ -138,6 +149,130 @@ for _slug in ('curry', 'tacos', 'burger', 'wraps', 'burritos', 'quesadillas', 'k
                                       'trout barramundi snapper salad'.split())
 AVOID['stir-fry'] = AVOID['stir-fry'] | {'cabbage', 'broccoli', 'rice', 'noodle'}
 
+# ch.90 types (written by Claude from the chosen photos): only clear contradictions; a recipe
+# left out here still gets its category photo.
+AVOID.update({
+    'pie': SAVOURY | set('cream chocolate lemon key meringue pumpkin pecan'.split()),
+    'tart': SAVOURY | {'chocolate', 'lemon'},
+    'bars': SAVOURY | set('chocolate granola protein energy cereal'.split()),
+    'pudding': SAVOURY | {'chocolate', 'yorkshire', 'black', 'blood'},
+    'crisp': SAVOURY,
+    'frosting': SAVOURY | {'chocolate'},
+    'jam': SAVOURY | {'pepper', 'jalapeno', 'hot', 'wine'},
+    'fudge-candy': SAVOURY,
+    'salad': SEAFOOD | POULTRY | RED_MEAT | FRUIT | set(
+        'pasta potato macaroni egg eggs rice bean beans noodle quinoa tuna jello jell cookie candy snicker '
+        'snickers taco lime lemon sherbet molded mold congealed'.split()),
+    'dressing': {'cornbread', 'bread', 'turkey', 'stuffing', 'oyster', 'sausage'},
+    'sauce': FRUIT | set('chocolate caramel fudge butterscotch vanilla custard rum brandy'.split()),
+    'salsa': FRUIT,
+    'chicken': {'vegan', 'vegetarian', 'mock', 'tofu', 'faux'},
+    'rolls': SEAFOOD | POULTRY | RED_MEAT | FRUIT | set(
+        'spring egg sushi cabbage cinnamon sweet pinwheel lettuce summer jelly chocolate'.split()),
+    'eggs': set('easter deviled scotch pickled benedict chocolate stuffed no free cookie cookies cake'.split()),
+    'roast': MEATLESS | POULTRY | SEAFOOD | {'pork', 'nut', 'lentil'},
+    'gratin': SEAFOOD | {'broccoli', 'cauliflower', 'zucchini', 'fennel'},
+    'stroganoff': MEATLESS | POULTRY | SEAFOOD,
+})
+
+# ch.92 (written by Claude): words that say what a dish is. A category photo is skipped
+# when the name has one of them that the photo does not show (CATEGORY_SHOWS), and a
+# similar-name photo must not add a dish form or a meat that the name does not have.
+DRINK = set('drink drinks martini martinis cocktail cocktails cooler coolers shake shakes shooter shooters lemonade '
+            'latte coffee cocoa margarita margaritas sangria liqueur wine beer juice mojito daiquiri toddy nog '
+            'eggnog soda spritzer punch smoothie smoothies tea frappe float slush slushie cider mocha cappuccino '
+            'espresso milkshake colada sour'.split())
+SWEET = set('cookie cookies candy candies bark treats balls brownie brownies fudge compote chocolate caramel '
+            'frosting glaze icing sorbet gelato cake cakes pie pies tart tarts pudding custard brulee mousse '
+            'truffles toffee brittle cupcake cupcakes cheesecake cobbler crisp crumble jumbles squares bars '
+            'dessert meringue macaroons doughnuts donuts baklava trifle'.split())
+BAKED = set('bread breads scone scones bagel bagels toast toasts biscuits rolls buns muffin muffins pancakes '
+            'pancake waffles waffle crepes focaccia loaf parathas tortillas'.split())
+FORM = set('salad salads soup soups stew stews chili chowder gumbo bisque curry casserole pizza sandwich '
+           'sandwiches burger burgers wrap wraps tacos burritos fajitas pasta spaghetti linguine lasagna noodles '
+           'noodle macaroni shells vermicelli fettuccine penne ravioli risotto rice omelet omelette omlet '
+           'frittata quiche eggs egg sauce dip spread dressing marinade relish chutney salsa jam jelly nuts '
+           'almonds pecans walnuts peanuts pickles bouillabaisse polenta spaetzle'.split())
+MEATS = SEAFOOD | POULTRY | RED_MEAT | set('meatball meatballs brisket ribs tenderloin chops roast tilapia sole trout '
+                                           'catfish swordfish mahi snapper bass flounder haddock anchovy anchovies '
+                                           'sardines pancetta prosciutto salami'.split())
+VEG = set('corn potato potatoes carrot carrots asparagus zucchini eggplant cabbage cauliflower spinach mushroom '
+          'mushrooms squash pumpkin peppers tomato tomatoes beets kale peas lentils lentil chickpeas celery '
+          'cucumber bean beans'.split())
+# A similar-name photo may not add a FAMILY or VEG word; both count against category photos.
+FAMILY = DRINK | SWEET | BAKED | FORM | MEATS | FRUIT | {'tofu', 'tempeh'}
+# What each category photo shows (looked at by Claude); other FAMILY words in the name conflict with it.
+CATEGORY_SHOWS = {
+    'category-main-dish': set('rice beans bean vegetables vegetable veggies veggie broccoli carrot carrots'.split()),
+    'category-dessert': set('cake cakes chocolate dessert'.split()),
+    'category-condiment': set('jam jelly preserves marmalade relish chutney'.split()),
+    'category-appetizer': set('dip dips vegetables vegetable veggies veggie sausage sausages carrot carrots '
+                              'celery cucumber'.split()),
+    'category-beverage': set('drink drinks juice smoothie smoothies cooler coolers punch shake shakes'.split()) | FRUIT,
+    'category-soup': set('soup soups vegetable vegetables carrot carrots potato potatoes'.split()),
+    'category-side-dish': set('vegetables vegetable veggies veggie roast carrot carrots potato potatoes'.split()),
+    'category-breakfast': set('pancakes pancake'.split()),
+    'category-salad': set('salad salads peas tomato tomatoes spinach corn'.split()),
+    'category-bread': set('bread breads loaf'.split()),
+}
+# Words left out when names are compared: they do not say what the dish looks like.
+FILLER = set('a an the and of with in on for to my our your best easy easiest quick quicker simple super homemade '
+             'home style ii iii iv v i recipe recipes s low fat free great good delicious yummy grandma grandmas '
+             'mom moms mama nana aunt old fashioned ever perfect favorite famous ultimate really very basic '
+             'classic my new copycat secret rachael rachel ray ina garten emeril paula deen crock pot slow '
+             'cooker skinny light lite healthy healthier minute minutes no ala la de'.split())
+# The pork tenderloin photo for "beef tenderloin" (found while writing ch.92).
+AVOID['pork-tenderloin'] = AVOID.get('pork-tenderloin', set()) | {'beef', 'venison', 'elk', 'tuna', 'ahi', 'lamb'}
+# Cosine of the name TF-IDF vectors (ch.92); below it a category photo stays. PHOTO_SIMILAR_MIN to try others.
+SIMILAR_MIN = float(os.environ.get('PHOTO_SIMILAR_MIN', '0.5'))
+# ch.92 (user chose option A): look for a similar name for every recipe left, not only the ones whose
+# name conflicts with the category photo; PHOTO_SIMILAR_FOR=conflict rebuilds the first ch.92 file (v1).
+SIMILAR_FOR_ALL = os.environ.get('PHOTO_SIMILAR_FOR', 'all') == 'all'
+
+
+def dish_type_anywhere(key: str, phrases: dict[str, dict], nouns: set[str]) -> dict | None:
+    """ch.92: a dish type named anywhere in the name ("chicken salad ala low fat").
+
+    Longer phrases first, then the later one. The words before it must pass the same
+    checks as dish_type; the words after it must not have a word the type's photo
+    contradicts, and, up to a "with"/"for"..., no other dish word ("salmon and feta salad").
+    """
+    words = key.split()
+    for size in range(min(MAX_WORDS, len(words)), 0, -1):
+        for start in range(len(words) - size, -1, -1):
+            found = phrases.get(' '.join(words[start:start + size]))
+            if not found:
+                continue
+            before, after = set(words[:start]), words[start + size:]
+            head = []
+            for word in after:
+                if word in SOMETHING_ELSE:
+                    break
+                head.append(word)
+            avoid = AVOID.get(found['slug'], set())
+            if before & (avoid | SOMETHING_ELSE) or set(after) & avoid or set(head) & nouns:
+                continue
+            return found
+    return None
+
+
+def category_fits(key: str, slug: str) -> bool:
+    """ch.92: False when the name has a dish word the category photo does not show."""
+    return not (set(key.split()) & (FAMILY | VEG)) - CATEGORY_SHOWS.get(slug, set())
+
+
+def content_words(key: str) -> list[str]:
+    return [word for word in key.split() if word not in FILLER and len(word) > 1]
+
+
+def similar_ok(query: list[str], donor: list[str]) -> bool:
+    """ch.92: the donor photo may not show a dish form or a meat the name lacks, and keeps its last dish word."""
+    query_set, donor_set = set(query), set(donor)
+    if (donor_set & ((FAMILY | VEG) - {'tofu', 'tempeh'})) - query_set:
+        return False
+    named = [word for word in query if word in FAMILY]
+    return not named or named[-1] in donor_set
+
 
 def dish_type(key: str, phrases: dict[str, dict]) -> dict | None:
     """The type of the longest matching ending whose photo is not misleading for the name."""
@@ -150,6 +285,16 @@ def dish_type(key: str, phrases: dict[str, dict]) -> dict | None:
         if found and not before & (AVOID.get(found['slug'], set()) | SOMETHING_ELSE):
             return found
     return None
+
+
+TIERS = ('dishType', 'dishTypeAnywhere', 'categoryPhoto', 'categoryConflictKept')
+# PHOTO_STEPS=ch90 rebuilds the ch.90 file (no ch.92 steps).
+CH90 = os.environ.get('PHOTO_STEPS', 'ch92') == 'ch90'
+
+
+def _quantiles(values):
+    ordered = sorted(values)
+    return [ordered[int(q * (len(ordered) - 1))] for q in (0, 0.1, 0.5, 0.9)]
 
 
 def main() -> None:
@@ -181,20 +326,33 @@ def main() -> None:
             assert phrase not in phrases, phrase
             phrases[phrase] = dish
 
-    recipes = [(int(i), display_name(n), normalized_name(display_name(n)), bool(k))
-               for i, n, k in zip(catalogue['id'], catalogue['name'], catalogue['kaggle'])]
+    by_category = {dish['category']: dish for dish in dishes if dish.get('category')}
+    recipes = [(int(i), display_name(n), normalized_name(display_name(n)), bool(k), str(c))
+               for i, n, k, c in zip(catalogue['id'], catalogue['name'], catalogue['kaggle'], catalogue['category'])]
     donors: dict[str, tuple[int, int, str]] = {}
-    for recipe_id, name, key, _kaggle in recipes:
+    for recipe_id, name, key, _kaggle, _category in recipes:
         if key and recipe_id in own:
             rank = (-ratings[recipe_id], recipe_id, name)
             if key not in donors or rank < donors[key]:
                 donors[key] = rank
 
     rows = []
+    pending: list = []
+    similar_pairs: list = []
+    nouns = FAMILY | {phrase for phrase in phrases if ' ' not in phrase}
+
+    def add_dish(recipe_id, name, dish, count, tier):
+        rows.append((recipe_id, dish['file'], 'dish_type', dish['title'], dish['author'], dish['license'],
+                     dish['licenseUrl'] or None, dish['pageUrl']))
+        count[tier] += 1
+        by_dish[dish['slug']] += 1
+        tier_dish[tier][dish['slug']] += 1
+        samples.setdefault(dish['slug'], []).append(name)
     counts = {'raw': Counter(), 'kaggle': Counter()}
     by_dish: Counter = Counter()
+    tier_dish: dict[str, Counter] = {tier: Counter() for tier in TIERS}
     samples: dict[str, list[str]] = {}
-    for recipe_id, name, key, kaggle in recipes:
+    for recipe_id, name, key, kaggle, category in recipes:
         count = counts['kaggle' if kaggle else 'raw']
         count['recipes'] += 1
         if recipe_id in own:
@@ -209,13 +367,60 @@ def main() -> None:
             continue
         dish = dish_type(key, phrases)
         if dish:
-            rows.append((recipe_id, dish['file'], 'dish_type', dish['title'], dish['author'], dish['license'],
-                         dish['licenseUrl'] or None, dish['pageUrl']))
-            count['dishType'] += 1
-            by_dish[dish['slug']] += 1
-            samples.setdefault(dish['slug'], []).append(name)
+            add_dish(recipe_id, name, dish, count, 'dishType')
+            continue
+        dish = None if CH90 else dish_type_anywhere(key, phrases, nouns)
+        if dish:
+            add_dish(recipe_id, name, dish, count, 'dishTypeAnywhere')
+            continue
+        dish = by_category.get(category) or by_category.get('main_dish')
+        if dish and (CH90 or (not SIMILAR_FOR_ALL and category_fits(key, dish['slug']))):
+            add_dish(recipe_id, name, dish, count, 'categoryPhoto')
+            continue
+        if dish:
+            pending.append((recipe_id, name, key, dish, count))
             continue
         count['noPhoto'] += 1
+
+    # ch.92: the name conflicts with its category photo: the photo of the recipe with the most
+    # similar name (TF-IDF of words and word pairs, names with an own photo), else the category photo.
+    similar_scores = []
+    if pending:
+        from sklearn.feature_extraction.text import TfidfVectorizer
+        donor_keys = sorted(donors)
+        donor_words = [content_words(key) for key in donor_keys]
+        vectorizer = TfidfVectorizer(analyzer=lambda words: words + [' '.join(pair) for pair in zip(words, words[1:])],
+                                     sublinear_tf=True, dtype='float32')
+        # Fitted on the query names too, so a word no donor has still counts ("apple cartwheels").
+        vectorizer.fit(donor_words + [content_words(key) for _id, _name, key, _dish, _count in pending])
+        donor_matrix = vectorizer.transform(donor_words).T.tocsr()
+        for begin in range(0, len(pending), 500):
+            chunk = pending[begin:begin + 500]
+            query_words = [content_words(key) for _id, _name, key, _dish, _count in chunk]
+            scores = (vectorizer.transform(query_words) @ donor_matrix).tocsr()
+            for row, (recipe_id, name, key, dish, count) in enumerate(chunk):
+                first, last = scores.indptr[row], scores.indptr[row + 1]
+                order = scores.indices[first:last][(-scores.data[first:last]).argsort(kind='stable')]
+                values = sorted(scores.data[first:last], reverse=True)
+                picked = None
+                for column, value in zip(order[:50], values[:50]):
+                    if value < SIMILAR_MIN:
+                        break
+                    if similar_ok(query_words[row], donor_words[column]):
+                        picked = (donor_keys[column], float(value))
+                        break
+                if picked:
+                    _rank, donor_id, donor_name = donors[picked[0]]
+                    rows.append((recipe_id, own[donor_id], 'similar_name', donor_name, None, None, None,
+                                 f'/recipes/{donor_id}'))
+                    count['similarName'] += 1
+                    similar_scores.append(picked[1])
+                    if len(similar_pairs) < 4000:
+                        similar_pairs.append([name, donor_name, round(picked[1], 3)])
+                elif category_fits(key, dish['slug']):
+                    add_dish(recipe_id, name, dish, count, 'categoryPhoto')
+                else:
+                    add_dish(recipe_id, name, dish, count, 'categoryConflictKept')
 
     temp = OUT.with_suffix('.tmp')
     temp.unlink(missing_ok=True)
@@ -231,7 +436,7 @@ def main() -> None:
 
     def describe(count: Counter) -> dict:
         result = {}
-        for key in ('recipes', 'ownPhoto', 'sameName', 'dishType', 'noPhoto'):
+        for key in ('recipes', 'ownPhoto', 'sameName') + TIERS + ('similarName', 'noPhoto'):
             result[key] = count[key]
             if key != 'recipes':
                 result[key + 'Share'] = share(count[key], count['recipes'])
@@ -242,15 +447,24 @@ def main() -> None:
         'generatedAt': datetime.now(timezone.utc).isoformat(timespec='seconds'),
         'script': 'ML/src/preprocessing/build_photo_fallbacks.py',
         'outputBytes': OUT.stat().st_size,
-        'note': 'sameName and dishType photos do not show the recipe itself; whether a dish photo suits each name was '
+        'note': 'sameName, dishType and categoryPhoto (served as kind dish_type) photos do not show the recipe '
+                'itself; whether a dish photo suits each name was '
                 'not labelled. dishSamples has up to 8 random names per dish type (seed 42) to read through.',
-        'dishTypes': len(dishes),
+        'dishTypes': len(dishes) - len(by_category),
+        'categoryPhotos': len(by_category),
         'typesWithAvoidedWords': len(AVOID),
         'dishLicences': dict(Counter(dish['license'] for dish in dishes)),
         'all': describe(total),
         'raw': describe(counts['raw']),
         'kaggle': describe(counts['kaggle']),
+        'steps': 'ch90' if CH90 else 'ch92',
+        'similarMinCosine': None if CH90 else SIMILAR_MIN,
+        'similarFor': None if CH90 else ('all' if SIMILAR_FOR_ALL else 'conflict'),
+        'similarCosine': {q: round(float(v), 3) for q, v in zip(
+            ('min', 'p10', 'median', 'p90'), _quantiles(similar_scores))} if similar_scores else None,
         'recipesByDishType': dict(by_dish.most_common()),
+        'recipesByTierAndDish': {tier: dict(c.most_common()) for tier, c in tier_dish.items()},
+        'similarNameSamples': random.Random(7).sample(similar_pairs, min(60, len(similar_pairs))),
         'dishSamples': {slug: rng.sample(names, min(8, len(names))) for slug, names in sorted(samples.items())},
         'seconds': round(time.time() - start, 1),
     }

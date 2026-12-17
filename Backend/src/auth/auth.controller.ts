@@ -158,7 +158,7 @@ export class AuthController {
   @ApiBadRequestResponse({ description: 'Invalid e-mail.' })
   @ApiServiceUnavailableResponse({ description: 'E-mail delivery is unavailable.' })
   forgotPassword(@Body() input: ResendVerificationDto): Promise<RegisterAcceptedResponseDto> {
-    return this.authService.forgotPassword(input.email);
+    return this.authService.forgotPassword(input.email, input.language);
   }
 
   @Post('reset-password')
@@ -362,7 +362,7 @@ export class AuthController {
   resendVerification(
     @Body() input: ResendVerificationDto,
   ): Promise<RegisterAcceptedResponseDto> {
-    return this.authService.resendVerification(input.email);
+    return this.authService.resendVerification(input.email, input.language);
   }
 
   @Post('verify-email')

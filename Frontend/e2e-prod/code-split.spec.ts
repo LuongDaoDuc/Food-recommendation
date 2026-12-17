@@ -89,11 +89,11 @@ test('người dùng: rê chuột tải trước chunk; trang Admin bị chặn 
   await profileChunk; // requested by hover alone, before any click
   const hover = await rec.step();
   await profileLink.click();
-  await expect(page.getByRole('heading', { name: 'Profile', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Profile', level: 1 })).toBeVisible();
   const click = await rec.step();
 
   await page.getByRole('navigation').getByRole('link', { name: 'Meal plans' }).click();
-  await expect(page.getByRole('heading', { name: 'Meal plans', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Meal plans', level: 1 })).toBeVisible();
   const mealPlans = await rec.step();
 
   await page.goto('/admin');
@@ -111,7 +111,7 @@ test('quản trị: /admin tải chunk Admin', async ({ page }) => {
   await login(page, ADMIN);
   await rec.step();
   await page.goto('/admin');
-  await expect(page.getByRole('heading', { name: 'Admin', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Admin', level: 1 })).toBeVisible();
   const admin = await rec.step();
   facts.admin = { adminPage: admin };
   expect(admin.map((c) => c.chunk)).toContain('AdminPage.js');
@@ -137,7 +137,7 @@ test('chunk không tải được (giả lập bản cũ sau khi triển khai): 
 
   await page.unroute(adminChunk);
   await alert.getByRole('button', { name: 'Reload page' }).click();
-  await expect(page.getByRole('heading', { name: 'Admin', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Admin', level: 1 })).toBeVisible();
   facts.chunkFailure = { blockedRequests: blocked, shown, headerStillThere, uncaughtPageErrors: errors, recoveredAfterReload: true };
   expect(headerStillThere).toBe(true);
   expect(errors).toEqual([]);

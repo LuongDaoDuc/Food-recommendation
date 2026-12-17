@@ -7,8 +7,9 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Principal } from '../auth/access';
-import { GuestSessionService } from '../auth/guest-session.service';
+import { GUEST_MAX_PLAN_DAYS, GuestSessionService } from '../auth/guest-session.service';
 import { healthMetricsOrHttpError } from '../nutrition/health-metrics.http';
+import { fiberSugarLimits } from '../nutrition/nutrition.calculator';
 import {
   parsePlanPreferences,
   planPreferenceSnapshot,
@@ -21,7 +22,10 @@ import { randomUUID } from 'node:crypto';
 import { KeyedQueue } from '../common/keyed-queue';
 import { withDatabase } from '../common/prisma-errors';
 import { MlClientService } from '../ml/ml-client.service';
-import { MacroShares, PreferenceFilters, RecipeSummary } from '../ml/ml.types';
+import { ESTIMATED_MICRONUTRIENTS, type EstimatedMicronutrient, MacroShares, PreferenceFilters, RecipeSummary } from '../ml/ml.types';
+import {
+  ADEQUATE_INTAKE, MICRONUTRIENT_AGE_GROUPS, MICRONUTRIENT_UPPER_LIMITS, UL_SCOPE, type UpperLimitScope,
+} from '../nutrition/micronutrients';
 import { ProfilesService } from '../profiles/profiles.service';
 import { RatingsService } from '../recipes/ratings.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -34,24 +38,39 @@ import {
   MealPlanItemDto,
   MealPlanListDto,
   MealPlanPhotosDto,
+  MicronutrientNeedDto,
+  PlanDayMicronutrientsDto,
   SetServingsDto,
 } from './dto/meal-plan.dto';
 import {
   buildMealPlan,
+  CandidateMode,
   chooseReplacement,
   chooseWithinCuisines,
   DAILY_TOLERANCE,
   DayNutrition,
   InsufficientCandidatesError,
-  isServingOption,
+  ADJUSTABLE_SERVING_OPTIONS,
+  isAdjustableServing,
+  rebalanceServings,
   matchedCuisines,
+  knownMicronutrients,
   scaleRecipe,
   SERVING_OPTIONS,
   targetMacroShares,
   nutrientsFromPdv,
   NutritionTargets,
   pdvForStorage,
+  recipeFiberSugar,
+  fiberSugarDay,
   PlannedDay,
+  planMicronutrientGoals,
+  splitMicronutrientRich,
+  type MicronutrientGoals,
+  planAvoidingPrevious,
+  PREVIOUS_PLANS_AVOIDED,
+  PreviousDishes,
+  previousDishes,
   RELAXED_CATEGORIES,
   SLOT_CATEGORIES,
   SlotSpec,
@@ -59,11 +78,38 @@ import {
   slotTargetCalories,
   summarizeNutrients,
   targetPenalty,
+  withoutPreviousDishes,
+  itemAsEaten,
+  buildKnownPlan,
+  mergeKnownDays,
+  plainDayCheck,
 } from './meal-planner';
+import {
+  allowedSideFoods,
+  chooseSideFoods,
+  daySideFoods,
+  dishCalories,
+  type ChosenSideFood,
+  parseSideFoods,
+  replacementSideFood,
+  reserveTargets,
+  sideFoodUsage,
+  SIDE_FOOD_SHARE,
+  sideFoodUpperLimits,
+  storedSideRecipe,
+  sideFoodTable,
+  storeSideFoods,
+  sideDayCheck,
+  type StoredSideFood,
+  type StoredSideFoods,
+} from './side-foods';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PREFERRED_SIMILAR_LIMIT = 50;
 const MACRO_CANDIDATES_PER_SLOT = 200;
+/** Extra trusted candidates per slot richest in the person's vitamins and minerals (ch.110). */
+// Held-out seed 20270118 (rule fixed beforehand): shortfall 0.388 -> 0.258, targets kept.
+export const MICRONUTRIENT_RICH_CANDIDATES = 100;
 /** Extra candidates per slot, shared by the favourite cuisines (ch.83); 7 days need at least 21 for 3 snacks a day. */
 const CUISINE_CANDIDATES = 200;
 const CUISINE_CANDIDATES_MIN = 25;
@@ -88,6 +134,87 @@ const PLAN_NOTES = [
   { code: 'not_medical_advice', text: 'This plan is general guidance, not medical or clinical nutrition advice.' },
 ];
 
+/** ch.102: per day, dishes with a trusted estimate and the sum of their estimates (times servings). */
+export function planDayMicronutrients(
+  items: Array<Pick<MealPlanItem, 'dayIndex' | 'recipeId' | 'servings'>>,
+  recipes: RecipeSummary[],
+  sideFoods: StoredSideFoods | null = null,
+): PlanDayMicronutrientsDto[] {
+  const byId = new Map(recipes.map((recipe) => [recipe.id, recipe]));
+  const days = [...new Set(items.map((item) => item.dayIndex))].sort((a, b) => a - b);
+  return days.map((dayIndex) => {
+    const eaten = items
+      .filter((item) => item.dayIndex === dayIndex && byId.has(item.recipeId))
+      .map((item) => scaleRecipe(byId.get(item.recipeId)!, item.servings));
+    const { known } = knownMicronutrients(eaten);
+    // ch.111: side foods add their USDA amounts (always known).
+    const sides = daySideFoods(sideFoods, dayIndex).map(storedSideRecipe);
+    const { amounts } = knownMicronutrients([...eaten, ...sides]);
+    return {
+      dayIndex,
+      dishes: eaten.length,
+      dishesWithEstimate: known,
+      sideFoods: sides.length,
+      estimatedFromDishesWithEstimate: Object.fromEntries(
+        Object.entries(amounts).map(([key, value]) => [key, Math.round(value * 100) / 100]),
+      ),
+    };
+  });
+}
+
+/**
+ * ch.112 (user request): the needs a plan was made for, to show next to the
+ * day's estimated amounts. From the goals stored with the side foods (ch.111);
+ * null when there are none. Upper limits only where they apply to the whole
+ * intake from food (UL_SCOPE 'total'), so vitamin A (preformed only) and the
+ * others are never compared with an amount they do not cover.
+ */
+export function planMicronutrientNeeds(stored: StoredSideFoods | null): MicronutrientNeedDto[] | null {
+  const goals = stored?.goals;
+  if (!goals) return null;
+  const limits = planUpperLimits(stored.upperLimits);
+  return ESTIMATED_MICRONUTRIENTS
+    .filter((nutrient) => typeof goals[nutrient] === 'number' && goals[nutrient]! > 0)
+    .map((nutrient) => {
+      const scope = UL_SCOPE[nutrient];
+      const limit = scope === null ? null : limits[nutrient] ?? null;
+      return {
+        nutrient,
+        need: goals[nutrient]!,
+        kind: ADEQUATE_INTAKE.has(nutrient) ? 'ai' as const : 'rda' as const,
+        upperLimit: scope === 'total' ? limit : null,
+        // ch.114 (user request): every limit is shown, with the part of the intake it covers.
+        upperLimitScope: limit === null ? null : scope as Exclude<UpperLimitScope, 'who_limit'>,
+        scopedUpperLimit: limit,
+      };
+    });
+}
+
+/**
+ * ch.114: the DRI upper limits of the plan's age group. A plan stores only the
+ * limits the side foods are checked against (sideFoodUpperLimits: total and
+ * preformed vitamin A); the age group is the one whose table gives exactly
+ * those values (the limits are the same for both sexes). A nutrient is filled
+ * only when every matching age group gives it the same limit.
+ */
+export function planUpperLimits(
+  stored: Partial<Record<EstimatedMicronutrient, number>>,
+): Partial<Record<EstimatedMicronutrient, number>> {
+  const keys = Object.keys(stored) as EstimatedMicronutrient[];
+  if (keys.length === 0) return {};
+  const groups = MICRONUTRIENT_AGE_GROUPS.filter((group) =>
+    keys.every((key) => MICRONUTRIENT_UPPER_LIMITS[group][key] === stored[key]));
+  const limits: Partial<Record<EstimatedMicronutrient, number>> = { ...stored };
+  if (groups.length === 0) return limits;
+  for (const nutrient of ESTIMATED_MICRONUTRIENTS) {
+    if (limits[nutrient] !== undefined) continue;
+    const values = new Set(groups.map((group) => MICRONUTRIENT_UPPER_LIMITS[group][nutrient]));
+    const [value] = values;
+    if (values.size === 1 && typeof value === 'number') limits[nutrient] = value;
+  }
+  return limits;
+}
+
 /** %DV columns of a stored item; exact equivalents of published grams when available. */
 function itemPdv(recipe: RecipeSummary) {
   const pdv = pdvForStorage(recipe);
@@ -97,6 +224,8 @@ function itemPdv(recipe: RecipeSummary) {
     carbohydratesPdv: pdv.carbohydrates_pdv ?? null,
     saturatedFatPdv: pdv.saturated_fat_pdv ?? null,
     sodiumPdv: pdv.sodium_pdv ?? null,
+    // Chapter 98: published grams per serving, advice only.
+    ...recipeFiberSugar(recipe),
   };
 }
 
@@ -125,12 +254,47 @@ export function cuisineMatches(
   };
 }
 
+/**
+ * The targets a stored plan is checked against. Plans made before fibre was a
+ * target (ch.99) are checked on fibre too when every dish has published fibre
+ * (plans of ch.98), with the minimum of their calorie target; older plans have
+ * no fibre data and keep their targets as they were.
+ */
+export function planTargets(plan: PlanWithItems): NutritionTargets | null {
+  const targets = (plan.nutritionTargets as unknown as NutritionTargets | null) ?? null;
+  if (!targets || typeof targets.fiberMinG === 'number') return targets;
+  if (plan.items.length === 0 || plan.items.some((item) => item.fiberG === null)) return targets;
+  return { ...targets, fiberMinG: fiberSugarLimits(plan.targetDailyCalories).fiberMinG };
+}
+
 /** Day nutrition from stored plan items as eaten (same rules as the planner). */
+/** Ch.108: one item's nutrients as eaten (servings included); null without complete %DV. */
+function itemNutrition(item: MealPlanItem) {
+  const n = nutrientsFromPdv({
+    protein_pdv: item.proteinPdv,
+    total_fat_pdv: item.fatPdv,
+    carbohydrates_pdv: item.carbohydratesPdv,
+    saturated_fat_pdv: item.saturatedFatPdv,
+    sodium_pdv: item.sodiumPdv,
+  });
+  if (!n) return null;
+  const r = (value: number) => Math.round(value * item.servings * 10) / 10;
+  return {
+    proteinG: r(n.proteinG),
+    fatG: r(n.fatG),
+    saturatedFatG: r(n.saturatedFatG),
+    carbohydrateG: r(n.carbohydrateG),
+    sodiumMg: Math.round(n.sodiumMg * item.servings),
+  };
+}
+
 function nutritionFromItems(
   items: MealPlanItem[],
   targets: NutritionTargets | null,
+  sides: StoredSideFood[] = [],
 ): DayNutrition | null {
   const total = { proteinG: 0, fatG: 0, carbohydrateG: 0, saturatedFatG: 0, sodiumMg: 0 };
+  let fiberG: number | null = 0;
   for (const item of items) {
     const n = nutrientsFromPdv({
       protein_pdv: item.proteinPdv,
@@ -146,8 +310,18 @@ function nutritionFromItems(
     total.carbohydrateG += n.carbohydrateG * s;
     total.saturatedFatG += n.saturatedFatG * s;
     total.sodiumMg += n.sodiumMg * s;
+    fiberG = fiberG === null || item.fiberG === null ? null : fiberG + item.fiberG * s;
   }
-  return summarizeNutrients(total, targets);
+  // ch.111: side foods count like dishes (amounts already for the portions eaten).
+  for (const side of sides) {
+    total.proteinG += side.proteinG;
+    total.fatG += side.fatG;
+    total.carbohydrateG += side.carbohydrateG;
+    total.saturatedFatG += side.saturatedFatG;
+    total.sodiumMg += side.sodiumMg;
+    fiberG = fiberG === null ? null : fiberG + (side.fiberG ?? 0);
+  }
+  return summarizeNutrients({ ...total, fiberG }, targets);
 }
 
 type PlanWithItems = MealPlan & { items: MealPlanItem[] };
@@ -166,6 +340,10 @@ export const REPLACE_CANDIDATES = 200;
 
 /** How often a swap chooses a dish again because the plan changed while it was choosing. */
 const SWAP_ATTEMPTS = 3;
+/** Ch.108: dishes remembered per plan item as swapped away (the newest are kept). */
+export const REPLACED_HISTORY_MAX = 100;
+/** Ch.114: side foods remembered per place as swapped away (the table has 95). */
+export const SIDE_HISTORY_MAX = 100;
 
 /** A plain lock-then-read transaction: each statement must see what other requests committed. */
 const READ_COMMITTED = { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted };
@@ -192,6 +370,8 @@ function itemAsRecipe(item: MealPlanItem): RecipeSummary {
       saturated_fat_pdv: item.saturatedFatPdv,
       sodium_pdv: item.sodiumPdv,
     },
+    // Only fibre and sugar are kept as grams (ch.98); the other nutrients come from the %DV above.
+    nutrition: { fiberG: item.fiberG, sugarG: item.sugarG },
     dietary: {},
     ingredients: [],
     tags: [],
@@ -238,8 +418,26 @@ function swapInputs(plan: PlanWithItems, item: MealPlanItem): string {
   return plan.items
     .map((other) => {
       const counted = other.dayIndex === item.dayIndex && other.id !== item.id;
-      return `${other.id}:${other.recipeId}:${counted ? other.servings : ''}`;
+      const history = other.id === item.id ? other.replacedRecipeIds.join(',') : '';
+      return `${other.id}:${other.recipeId}:${counted ? other.servings : ''}:${history}`;
     })
+    .sort()
+    .join('|');
+}
+
+/** Ch.114: no other side food keeps the day on its targets. */
+function noAlternativeSideFood(): UnprocessableEntityException {
+  return new UnprocessableEntityException({
+    code: 'no_alternative_side_food',
+    message: 'No other side food keeps this day within its targets.',
+  });
+}
+
+/** Ch.114: what a side food swap of one day depends on (its dishes and their servings). */
+function dayInputs(plan: PlanWithItems, dayIndex: number): string {
+  return plan.items
+    .filter((item) => item.dayIndex === dayIndex)
+    .map((item) => `${item.id}:${item.recipeId}:${item.servings}`)
     .sort()
     .join('|');
 }
@@ -304,7 +502,16 @@ export class MealPlansService {
   }
 
   async create(principal: Principal, input: CreateMealPlanDto): Promise<MealPlanDto> {
-    const days = input.days ?? 7;
+    // A guest plan fits in the 3-day trial (ch.93): checked before anything is stored.
+    const maxDays = principal.kind === 'guest' ? GUEST_MAX_PLAN_DAYS : 7;
+    const days = input.days ?? maxDays;
+    if (days > maxDays) {
+      throw new BadRequestException({
+        code: 'guest_plan_too_long',
+        message: `A guest meal plan has at most ${maxDays} days; create an account for up to 7.`,
+        details: { maxDays },
+      });
+    }
     const mealsPerDay = input.mealsPerDay ?? 3;
     const { filters, history, metrics, goal } = await this.planContext(principal, input);
     const { targetDailyCalories, macroTargets: macros } = metrics;
@@ -315,6 +522,8 @@ export class MealPlansService {
       carbohydrateG: macros.carbohydrateG,
       saturatedFatMaxG: macros.saturatedFatMaxG,
       sodiumMaxMg: macros.sodiumMaxMg,
+      // ch.99 (user decision): fibre is a target like the others.
+      fiberMinG: macros.fiberMinG,
     };
 
     const preferred = new Set<number>(
@@ -336,50 +545,124 @@ export class MealPlansService {
       200,
       Math.max(MACRO_CANDIDATES_PER_SLOT, days * 6),
     );
-    const fetchSlot = (spec: SlotSpec, relaxed: boolean) =>
-      this.fetchCandidates(spec, targetDailyCalories, filters, {
+    // ch.102 (user choice): vitamins and minerals are a secondary preference
+    // (planner step 7); PLAN_MICRONUTRIENTS=0 plans as in ch.101.
+    const micronutrientGoals = this.config.get<string>('PLAN_MICRONUTRIENTS', '1') === '0'
+      ? undefined
+      : planMicronutrientGoals(metrics.micronutrientTargets);
+    // ch.107 (user choice): an account's new plan avoids the dishes of its
+    // two latest plans; a slot falls back to them when too few dishes are
+    // left, and a day that then misses a target is taken from the plan built
+    // without avoiding them (keepTargetDays). Guests plan as before.
+    // PLAN_AVOID_PREVIOUS=0 plans as in ch.106.
+    const previous = await this.recentPlanDishes(principal);
+    // ch.110: extra trusted candidates rich in the person's vitamins and
+    // minerals, so step 7 has more to choose from; 0 = as ch.109c.
+    const richCount = micronutrientGoals === undefined ? 0 : this.micronutrientRichCandidates();
+    // ch.111 (user decision): the dishes get 90 % of the calories and of every
+    // target; side foods (USDA) fill the rest, chosen for the vitamins and
+    // minerals the dishes lack. No side food fits the filters (or
+    // PLAN_SIDE_FOODS=0): the dishes get everything, as in ch.110.
+    const sideFoodList = this.config.get<string>('PLAN_SIDE_FOODS', '1') === '0' ? [] : this.sideFoodsFor(filters);
+    const withSides = sideFoodList.length > 0;
+    const dishKcal = withSides ? dishCalories(targetDailyCalories) : targetDailyCalories;
+    const dishTargets = withSides ? reserveTargets(nutritionTargets) : nutritionTargets;
+    const fetchSlot = (position: number, mode: CandidateMode) => {
+      const spec = layout[position];
+      const fetched = this.fetchCandidates(spec, dishKcal, filters, {
         limit: perSlotLimit,
-        exclude: history.disliked,
-        relaxed,
+        exclude: mode === 'avoid-previous' && previous
+          ? [...previous.ids, ...history.disliked]
+          : history.disliked,
+        relaxed: mode === 'relaxed',
+        includeMicronutrients: micronutrientGoals !== undefined,
+        micronutrientRich: richCount > 0 && micronutrientGoals
+          ? { limit: richCount, needs: micronutrientGoals }
+          : undefined,
         macroShares: MACRO_AWARE_RETRIEVAL
-          ? targetMacroShares(nutritionTargets, targetDailyCalories)
+          ? targetMacroShares(dishTargets, dishKcal)
           : undefined,
       });
+      return mode === 'avoid-previous' && previous
+        ? fetched.then((recipes) => withoutPreviousDishes(recipes, previous))
+        : fetched;
+    };
 
-    const candidates = await Promise.all(layout.map((spec) => fetchSlot(spec, false)));
-    let plannedDays: PlannedDay[] | null = null;
-    const relaxedPositions = new Set<number>();
-    while (plannedDays === null) {
-      try {
-        plannedDays = buildMealPlan({
-          targetDailyCalories,
-          days,
-          mealsPerDay,
-          candidates,
-          preferredRecipeIds: preferred,
-          excludedRecipeIds: new Set(history.disliked),
-          nutritionTargets,
-          servingOptions: SERVING_OPTIONS,
-          cuisines: filters.cuisines,
+    const mergeKnown = micronutrientGoals !== undefined
+      && this.config.get<string>('PLAN_MERGE_KNOWN', '1') !== '0';
+    let plannedDays: PlannedDay[];
+    try {
+      ({ days: plannedDays } = await planAvoidingPrevious(
+        layout.length,
+        previous !== null,
+        fetchSlot,
+        (fetched) => {
+          const planInput = {
+            targetDailyCalories: dishKcal,
+            days,
+            mealsPerDay,
+            // ch.110: the micronutrient-rich candidates are offered in step 7 only.
+            candidates: fetched.map((list) => splitMicronutrientRich(list).usual),
+            micronutrientCandidates: richCount > 0
+              ? fetched.map((list) => splitMicronutrientRich(list).rich)
+              : undefined,
+            preferredRecipeIds: preferred,
+            excludedRecipeIds: new Set(history.disliked),
+            nutritionTargets: dishTargets,
+            servingOptions: SERVING_OPTIONS,
+            cuisines: filters.cuisines,
+            micronutrientGoals,
+          };
+          const usual = buildMealPlan(planInput);
+          // ch.118 (user choice): days of a plan built from dishes with an
+          // estimate replace usual days where the finished day (side foods
+          // included) still meets every target; PLAN_MERGE_KNOWN=0 = ch.117.
+          if (!mergeKnown) return usual;
+          const check = withSides
+            ? sideDayCheck({
+              dailyCalories: targetDailyCalories, targets: nutritionTargets, goals: micronutrientGoals,
+              upperLimits: sideFoodUpperLimits(metrics.micronutrientTargets), foods: sideFoodList,
+            })
+            : plainDayCheck(nutritionTargets);
+          return mergeKnownDays(usual, buildKnownPlan(planInput, usual), check, undefined, filters.cuisines ?? []);
+        },
+        dishTargets,
+      ));
+    } catch (error) {
+      if (error instanceof InsufficientCandidatesError) {
+        throw new UnprocessableEntityException({
+          code: 'not_enough_recipes',
+          message: `Not enough recipes match your preferences for ${error.slot}; relax dietary filters, excluded ingredients or cooking time.`,
+          details: { slot: error.slot },
         });
-      } catch (error) {
-        if (
-          !(error instanceof InsufficientCandidatesError) ||
-          relaxedPositions.has(error.position)
-        ) {
-          if (error instanceof InsufficientCandidatesError) {
-            throw new UnprocessableEntityException({
-              code: 'not_enough_recipes',
-              message: `Not enough recipes match your preferences for ${error.slot}; relax dietary filters, excluded ingredients or cooking time.`,
-              details: { slot: error.slot },
-            });
-          }
-          throw error;
-        }
-        // Retry once for this slot without meal-category restrictions.
-        relaxedPositions.add(error.position);
-        candidates[error.position] = await fetchSlot(layout[error.position], true);
       }
+      throw error;
+    }
+
+    let sideFoods: StoredSideFoods | null = null;
+    if (withSides) {
+      const upperLimits = sideFoodUpperLimits(metrics.micronutrientTargets);
+      const usage = new Map<string, number>();
+      sideFoods = {
+        version: 1,
+        share: SIDE_FOOD_SHARE,
+        goals: micronutrientGoals ?? null,
+        upperLimits,
+        days: plannedDays.map((day) => {
+          const context = {
+            dishes: day.items.map(itemAsEaten),
+            dailyCalories: targetDailyCalories,
+            targets: nutritionTargets,
+            goals: micronutrientGoals,
+            upperLimits,
+            foods: sideFoodList,
+            adjustOther: this.sideAlternativesAdjust(),
+          };
+          const choice = chooseSideFoods({ ...context, usage });
+          for (const side of choice.sides) usage.set(side.food.key, (usage.get(side.food.key) ?? 0) + 1);
+          return { dayIndex: day.dayIndex, foods: storeSideFoods(choice.sides, context) };
+        }),
+      };
     }
 
     // A calendar date (stored as DATE): today in the user's time zone, not in UTC.
@@ -404,6 +687,7 @@ export class MealPlansService {
           nutritionTargets: nutritionTargets as unknown as Prisma.InputJsonObject,
           // Swaps reuse these, so a dish swapped later obeys the same restrictions.
           preferenceFilters: planPreferenceSnapshot(filters) as unknown as Prisma.InputJsonObject,
+          ...(sideFoods ? { sideFoods: sideFoods as unknown as Prisma.InputJsonObject } : {}),
           items: {
             create: plannedDays.flatMap((day) =>
               day.items.map((item) => ({
@@ -416,6 +700,7 @@ export class MealPlansService {
                 category: item.recipe.category,
                 calories: item.recipe.calories,
                 servings: item.servings,
+                suggestedServings: item.servings,
                 targetCalories: item.targetCalories,
                 ...itemPdv(item.recipe),
                 score: item.score,
@@ -427,6 +712,23 @@ export class MealPlansService {
       }),
     );
     return this.toDto(plan);
+  }
+
+  /** Dishes of the account's latest plans (ch.107); null for guests, without a plan, or when switched off. */
+  private async recentPlanDishes(principal: Principal): Promise<PreviousDishes | null> {
+    if (principal.kind !== 'user' || this.config.get<string>('PLAN_AVOID_PREVIOUS', '1') === '0') {
+      return null;
+    }
+    const recent = await withDatabase(() =>
+      this.prisma.mealPlan.findMany({
+        where: { userId: principal.userId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: PREVIOUS_PLANS_AVOIDED,
+        select: { items: { select: { recipeId: true, recipeName: true } } },
+      }),
+    );
+    const items = recent.flatMap((plan) => plan.items);
+    return items.length > 0 ? previousDishes(items) : null;
   }
 
   /** One page of the caller's plans, newest first (id breaks ties so pages never overlap). */
@@ -463,9 +765,14 @@ export class MealPlansService {
   /** Not part of the plan itself, so a plan can be shown while the ML service is down. */
   async photos(principal: Principal, planId: string): Promise<MealPlanPhotosDto> {
     const plan = await this.findOwned(principal, planId);
-    const recipes = await this.mlClient.recipesByIds([...new Set(plan.items.map((item) => item.recipeId))]);
+    const recipes = await this.mlClient.recipesByIds(
+      [...new Set(plan.items.map((item) => item.recipeId))],
+      { includeMicronutrients: true },
+    );
     const cuisines = parsePlanPreferences(plan.preferenceFilters)?.cuisines ?? [];
     return {
+      micronutrients: planDayMicronutrients(plan.items, recipes, parseSideFoods(plan.sideFoods)),
+      micronutrientNeeds: planMicronutrientNeeds(parseSideFoods(plan.sideFoods)),
       cuisineMatches: cuisines.length > 0 ? cuisineMatches(plan.items, recipes, cuisines) : null,
       items: recipes.map((recipe) => ({
         recipeId: recipe.id,
@@ -519,7 +826,12 @@ export class MealPlansService {
       const item = findItem(plan, itemId);
       if (item.recipeId !== requestedRecipeId) throw planChanged();
 
-      const { recipe, score, servings } = await this.findReplacement(principal, plan, item);
+      const replacement = await this.findReplacement(principal, plan, item);
+      const { recipe, score, servings, historyKept } = replacement;
+      const daySides = await this.sideFoodsAfterSwap(plan, item, replacement, replacement.filters);
+      // The dish leaves this item: remember it, so the next swap does not bring it back (ch.108).
+      const replacedRecipeIds = [...(historyKept ? item.replacedRecipeIds : []), item.recipeId]
+        .slice(-REPLACED_HISTORY_MAX);
       const updated = await this.withLockedPlan(principal, planId, async (tx, current) => {
         if (swapInputs(current, item) !== swapInputs(plan, item)) return false;
         await tx.mealPlanItem.update({
@@ -530,10 +842,23 @@ export class MealPlansService {
             category: recipe.category,
             calories: recipe.calories,
             servings,
+            suggestedServings: servings,
+            replacedRecipeIds,
             ...itemPdv(recipe),
             score,
           },
         });
+        // Read inside the lock: only this day's side foods change.
+        const currentSides = parseSideFoods(current.sideFoods);
+        if (daySides && currentSides) {
+          const days = currentSides.days.filter((day) => day.dayIndex !== item.dayIndex);
+          days.push({ dayIndex: item.dayIndex, foods: daySides });
+          days.sort((a, b) => a.dayIndex - b.dayIndex);
+          await tx.mealPlan.update({
+            where: { id: planId },
+            data: { sideFoods: { ...currentSides, days } as unknown as Prisma.InputJsonObject },
+          });
+        }
         return true;
       });
       if (updated) return this.get(principal, planId);
@@ -545,7 +870,7 @@ export class MealPlansService {
     principal: Principal,
     plan: PlanWithItems,
     item: MealPlanItem,
-  ): Promise<Replacement> {
+  ): Promise<Replacement & { historyKept: boolean; filters: PreferenceFilters }> {
     const stored = parsePlanPreferences(plan.preferenceFilters);
     if (!stored) throw filtersMissing();
     let filters: PreferenceFilters;
@@ -564,10 +889,12 @@ export class MealPlansService {
       history = { liked: [], disliked: [], rated: [] };
     }
     const spec = slotLayout(plan.mealsPerDay)[item.position];
-    const excluded = new Set<number>([
+    const inPlan = new Set<number>([
       ...plan.items.map((planItem) => planItem.recipeId),
       ...history.disliked,
     ]);
+    // Dishes swapped away from this item stay out while another dish fits (ch.108).
+    const withHistory = new Set<number>([...inPlan, ...item.replacedRecipeIds]);
     const sameDayOthers = plan.items.filter(
       (other) => other.dayIndex === item.dayIndex && other.id !== item.id,
     );
@@ -575,8 +902,13 @@ export class MealPlansService {
       (sum, other) => sum + (other.calories ?? 0) * other.servings,
       0,
     );
+    // ch.111: with side foods the dishes are chosen for their share of the day,
+    // as when the plan was made; the side foods are chosen again afterwards.
+    const sideFoods = parseSideFoods(plan.sideFoods);
+    const dayCalories = sideFoods ? dishCalories(plan.targetDailyCalories, sideFoods.share) : plan.targetDailyCalories;
     // Plans that follow body metrics keep their macro targets when a meal is swapped.
-    const targets = (plan.nutritionTargets as unknown as NutritionTargets | null) ?? null;
+    const fullTargets = planTargets(plan);
+    const targets = fullTargets && sideFoods ? reserveTargets(fullTargets, sideFoods.share) : fullTargets;
 
     // The dish's own cuisines first, so a swap keeps the balance between them (ch.83).
     const cuisines = stored.cuisines;
@@ -588,10 +920,19 @@ export class MealPlansService {
     if (cuisines.length > 0) groups.push(cuisines);
 
     let replacement: Replacement | null = null;
-    for (const relaxed of [false, true]) {
+    let historyKept = true;
+    const attempts = [
+      { excluded: withHistory, relaxed: false },
+      { excluded: withHistory, relaxed: true },
+      // Nothing else fits: dishes swapped away may come back, and the history starts over.
+      ...(withHistory.size > inPlan.size
+        ? [{ excluded: inPlan, relaxed: false }, { excluded: inPlan, relaxed: true }]
+        : []),
+    ];
+    for (const { excluded, relaxed } of attempts) {
       const candidates = await this.fetchCandidates(
         spec,
-        plan.targetDailyCalories,
+        dayCalories,
         filters,
         {
           limit: REPLACE_CANDIDATES,
@@ -603,13 +944,14 @@ export class MealPlansService {
                 plan.targetDailyCalories,
               )
             : undefined,
+          includeMicronutrients: sideFoods !== null,
         },
       );
       const choose = (pool: RecipeSummary[]) => chooseReplacement(
         pool,
         item.targetCalories,
         otherCalories,
-        plan.targetDailyCalories,
+        dayCalories,
         excluded,
         targets
           ? {
@@ -623,40 +965,186 @@ export class MealPlansService {
       const others = sameDayOthers.map((other) => scaleRecipe(itemAsRecipe(other), other.servings));
       replacement = chooseWithinCuisines(candidates, groups, choose, (choice) => targetPenalty(
         [...others, scaleRecipe(choice.recipe, choice.servings)],
-        plan.targetDailyCalories,
+        dayCalories,
         targets ?? undefined,
       ));
-      if (replacement) break;
+      if (replacement) {
+        historyKept = excluded === withHistory;
+        break;
+      }
     }
     if (!replacement) {
       throw new UnprocessableEntityException({ code: 'no_alternative_recipe', message: 'No alternative recipe matches your preferences.' });
     }
 
-    return replacement;
+    return { ...replacement, historyKept, filters };
   }
 
   /**
-   * The user sets the portions of one item (0.5, 1, 1.5 or 2); nothing else
-   * changes. `recipeId` is the dish the user chose them for: if the item has
-   * another dish by now, the portions are not applied to it (409).
+   * ch.111: the side foods of one day chosen again after a swap, with the
+   * goals stored in the plan; the other days' foods count towards the
+   * two-day limit. Null when the plan has no side foods.
+   */
+  private async sideFoodsAfterSwap(
+    plan: PlanWithItems,
+    item: MealPlanItem,
+    replacement: Replacement,
+    filters: PreferenceFilters,
+  ): Promise<StoredSideFood[] | null> {
+    const sideFoods = parseSideFoods(plan.sideFoods);
+    const targets = planTargets(plan);
+    if (!sideFoods || !targets) return null;
+    const dishes = [
+      ...await this.dayDishesAsEaten(plan, item.dayIndex, item.id),
+      scaleRecipe(replacement.recipe, replacement.servings),
+    ];
+    const context = this.sideFoodContext(plan, sideFoods, targets, dishes, filters);
+    const choice = chooseSideFoods({ ...context, usage: sideFoodUsage(sideFoods, item.dayIndex) });
+    return storeSideFoods(choice.sides, context);
+  }
+
+  /** The dishes of one day as eaten, with their micronutrient estimates (one item may be left out). */
+  private async dayDishesAsEaten(plan: PlanWithItems, dayIndex: number, exceptItemId?: string) {
+    const items = plan.items.filter((other) => other.dayIndex === dayIndex && other.id !== exceptItemId);
+    const known = new Map(
+      (await this.mlClient.recipesByIds(items.map((other) => other.recipeId), { includeMicronutrients: true }))
+        .map((recipe) => [recipe.id, recipe]),
+    );
+    return items.map((other) => scaleRecipe(
+      { ...itemAsRecipe(other), estimatedMicronutrients: known.get(other.recipeId)?.estimatedMicronutrients ?? null },
+      other.servings,
+    ));
+  }
+
+  /** What a day's side foods are chosen with (the goals and limits stored in the plan). */
+  private sideFoodContext(
+    plan: PlanWithItems,
+    sideFoods: StoredSideFoods,
+    targets: NonNullable<ReturnType<typeof planTargets>>,
+    dishes: RecipeSummary[],
+    filters: PreferenceFilters,
+  ) {
+    return {
+      dishes,
+      dailyCalories: plan.targetDailyCalories,
+      targets,
+      goals: sideFoods.goals ?? undefined,
+      upperLimits: sideFoods.upperLimits,
+      foods: this.sideFoodsFor(filters),
+      adjustOther: this.sideAlternativesAdjust(),
+    };
+  }
+
+  /**
+   * ch.114 (user request): swap one side food of a day for another one chosen by
+   * replacementSideFood (day kept on its targets; vitamins and minerals as a
+   * preference). Foods swapped away at this place are not brought back while
+   * another food passes; when none does, they may come back and the history
+   * starts again (as for dishes, ch.108). `key` is the food the person saw: if
+   * the day no longer has it, 409 meal_plan_changed.
+   */
+  async replaceSideFood(principal: Principal, planId: string, dayIndex: number, key: string): Promise<MealPlanDto> {
+    return this.swaps.run(planId, async () => {
+      for (let attempt = 1; attempt <= SWAP_ATTEMPTS; attempt += 1) {
+        const plan = await this.findOwned(principal, planId);
+        const sideFoods = parseSideFoods(plan.sideFoods);
+        const stored = daySideFoods(sideFoods, dayIndex);
+        const index = stored.findIndex((food) => food.key === key);
+        const targets = planTargets(plan);
+        if (!sideFoods || index < 0 || !targets) throw planChanged();
+        const preferences = parsePlanPreferences(plan.preferenceFilters);
+        if (!preferences) throw filtersMissing();
+        // As for dishes: an account's current restrictions apply too.
+        const filters = swapPreferenceFilters(
+          preferences,
+          principal.kind === 'user' ? await this.profilesService.preferenceFilters(principal.userId) : null,
+        );
+        const table = new Map(sideFoodTable().map((food) => [food.key, food]));
+        const sides = stored.map((food) => ({ food: table.get(food.key), portions: food.portions }));
+        if (sides.some((side) => !side.food)) throw noAlternativeSideFood();
+        const chosen = sides as ChosenSideFood[];
+        const context = this.sideFoodContext(
+          plan, sideFoods, targets, await this.dayDishesAsEaten(plan, dayIndex), filters,
+        );
+        const usage = sideFoodUsage(sideFoods, dayIndex);
+        const history = stored[index].replacedKeys ?? [];
+        let replacement = replacementSideFood({ context, sides: chosen, index, exclude: new Set(history), usage });
+        let historyKept = true;
+        if (!replacement && history.length > 0) {
+          replacement = replacementSideFood({ context, sides: chosen, index, exclude: new Set(), usage });
+          historyKept = false;
+        }
+        if (!replacement) throw noAlternativeSideFood();
+        const newSides = chosen.map((side, k) => (k === index ? replacement! : side));
+        const foods = storeSideFoods(newSides, context).map((food, k) => {
+          if (k === index) {
+            return { ...food, replacedKeys: [...(historyKept ? history : []), key].slice(-SIDE_HISTORY_MAX) };
+          }
+          return stored[k].replacedKeys ? { ...food, replacedKeys: stored[k].replacedKeys } : food;
+        });
+        const updated = await this.withLockedPlan(principal, planId, async (tx, current) => {
+          // Only when neither the day's dishes nor its side foods changed meanwhile.
+          const currentSides = parseSideFoods(current.sideFoods);
+          const sameSides = JSON.stringify(daySideFoods(currentSides, dayIndex)) === JSON.stringify(stored);
+          if (!currentSides || !sameSides || dayInputs(current, dayIndex) !== dayInputs(plan, dayIndex)) return false;
+          const days = currentSides.days.map((day) => (day.dayIndex === dayIndex ? { dayIndex, foods } : day));
+          await tx.mealPlan.update({
+            where: { id: planId },
+            data: { sideFoods: { ...currentSides, days } as unknown as Prisma.InputJsonObject },
+          });
+          return true;
+        });
+        if (updated) return this.get(principal, planId);
+      }
+      throw planChanged();
+    });
+  }
+
+  /**
+   * The user sets the portions of one item (0.25 to 2 in quarter steps, ch.94).
+   * With `adjustOthers` the other dishes of the same day get new portions so
+   * the day comes back to its targets (rebalanceServings); otherwise nothing
+   * else changes. `recipeId` is the dish the user chose them for: if the item
+   * has another dish by now, the portions are not applied to it (409).
    */
   async setServings(
     principal: Principal,
     planId: string,
     itemId: string,
-    { servings, recipeId }: SetServingsDto,
+    { servings, recipeId, adjustOthers }: SetServingsDto,
   ): Promise<MealPlanDto> {
-    if (!isServingOption(servings)) {
+    if (!isAdjustableServing(servings)) {
       throw new BadRequestException({
         code: 'invalid_servings',
-        message: 'servings must be one of 0.5, 1, 1.5, 2.',
-        details: { allowed: SERVING_OPTIONS },
+        message: `servings must be one of ${ADJUSTABLE_SERVING_OPTIONS.join(', ')}.`,
+        details: { allowed: ADJUSTABLE_SERVING_OPTIONS },
       });
     }
     await this.withLockedPlan(principal, planId, async (tx, plan) => {
       const item = findItem(plan, itemId);
       if (recipeId !== undefined && item.recipeId !== recipeId) throw planChanged();
       await tx.mealPlanItem.update({ where: { id: item.id }, data: { servings } });
+      if (!adjustOthers) return;
+      // Read inside the lock, so the portions are chosen for the day as it is now.
+      const day = plan.items
+        .filter((other) => other.dayIndex === item.dayIndex)
+        .sort((a, b) => a.position - b.position);
+      // ch.111: the day's side foods stay; the dishes are balanced for the rest of the day.
+      const sideFoods = parseSideFoods(plan.sideFoods);
+      const fullTargets = planTargets(plan) ?? undefined;
+      const targets = fullTargets && sideFoods ? reserveTargets(fullTargets, sideFoods.share) : fullTargets;
+      const dayTarget = plan.targetDailyCalories
+        - daySideFoods(sideFoods, item.dayIndex).reduce((sum, side) => sum + side.calories, 0);
+      const chosen = rebalanceServings(
+        day.map((other) => ({ recipe: itemAsRecipe(other), servings: other.id === item.id ? servings : other.servings })),
+        day.findIndex((other) => other.id === item.id),
+        dayTarget,
+        targets,
+      );
+      for (const [index, other] of day.entries()) {
+        if (other.id === item.id || chosen[index] === other.servings) continue;
+        await tx.mealPlanItem.update({ where: { id: other.id }, data: { servings: chosen[index] } });
+      }
     });
     return this.get(principal, planId);
   }
@@ -691,7 +1179,14 @@ export class MealPlansService {
     spec: SlotSpec,
     targetDailyCalories: number,
     filters: PreferenceFilters,
-    options: { limit: number; exclude: number[]; relaxed: boolean; macroShares?: MacroShares },
+    options: {
+      limit: number;
+      exclude: number[];
+      relaxed: boolean;
+      macroShares?: MacroShares;
+      includeMicronutrients?: boolean;
+      micronutrientRich?: { limit: number; needs: MicronutrientGoals };
+    },
   ): Promise<RecipeSummary[]> {
     return this.mlClient.profileRecommendations({
       ...filters,
@@ -706,7 +1201,29 @@ export class MealPlansService {
       perCuisineLimit: filters.cuisines?.length
         ? Math.max(CUISINE_CANDIDATES_MIN, Math.floor(CUISINE_CANDIDATES / filters.cuisines.length))
         : undefined,
+      ...(options.includeMicronutrients ? { includeMicronutrients: true } : {}),
+      ...(options.micronutrientRich ? { micronutrientRich: options.micronutrientRich } : {}),
     });
+  }
+
+  /** PLAN_MICRONUTRIENT_CANDIDATES: extra micronutrient-rich candidates per slot (ch.110). */
+
+  /**
+   * ch.112: side foods allowed by the filters, from the whole table (95 foods
+   * since ch.113) or, with PLAN_SIDE_FOOD_TABLE=ch112 / ch111, from the 54 foods
+   * of ch.112 / the 47 foods of ch.111.
+   */
+  private sideFoodsFor(filters: { dietary?: readonly string[] | null; excludedIngredients?: readonly string[] | null }) {
+    return allowedSideFoods(filters, sideFoodTable(this.config.get<string>('PLAN_SIDE_FOOD_TABLE')));
+  }
+
+  /** ch.112: alternatives may raise the other side food's portions; PLAN_SIDE_ALT_ADJUST=0 = ch.111. */
+  private sideAlternativesAdjust(): boolean {
+    return this.config.get<string>('PLAN_SIDE_ALT_ADJUST', '1') !== '0';
+  }
+  private micronutrientRichCandidates(): number {
+    const value = Number(this.config.get<string>('PLAN_MICRONUTRIENT_CANDIDATES', String(MICRONUTRIENT_RICH_CANDIDATES)));
+    return Number.isInteger(value) && value >= 0 && value <= 200 ? value : MICRONUTRIENT_RICH_CANDIDATES;
   }
 
   private async findOwned(principal: Principal, planId: string): Promise<PlanWithItems> {
@@ -723,17 +1240,20 @@ export class MealPlansService {
   }
 
   private toDto(plan: PlanWithItems): MealPlanDto {
+    const targets = planTargets(plan);
+    const stored = parseSideFoods(plan.sideFoods);
     const dayPlans: MealPlanDayDto[] = [];
     for (let dayIndex = 0; dayIndex < plan.days; dayIndex += 1) {
       const items = plan.items
         .filter((item) => item.dayIndex === dayIndex)
         .sort((a, b) => a.position - b.position);
-      const total = Math.round(items.reduce((sum, i) => sum + (i.calories ?? 0) * i.servings, 0));
-      const deviation = (total - plan.targetDailyCalories) / plan.targetDailyCalories;
-      const nutrition = nutritionFromItems(
-        items,
-        (plan.nutritionTargets as unknown as NutritionTargets | null) ?? null,
+      const sides = daySideFoods(stored, dayIndex);
+      const total = Math.round(
+        items.reduce((sum, i) => sum + (i.calories ?? 0) * i.servings, 0)
+        + sides.reduce((sum, side) => sum + side.calories, 0),
       );
+      const deviation = (total - plan.targetDailyCalories) / plan.targetDailyCalories;
+      const nutrition = nutritionFromItems(items, targets, sides);
       dayPlans.push({
         dayIndex,
         date: toDateString(new Date(plan.startDate.getTime() + dayIndex * DAY_MS)),
@@ -745,6 +1265,32 @@ export class MealPlansService {
           ? Math.round(items.reduce((sum, i) => sum + ((i.proteinPdv ?? 0) / 100) * 50 * i.servings, 0))
           : null,
         nutrition,
+        fiberSugar: fiberSugarDay(
+          [...items, ...sides.map((side) => ({ fiberG: side.fiberG ?? 0, sugarG: side.sugarG ?? 0, servings: 1 }))],
+          total,
+          plan.targetDailyCalories,
+        ),
+        sideFoods: sides.map((side) => ({
+          key: side.key,
+          fdcId: side.fdcId,
+          name: side.name,
+          portion: side.portion,
+          portions: side.portions,
+          grams: side.grams,
+          calories: Math.round(side.calories),
+          proteinG: Math.round(side.proteinG * 10) / 10,
+          fatG: Math.round(side.fatG * 10) / 10,
+          carbohydrateG: Math.round(side.carbohydrateG * 10) / 10,
+          saturatedFatG: Math.round(side.saturatedFatG * 10) / 10,
+          sodiumMg: Math.round(side.sodiumMg),
+          fiberG: side.fiberG === null ? null : Math.round(side.fiberG * 10) / 10,
+          sugarG: side.sugarG === null ? null : Math.round(side.sugarG * 10) / 10,
+          alternatives: (side.alternatives ?? []).map((alt) => ({
+            ...alt,
+            calories: Math.round(alt.calories),
+            ...(alt.adjust ? { adjust: { ...alt.adjust, calories: Math.round(alt.adjust.calories) } } : {}),
+          })),
+        })),
         items: items.map(
           (item): MealPlanItemDto => ({
             id: item.id,
@@ -757,6 +1303,10 @@ export class MealPlansService {
             calories: item.calories === null ? null : Math.round(item.calories * item.servings * 10) / 10,
             caloriesPerServing: item.calories,
             servings: item.servings,
+            suggestedServings: item.suggestedServings ?? item.servings,
+            fiberG: item.fiberG === null ? null : Math.round(item.fiberG * item.servings * 10) / 10,
+            sugarG: item.sugarG === null ? null : Math.round(item.sugarG * item.servings * 10) / 10,
+            nutrition: itemNutrition(item),
             score: item.score,
           }),
         ),
@@ -770,8 +1320,9 @@ export class MealPlansService {
       targetDailyCalories: plan.targetDailyCalories,
       goal: plan.goal,
       strategy: plan.strategy,
-      nutritionTargets: (plan.nutritionTargets as unknown as NutritionTargets | null) ?? null,
+      nutritionTargets: targets,
       swapAvailable: parsePlanPreferences(plan.preferenceFilters) !== null,
+      sideFoodShare: stored?.share ?? null,
       createdAt: plan.createdAt.toISOString(),
       dayPlans,
       notes: PLAN_NOTES.map((note) => note.text),

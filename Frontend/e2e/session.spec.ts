@@ -120,7 +120,7 @@ test('a failed sign-out says so; the next one really signs out', async () => {
 });
 
 test('a trial plan stays out of the account; signing out does not turn into Guest', async () => {
-  const rows = tab1.locator('table.table tbody tr');
+  const rows = tab1.locator('table.plans tbody tr');
   const meals = () => tab1.getByRole('navigation').getByRole('link', { name: 'Meal plans' }).click();
   await tab1.goto('/');
   await tab1.getByRole('button', { name: /Try without an account/ }).click();

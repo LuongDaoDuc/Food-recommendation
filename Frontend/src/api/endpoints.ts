@@ -390,6 +390,29 @@ export interface MealPlan {
 }
 
 /** Photo of one dish of a plan; neither field is set when it has no photo. */
+/** Ch.121: one dish the person may pick for a meal (GET .../choices). */
+export interface MealPlanItemChoice {
+  recipeId: number;
+  name: string;
+  category: string | null;
+  minutes: number | null;
+  cuisines: string[];
+  caloriesPerServing: number | null;
+  /** The portion the dish would get (as Swap dish would give it). */
+  servings: number;
+  calories: number | null;
+  imageUrl: string | null;
+  illustration: RecipeIllustration | null;
+}
+
+export interface MealPlanItemChoices {
+  itemId: string;
+  recipeId: number;
+  /** The day meets every target now; if not, no listed dish takes it further off. */
+  dayOnTarget: boolean;
+  choices: MealPlanItemChoice[];
+}
+
 export interface DishPhoto {
   recipeId: number;
   imageUrl: string | null;
@@ -678,8 +701,14 @@ export const mealPlanApi = {
     api<MealPlan>('/meal-plans', { method: 'POST', body: { timeZone: browserTimeZone(), ...input }, guest: true }),
   remove: (id: string) => api<void>(`/meal-plans/${id}`, { method: 'DELETE', guest: true }),
   /** `recipeId` is the dish on screen (409 meal_plan_changed if it was already replaced). */
-  replaceItem: (id: string, itemId: string, recipeId: number) =>
-    api<MealPlan>(`/meal-plans/${id}/items/${itemId}/replace`, { method: 'POST', body: { recipeId }, guest: true }),
+  /** Ch.121: chosenRecipeId = a dish picked from itemChoices; without it the best dish is chosen. */
+  replaceItem: (id: string, itemId: string, recipeId: number, chosenRecipeId?: number) =>
+    api<MealPlan>(`/meal-plans/${id}/items/${itemId}/replace`, {
+      method: 'POST', body: chosenRecipeId === undefined ? { recipeId } : { recipeId, chosenRecipeId }, guest: true,
+    }),
+  /** Ch.121: dishes that keep the day on target, for "Choose own dish". */
+  itemChoices: (id: string, itemId: string, recipeId: number) =>
+    api<MealPlanItemChoices>(`/meal-plans/${id}/items/${itemId}/choices?recipeId=${recipeId}`, { guest: true }),
   /** Ch.114: swap one side food of a day; `key` is the food on screen (409 meal_plan_changed if it is gone). */
   replaceSideFood: (id: string, dayIndex: number, key: string) =>
     api<MealPlan>(`/meal-plans/${id}/side-foods/replace`, { method: 'POST', body: { dayIndex, key }, guest: true }),

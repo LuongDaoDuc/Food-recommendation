@@ -19,7 +19,9 @@ export type SourceId =
   | 'bray2012' | 'dobbie2026' | 'dri_vitamins' | 'dri_elements' | 'thomas2016' | 'usda_fdc' | 'usda_retention'
   | 'medlineplus_warfarin'
   | 'medlineplus_potassium'
-  | 'medlineplus_high_potassium';
+  | 'medlineplus_high_potassium'
+  | 'medlineplus_vitamins'
+  | 'medlineplus_iron_deficiency';
 
 export interface Source {
   /** Citation as published (not translated). */
@@ -123,6 +125,15 @@ export const SOURCES: Record<SourceId, Source> = {
   medlineplus_high_potassium: {
     cite: 'MedlinePlus Medical Encyclopedia, U.S. National Library of Medicine. High potassium level (reviewed October 1, 2025).',
     url: 'https://medlineplus.gov/ency/article/001179.htm',
+  },
+  // Ch.120: the needs are for healthy people; a deficiency is a matter for a doctor.
+  medlineplus_vitamins: {
+    cite: 'MedlinePlus Medical Encyclopedia, U.S. National Library of Medicine. Vitamins (reviewed January 21, 2025).',
+    url: 'https://medlineplus.gov/ency/article/002399.htm',
+  },
+  medlineplus_iron_deficiency: {
+    cite: 'MedlinePlus Medical Encyclopedia, U.S. National Library of Medicine. Iron deficiency anemia (reviewed April 1, 2025).',
+    url: 'https://medlineplus.gov/ency/article/000584.htm',
   },
   usda_retention: {
     cite: 'U.S. Department of Agriculture, Agricultural Research Service, Nutrient Data Laboratory. USDA Table of Nutrient Retention Factors, Release 6 (2007).',
@@ -316,12 +327,16 @@ export const TOPICS: Topic[] = [
       'For women who train hard, iron needs may be up to 70% above the average requirement. Eating less to lose weight makes all needs harder to meet: about 6 mg of iron comes with every 1,000 kcal. A high body fat content is one of the risk factors for low vitamin D status.',
       'Some upper limits count only part of the intake: for vitamin A only preformed vitamin A (retinol), for vitamin E and folate only synthetic forms from supplements or fortified foods, and for magnesium only supplements or medicines, which is why the magnesium need from food can be above it. For sodium the WHO limit of 2,000 mg is shown; the Dietary Reference Intakes advise cutting down above 2,300 mg.',
       'The tables set no upper limit for potassium or vitamin B12, so the app shows none and plans do not cap them. People with kidney problems, particularly those on dialysis, are advised not to eat too many potassium-rich foods, and some heart and blood pressure medicines (ACE inhibitors, ARBs, potassium-sparing diuretics such as spironolactone) can raise blood potassium (MedlinePlus). The plan page and the needs table remind them to ask their doctor how much potassium to eat.',
+      'The Dietary Reference Intakes are used to plan the intakes of healthy people (MedlinePlus). They are not a treatment for a deficiency. A deficiency is found by a doctor with blood tests: for iron, for example, the treatment may include iron supplements as well as iron-rich foods, and the iron level is usually measured before supplements are started. MedlinePlus also advises not to take more than 100% of the RDA in supplements unless a provider supervises it. The plan page and the needs table therefore remind people who have been told they lack a vitamin or mineral, or think they might, to ask their doctor.',
     ],
     limits: [
       'Food.com does not publish vitamins and minerals. Some recipes show values estimated from their ingredients (see the next topic), most have none, so these needs are never meal plan targets, and a day is said to reach a need only when its known part does.',
       'The values are for healthy people eating a typical North American mixed diet and do not cover pregnancy or breastfeeding. The notes on training, weight loss and body fat come from a position paper for athletes, so they are general advice and do not change the numbers.',
     ],
-    sources: ['dri_vitamins', 'dri_elements', 'thomas2016', 'medlineplus_potassium', 'medlineplus_high_potassium'],
+    sources: [
+      'dri_vitamins', 'dri_elements', 'thomas2016', 'medlineplus_potassium', 'medlineplus_high_potassium',
+      'medlineplus_vitamins', 'medlineplus_iron_deficiency',
+    ],
   },
   {
     id: 'recipe-micronutrients',

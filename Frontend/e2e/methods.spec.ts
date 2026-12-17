@@ -35,7 +35,7 @@ test('the /methods page lists every topic and source, opens at #topic and fits a
   })));
   checks.push({ check: 'methods page', topics, references: hrefs.length });
   expect(topics).toBe(17); // ch.98: + fibre, sugar; ch.100: + vitamins and minerals; ch.101: + recipe estimate; ch.111: + side foods
-  expect(hrefs.length).toBe(24); // ch.100: + 2 DRI tables, Thomas 2016; ch.101: + USDA FDC, retention factors; ch.113d: + MedlinePlus warfarin; ch.118: + MedlinePlus potassium, high potassium
+  expect(hrefs.length).toBe(26); // ch.100: + 2 DRI tables, Thomas 2016; ch.101: + USDA FDC, retention factors; ch.113d: + MedlinePlus warfarin; ch.118: + MedlinePlus potassium, high potassium; ch.120: + MedlinePlus vitamins, iron deficiency anemia
   for (const link of hrefs) {
     expect(link.href).toMatch(/^https:\/\//);
     expect(link.target).toBe('_blank');

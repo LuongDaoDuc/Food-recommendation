@@ -3,6 +3,7 @@ import {
   buildMealPlan,
   calorieFit,
   chooseReplacement,
+  replacementChoices,
   dayPenalty,
   hasMicronutrients,
   InsufficientCandidatesError,
@@ -490,6 +491,66 @@ describe('nutrition-aware chooseReplacement', () => {
     expect(
       chooseReplacement([balanced], 500, 1500, 2000, new Set([2]), { otherRecipes: others, targets: wide }),
     ).toBeNull();
+  });
+});
+
+describe('replacementChoices (ch.121)', () => {
+  const wide = {
+    proteinG: { min: 0, max: 1000 },
+    fatG: { min: 0, max: 1000 },
+    carbohydrateG: { min: 0, max: 2000 },
+    saturatedFatMaxG: 1000,
+    sodiumMaxMg: 2300,
+  };
+  const others = [
+    fullRecipe(10, 700, { protein: 30, fat: 30, carb: 30 }),
+    fullRecipe(11, 800, { protein: 30, fat: 30, carb: 30 }),
+  ];
+  const context = { otherRecipes: others, targets: wide };
+  const salty = fullRecipe(1, 500, { protein: 20, fat: 20, carb: 20, sodium: 200 });
+  const balanced = fullRecipe(2, 540, { protein: 20, fat: 20, carb: 20, sodium: 10 });
+  const tooBig = fullRecipe(3, 1400, { protein: 20, fat: 20, carb: 20, sodium: 10 });
+  const close = fullRecipe(4, 500, { protein: 20, fat: 20, carb: 20, sodium: 10 });
+
+  it('lists only dishes that keep a day on every target, closest first', () => {
+    const list = replacementChoices([salty, balanced, tooBig, close], 500, 1500, 2000, new Set(), context, [], undefined,
+      { penaltyNow: 0 });
+    expect(list.map((choice) => choice.recipe.id).sort()).toEqual([2, 4]);
+    expect(list.every((choice) => choice.penalty === 0)).toBe(true);
+    for (const choice of list) expect(dayPenalty([...others, choice.recipe], 2000, wide)).toBe(0);
+  });
+
+  it('on a day already off target lists dishes that do not make it worse', () => {
+    const now = dayPenalty([...others, salty], 2000, wide);
+    const worse = fullRecipe(9, 1400, { protein: 20, fat: 20, carb: 20, sodium: 300 });
+    const list = replacementChoices([balanced, worse], 500, 1500, 2000, new Set(), context, [], undefined,
+      { penaltyNow: now });
+    expect(list.map((choice) => choice.recipe.id)).toEqual([2]);
+  });
+
+  it('keeps out excluded dishes and names already in the plan, one dish per name, up to the limit', () => {
+    const copy = { ...close, id: 5 };
+    const named = { ...balanced, id: 6, name: 'Chili' };
+    const list = replacementChoices([balanced, close, copy, named], 500, 1500, 2000, new Set([2]), context, ['chili'],
+      undefined, { penaltyNow: 0 });
+    expect(list.map((choice) => choice.recipe.id)).toEqual([4]);
+    const many = Array.from({ length: 15 }, (_, i) => ({ ...close, id: 100 + i, name: `Dish ${i}` }));
+    expect(replacementChoices(many, 500, 1500, 2000, new Set(), context, [], undefined, { penaltyNow: 0, limit: 10 }))
+      .toHaveLength(10);
+  });
+
+  it('puts dishes of the preferred cuisines first without letting others miss a target', () => {
+    const viet = { ...balanced, id: 7, name: 'Pho', cuisines: ['vietnamese'] };
+    const list = replacementChoices([close, viet, salty], 500, 1500, 2000, new Set(), context, [], undefined,
+      { penaltyNow: 0, cuisineGroups: [['vietnamese']] });
+    expect(list.map((choice) => choice.recipe.id)).toEqual([7, 4]);
+  });
+
+  it('gives each dish the portion a swap would give it', () => {
+    const small = recipe(8, 400);
+    const list = replacementChoices([small], 800, 1200, 2000, new Set(), undefined, [],
+      { options: SERVING_OPTIONS, otherServings: [1, 1] }, { penaltyNow: 0 });
+    expect(list[0]).toMatchObject({ servings: 2 });
   });
 });
 

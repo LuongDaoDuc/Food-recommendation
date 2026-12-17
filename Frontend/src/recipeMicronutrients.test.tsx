@@ -127,6 +127,10 @@ describe('DayMicronutrients with the needs (ch.112)', () => {
     const note = box.querySelector('[data-potassium-note]')!;
     expect(note.querySelector('a')!.getAttribute('href')).toBe('https://medlineplus.gov/ency/article/001179.htm');
     expect(note.textContent).not.toContain('upper limit');
+    // ch.120: the deficiency note is on every day too
+    const deficiency = box.querySelector('[data-deficiency-note]')!;
+    expect(deficiency.textContent).toContain('ask your doctor');
+    expect(deficiency.querySelector('a')!.getAttribute('href')).toBe('https://medlineplus.gov/ency/article/002399.htm');
   });
 
   it('draws the band to an upper limit only when it covers all food (ch.115)', () => {

@@ -117,8 +117,23 @@ export function MicronutrientView({ mt }: { mt: MicronutrientTargets }) {
         ))}
         {/* Ch.118: shown to everyone (MedlinePlus); the API notes depend on the profile. */}
         <PotassiumNote />
+        <DeficiencyNote />
       </ul>
     </details>
+  );
+}
+
+/**
+ * Ch.120: the needs are for healthy people (MedlinePlus); someone told they lack a
+ * vitamin or mineral, or who thinks so, is sent to a doctor, not to the plan.
+ */
+export function DeficiencyNote() {
+  return (
+    <li data-deficiency-note>
+      {t('These needs are for healthy people. If you have been told you lack a vitamin or mineral, or think you might, ask your doctor. A deficiency is found with blood tests and may need supplements, which a meal plan does not replace.')}
+      {' '}
+      <a href={SOURCES.medlineplus_vitamins.url} target="_blank" rel="noreferrer">{t('Read more on MedlinePlus')}</a>
+    </li>
   );
 }
 

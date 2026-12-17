@@ -55,6 +55,23 @@ describe('vitamins and minerals (ch.100)', () => {
     ]));
   });
 
+  it('tells people with a deficiency to ask their doctor, with the MedlinePlus source (ch.120)', () => {
+    show();
+    const note = document.querySelector('[data-deficiency-note]') as HTMLElement;
+    expect(note.textContent).toContain('These needs are for healthy people.');
+    expect(note.textContent).toContain('ask your doctor');
+    const link = within(note).getByRole('link', { name: 'Read more on MedlinePlus' });
+    expect(link.getAttribute('href')).toBe('https://medlineplus.gov/ency/article/002399.htm');
+    expect(link.getAttribute('target')).toBe('_blank');
+    fireEvent.click(screen.getByRole('button', { name: /How is this calculated\? Vitamins and minerals/ }));
+    const panel = document.querySelector('[data-info-panel="micronutrients"]') as HTMLElement;
+    const links = within(panel).getAllByRole('link').map((a) => a.getAttribute('href'));
+    expect(links).toEqual(expect.arrayContaining([
+      'https://medlineplus.gov/ency/article/002399.htm',
+      'https://medlineplus.gov/ency/article/000584.htm',
+    ]));
+  });
+
   it('is translated to Vietnamese', () => {
     act(() => setLang('vi'));
     show();

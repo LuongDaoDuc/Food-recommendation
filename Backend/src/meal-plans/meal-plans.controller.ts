@@ -32,8 +32,10 @@ import { Access, CurrentPrincipal, Principal } from '../auth/access';
 import { ML_RATE_LIMITS, RateLimit, RateLimitGuard } from '../common/rate-limit';
 import {
   CreateMealPlanDto,
+  ItemChoicesQueryDto,
   ListMealPlansQueryDto,
   MealPlanDto,
+  MealPlanItemChoicesDto,
   MealPlanListDto,
   MealPlanPhotosDto,
   ReplaceItemDto,
@@ -132,7 +134,8 @@ export class MealPlansController {
   @ApiConflictResponse({
     description: 'meal_plan_changed: the meal no longer has the dish given in recipeId, or another request '
       + 'changed the plan during the swap; reload it. meal_plan_filters_missing: the plan was made before its '
-      + 'food restrictions were saved (swapAvailable is false); create a new plan.',
+      + 'food restrictions were saved (swapAvailable is false); create a new plan. dish_choice_unavailable (ch.121): '
+      + 'the dish in chosenRecipeId no longer keeps the day on target; ask for the choices again.',
   })
   replaceItem(
     @CurrentPrincipal() principal: Principal,
@@ -140,7 +143,32 @@ export class MealPlansController {
     @Param('itemId', uuidPipe) itemId: string,
     @Body() input: ReplaceItemDto,
   ): Promise<MealPlanDto> {
-    return this.mealPlansService.replaceItem(principal, id, itemId, input.recipeId);
+    return this.mealPlansService.replaceItem(principal, id, itemId, input.recipeId, input.chosenRecipeId);
+  }
+
+  @Get(':id/items/:itemId/choices')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(ML_RATE_LIMITS.swapDish)
+  @ApiOperation({
+    summary: 'Dishes the person may pick for one meal (ch.121, "Choose own dish")',
+    description: 'Judged like Swap dish: the plan\'s food restrictions, no dish already in the plan, the portion '
+      + 'Swap dish would give, and the day stays on every target it meets (calories within ±5 % and each '
+      + 'nutrient target). Pick one with POST .../replace and chosenRecipeId.',
+  })
+  @ApiOkResponse({ type: MealPlanItemChoicesDto })
+  @ApiNotFoundResponse({ description: 'Meal plan or item not found.' })
+  @ApiBadRequestResponse({ description: 'recipeId is not a whole number.' })
+  @ApiConflictResponse({
+    description: 'meal_plan_changed: the meal no longer has the dish given in recipeId. '
+      + 'meal_plan_filters_missing: the plan was made before its food restrictions were saved.',
+  })
+  itemChoices(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', uuidPipe) id: string,
+    @Param('itemId', uuidPipe) itemId: string,
+    @Query() query: ItemChoicesQueryDto,
+  ): Promise<MealPlanItemChoicesDto> {
+    return this.mealPlansService.itemChoices(principal, id, itemId, query.recipeId);
   }
 
   @Post(':id/side-foods/replace')

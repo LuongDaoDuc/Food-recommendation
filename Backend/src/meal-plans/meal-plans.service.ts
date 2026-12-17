@@ -35,6 +35,7 @@ import {
   ListMealPlansQueryDto,
   MealPlanDayDto,
   MealPlanDto,
+  MealPlanItemChoicesDto,
   MealPlanItemDto,
   MealPlanListDto,
   MealPlanPhotosDto,
@@ -46,6 +47,9 @@ import {
   buildMealPlan,
   CandidateMode,
   chooseReplacement,
+  REPLACEMENT_CHOICES_MAX,
+  ReplacementChoice,
+  replacementChoices,
   chooseWithinCuisines,
   DAILY_TOLERANCE,
   DayNutrition,
@@ -426,6 +430,58 @@ function swapInputs(plan: PlanWithItems, item: MealPlanItem): string {
 }
 
 /** Ch.114: no other side food keeps the day on its targets. */
+/**
+ * Ch.121: the day as the plan page will judge it after the item gets this
+ * dish and the day these side foods (stored values, the same total and
+ * nutrition as toDto): within ±DAILY_TOLERANCE and no target missed.
+ */
+export function dayKeptAfter(
+  plan: PlanWithItems,
+  item: MealPlanItem,
+  choice: { recipe: RecipeSummary; servings: number },
+  sides: StoredSideFood[],
+  targets: NutritionTargets,
+): boolean {
+  const swapped = {
+    ...item,
+    recipeId: choice.recipe.id,
+    recipeName: choice.recipe.name,
+    calories: choice.recipe.calories,
+    servings: choice.servings,
+    ...itemPdv(choice.recipe),
+  } as MealPlanItem;
+  const items = [...plan.items.filter((other) => other.dayIndex === item.dayIndex && other.id !== item.id), swapped];
+  const total = Math.round(
+    items.reduce((sum, i) => sum + (i.calories ?? 0) * i.servings, 0)
+    + sides.reduce((sum, side) => sum + side.calories, 0),
+  );
+  if (Math.abs(total - plan.targetDailyCalories) / plan.targetDailyCalories > DAILY_TOLERANCE) return false;
+  // A day that cannot be checked (a dish without numbers) is judged on calories, as on the page.
+  return nutritionFromItems(items, targets, sides)?.withinTargets !== false;
+}
+
+/** Ch.121b: whether the item's day meets every target now, as the plan page judges it. */
+function dayOnPageTarget(plan: PlanWithItems, item: MealPlanItem, targets: NutritionTargets): boolean {
+  const sides = daySideFoods(parseSideFoods(plan.sideFoods), item.dayIndex);
+  return dayKeptAfter(plan, item, { recipe: itemAsRecipe(item), servings: item.servings }, sides, targets);
+}
+
+/** Ch.121b (user choice A): no other dish keeps a day that meets every target on target. */
+function noDishKeepsTargets(): UnprocessableEntityException {
+  return new UnprocessableEntityException({
+    code: 'no_dish_keeps_targets',
+    message: 'No other dish keeps this day on every target. Keep this dish, or change servings.',
+  });
+}
+
+/** Ch.121: the dish picked from the list no longer keeps the day on target (the plan or the filters changed). */
+function dishChoiceUnavailable(): ConflictException {
+  return new ConflictException({
+    code: 'dish_choice_unavailable',
+    message: 'This dish no longer keeps the day on target. Choose again.',
+  });
+}
+
 function noAlternativeSideFood(): UnprocessableEntityException {
   return new UnprocessableEntityException({
     code: 'no_alternative_side_food',
@@ -808,11 +864,12 @@ export class MealPlansService {
     planId: string,
     itemId: string,
     recipeId?: number,
+    chosenRecipeId?: number,
   ): Promise<MealPlanDto> {
     // Read before waiting: a swap that is done meanwhile must not change which dish is meant.
     const requestedRecipeId =
       recipeId ?? findItem(await this.findOwned(principal, planId), itemId).recipeId;
-    return this.swaps.run(planId, () => this.swapDish(principal, planId, itemId, requestedRecipeId));
+    return this.swaps.run(planId, () => this.swapDish(principal, planId, itemId, requestedRecipeId, chosenRecipeId));
   }
 
   private async swapDish(
@@ -820,13 +877,17 @@ export class MealPlansService {
     planId: string,
     itemId: string,
     requestedRecipeId: number,
+    chosenRecipeId?: number,
   ): Promise<MealPlanDto> {
     for (let attempt = 1; attempt <= SWAP_ATTEMPTS; attempt += 1) {
       const plan = await this.findOwned(principal, planId);
       const item = findItem(plan, itemId);
       if (item.recipeId !== requestedRecipeId) throw planChanged();
 
-      const replacement = await this.findReplacement(principal, plan, item);
+      // Ch.121: a dish the person picked from the list, or the best one (Swap dish).
+      const replacement = chosenRecipeId === undefined
+        ? await this.findReplacement(principal, plan, item)
+        : await this.chosenReplacement(principal, plan, item, chosenRecipeId);
       const { recipe, score, servings, historyKept } = replacement;
       const daySides = await this.sideFoodsAfterSwap(plan, item, replacement, replacement.filters);
       // The dish leaves this item: remember it, so the next swap does not bring it back (ch.108).
@@ -866,11 +927,12 @@ export class MealPlansService {
     throw planChanged();
   }
 
-  private async findReplacement(
-    principal: Principal,
-    plan: PlanWithItems,
-    item: MealPlanItem,
-  ): Promise<Replacement & { historyKept: boolean; filters: PreferenceFilters }> {
+  /**
+   * What a swap of one item chooses with: the filters, the rest of the day,
+   * its targets and the attempts (ch.108 history first). Shared by the swap
+   * and by the list of "Choose own dish" (ch.121), so both judge a dish alike.
+   */
+  private async replacementSetup(principal: Principal, plan: PlanWithItems, item: MealPlanItem) {
     const stored = parsePlanPreferences(plan.preferenceFilters);
     if (!stored) throw filtersMissing();
     let filters: PreferenceFilters;
@@ -909,6 +971,7 @@ export class MealPlansService {
     // Plans that follow body metrics keep their macro targets when a meal is swapped.
     const fullTargets = planTargets(plan);
     const targets = fullTargets && sideFoods ? reserveTargets(fullTargets, sideFoods.share) : fullTargets;
+    const others = sameDayOthers.map((other) => scaleRecipe(itemAsRecipe(other), other.servings));
 
     // The dish's own cuisines first, so a swap keeps the balance between them (ch.83).
     const cuisines = stored.cuisines;
@@ -919,8 +982,6 @@ export class MealPlansService {
     }
     if (cuisines.length > 0) groups.push(cuisines);
 
-    let replacement: Replacement | null = null;
-    let historyKept = true;
     const attempts = [
       { excluded: withHistory, relaxed: false },
       { excluded: withHistory, relaxed: true },
@@ -929,40 +990,47 @@ export class MealPlansService {
         ? [{ excluded: inPlan, relaxed: false }, { excluded: inPlan, relaxed: true }]
         : []),
     ];
-    for (const { excluded, relaxed } of attempts) {
-      const candidates = await this.fetchCandidates(
-        spec,
-        dayCalories,
-        filters,
-        {
-          limit: REPLACE_CANDIDATES,
-          exclude: [...excluded],
-          relaxed,
-          macroShares: MACRO_AWARE_RETRIEVAL && plan.nutritionTargets
-            ? targetMacroShares(
-                plan.nutritionTargets as unknown as NutritionTargets,
-                plan.targetDailyCalories,
-              )
-            : undefined,
-          includeMicronutrients: sideFoods !== null,
-        },
-      );
-      const choose = (pool: RecipeSummary[]) => chooseReplacement(
-        pool,
-        item.targetCalories,
-        otherCalories,
-        dayCalories,
-        excluded,
-        targets
-          ? {
-              otherRecipes: sameDayOthers.map((other) => scaleRecipe(itemAsRecipe(other), other.servings)),
-              targets,
-            }
+    const fetch = (excluded: Set<number>, relaxed: boolean) => this.fetchCandidates(
+      spec,
+      dayCalories,
+      filters,
+      {
+        limit: REPLACE_CANDIDATES,
+        exclude: [...excluded],
+        relaxed,
+        macroShares: MACRO_AWARE_RETRIEVAL && plan.nutritionTargets
+          ? targetMacroShares(
+              plan.nutritionTargets as unknown as NutritionTargets,
+              plan.targetDailyCalories,
+            )
           : undefined,
-        plan.items.map((planItem) => planItem.recipeName),
-        { options: SERVING_OPTIONS, otherServings: sameDayOthers.map((other) => other.servings) },
-      );
-      const others = sameDayOthers.map((other) => scaleRecipe(itemAsRecipe(other), other.servings));
+        includeMicronutrients: sideFoods !== null,
+      },
+    );
+    const chooseArgs = (excluded: Set<number>) => [
+      item.targetCalories,
+      otherCalories,
+      dayCalories,
+      excluded,
+      targets ? { otherRecipes: others, targets } : undefined,
+      plan.items.map((planItem) => planItem.recipeName),
+      { options: SERVING_OPTIONS, otherServings: sameDayOthers.map((other) => other.servings) },
+    ] as const;
+    return { filters, withHistory, others, dayCalories, targets, fullTargets, sideFoods, groups, attempts, fetch, chooseArgs };
+  }
+
+  private async findReplacement(
+    principal: Principal,
+    plan: PlanWithItems,
+    item: MealPlanItem,
+  ): Promise<Replacement & { historyKept: boolean; filters: PreferenceFilters }> {
+    const setup = await this.replacementSetup(principal, plan, item);
+    const { filters, withHistory, others, dayCalories, targets, groups } = setup;
+    let replacement: Replacement | null = null;
+    let historyKept = true;
+    for (const { excluded, relaxed } of setup.attempts) {
+      const candidates = await setup.fetch(excluded, relaxed);
+      const choose = (pool: RecipeSummary[]) => chooseReplacement(pool, ...setup.chooseArgs(excluded));
       replacement = chooseWithinCuisines(candidates, groups, choose, (choice) => targetPenalty(
         [...others, scaleRecipe(choice.recipe, choice.servings)],
         dayCalories,
@@ -977,7 +1045,127 @@ export class MealPlansService {
       throw new UnprocessableEntityException({ code: 'no_alternative_recipe', message: 'No alternative recipe matches your preferences.' });
     }
 
+    // Ch.121b (user choice A): the best dish is chosen for the dishes' share of the day and the
+    // side foods are chosen again afterwards, so near the ±5 % edge the whole day could slip off
+    // target. A day that meets every target (as the plan page judges it) is judged whole after
+    // the swap; if the best dish fails, the first dish of the checked list ("Choose own dish") is
+    // used; if no dish keeps the day on target, the swap is refused and the plan stays as it is.
+    // PLAN_SWAP_FULL_DAY=0 swaps as before ch.121b.
+    const { sideFoods, fullTargets } = setup;
+    if (fullTargets && this.config.get<string>('PLAN_SWAP_FULL_DAY', '1') !== '0'
+      && dayOnPageTarget(plan, item, fullTargets)) {
+      const sides = sideFoods ? await this.sideFoodsAfterSwap(plan, item, replacement, filters) : [];
+      if (sides && !dayKeptAfter(plan, item, replacement, sides, fullTargets)) {
+        const checked = await this.replacementChoiceList(principal, plan, item, 1);
+        if (checked.choices.length === 0) throw noDishKeepsTargets();
+        const [choice] = checked.choices;
+        return { recipe: choice.recipe, score: choice.score, servings: choice.servings, historyKept: checked.historyKept, filters };
+      }
+    }
+
     return { ...replacement, historyKept, filters };
+  }
+
+  /**
+   * Ch.121: the dishes the person may pick for one item, judged like a swap
+   * (replacementChoices), from the first attempt that has any. With side
+   * foods, a day that meets every target keeps only dishes with which it
+   * still does once its side foods are chosen again (as sideFoodsAfterSwap
+   * will): the whole day within ±5 % and every full target met. `limit`
+   * undefined = every dish that fits; `only` = check this dish alone.
+   */
+  private async replacementChoiceList(
+    principal: Principal,
+    plan: PlanWithItems,
+    item: MealPlanItem,
+    limit: number | undefined,
+    only?: number,
+  ): Promise<{ choices: ReplacementChoice[]; historyKept: boolean; filters: PreferenceFilters; dayOnTarget: boolean }> {
+    const setup = await this.replacementSetup(principal, plan, item);
+    const { others, dayCalories, targets, fullTargets, sideFoods, filters } = setup;
+    const now = scaleRecipe(itemAsRecipe(item), item.servings);
+    const penaltyNow = targetPenalty([...others, now], dayCalories, targets ?? undefined);
+    // Ch.121b: "meets every target" as the plan page says it (dish share only for plans without targets).
+    const dayOnTarget = fullTargets ? dayOnPageTarget(plan, item, fullTargets) : penaltyNow <= 1e-9;
+    for (const { excluded, relaxed } of setup.attempts) {
+      const candidates = await setup.fetch(excluded, relaxed);
+      let choices = replacementChoices(candidates, ...setup.chooseArgs(excluded), {
+        penaltyNow,
+        cuisineGroups: setup.groups,
+      });
+      if (choices.length === 0) continue;
+      if (only !== undefined) choices = choices.filter((choice) => choice.recipe.id === only);
+      if (fullTargets && dayOnTarget) {
+        const rest = sideFoods ? await this.dayDishesAsEaten(plan, item.dayIndex, item.id) : [];
+        const usage = sideFoods ? sideFoodUsage(sideFoods, item.dayIndex) : undefined;
+        const sidesWith = (choice: ReplacementChoice): StoredSideFood[] => {
+          if (!sideFoods) return [];
+          const ctx = this.sideFoodContext(
+            plan, sideFoods, fullTargets, [...rest, scaleRecipe(choice.recipe, choice.servings)], filters,
+          );
+          return storeSideFoods(chooseSideFoods({ ...ctx, usage }).sides, ctx);
+        };
+        const kept: ReplacementChoice[] = [];
+        for (const choice of choices) {
+          if (dayKeptAfter(plan, item, choice, sidesWith(choice), fullTargets)) kept.push(choice);
+          if (limit !== undefined && kept.length >= limit) break;
+        }
+        choices = kept;
+      }
+      if (choices.length === 0) continue;
+      return {
+        choices: limit === undefined ? choices : choices.slice(0, limit),
+        historyKept: excluded === setup.withHistory,
+        filters,
+        dayOnTarget,
+      };
+    }
+    return { choices: [], historyKept: true, filters, dayOnTarget };
+  }
+
+  /** Ch.121: the dish the person picked, checked again against the plan as it is now. */
+  private async chosenReplacement(
+    principal: Principal,
+    plan: PlanWithItems,
+    item: MealPlanItem,
+    chosenRecipeId: number,
+  ): Promise<Replacement & { historyKept: boolean; filters: PreferenceFilters }> {
+    const { choices, historyKept, filters } = await this.replacementChoiceList(principal, plan, item, undefined, chosenRecipeId);
+    const choice = choices.find((candidate) => candidate.recipe.id === chosenRecipeId);
+    if (!choice) throw dishChoiceUnavailable();
+    return { recipe: choice.recipe, score: choice.score, servings: choice.servings, historyKept, filters };
+  }
+
+  /** Ch.121: GET /meal-plans/:id/items/:itemId/choices. */
+  async itemChoices(
+    principal: Principal,
+    planId: string,
+    itemId: string,
+    recipeId?: number,
+  ): Promise<MealPlanItemChoicesDto> {
+    const plan = await this.findOwned(principal, planId);
+    const item = findItem(plan, itemId);
+    if (recipeId !== undefined && item.recipeId !== recipeId) throw planChanged();
+    const { choices, dayOnTarget } = await this.replacementChoiceList(principal, plan, item, REPLACEMENT_CHOICES_MAX);
+    return {
+      itemId: item.id,
+      recipeId: item.recipeId,
+      dayOnTarget,
+      choices: choices.map(({ recipe, servings }) => ({
+        recipeId: recipe.id,
+        name: recipe.name,
+        category: recipe.category ?? null,
+        minutes: recipe.minutes ?? null,
+        cuisines: recipe.cuisines ?? [],
+        caloriesPerServing: recipe.calories ?? null,
+        servings,
+        calories: recipe.calories === null || recipe.calories === undefined
+          ? null
+          : Math.round(recipe.calories * servings * 10) / 10,
+        imageUrl: recipe.imageUrl ?? null,
+        illustration: recipe.imageUrl ? null : (recipe.illustration ?? null),
+      })),
+    };
   }
 
   /**

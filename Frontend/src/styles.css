@@ -356,7 +356,7 @@ section > .table {
   .card.day .table td:first-child { grid-column: 1 / -1; }
   .card.day .table td:nth-child(2) { width: auto; text-align: left; }
   .card.day .table td:last-child { width: auto; }
-  .card.day .table tr.dish-ingredients { display: block; }
+  .card.day .table tr.dish-ingredients, .card.day .table tr.dish-choices-row { display: block; }
 }
 /* Meal plans: a small photo beside the dish, its ingredients in a row below. */
 .dish { display: flex; gap: 14px; align-items: flex-start; }
@@ -381,6 +381,29 @@ section > .table {
 }
 .dish-ingredients ul { margin: 8px 0 12px; }
 .dish-ingredients p { margin: 0 0 8px; overflow-wrap: anywhere; }
+/* Ch.121: "Swap dish" and "Choose own dish" one under the other; the list of dishes in a row below. */
+.dish-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.card.day .table tbody tr.dish-choices-row td {
+  width: auto; padding: 14px 18px; white-space: normal; text-align: left; font-weight: 400;
+  background: var(--surface);
+}
+.dish-choices > p { margin: 0 0 10px; }
+.dish-choice-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.dish-choice {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 0; border-bottom: 1px solid var(--line);
+}
+.dish-choice:last-child { border-bottom: 0; }
+.card.day .dish-choice .dish-thumb, .card.day .dish-choice .dish-thumb-frame { width: 72px; }
+.card.day .dish-choice .dish-thumb { height: 54px; }
+.card.day .table .dish-choice a { font-size: var(--fs-md); }
+.dish-choice-kcal { display: block; font-variant-numeric: tabular-nums; }
+.dish-choice > .link { flex: none; }
+@media (max-width: 560px) {
+  /* Phones: both buttons on a line of their own under calories and servings. */
+  .card.day .table td.dish-actions-cell { grid-column: 1 / -1; }
+  .dish-actions { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; gap: 4px 24px; }
+}
 .recipe-title { text-transform: capitalize; }
 /* Saved meal plans on phones: each row wraps instead of widening the page. */
 @media (max-width: 560px) {

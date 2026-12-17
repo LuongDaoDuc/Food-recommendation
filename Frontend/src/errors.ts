@@ -45,6 +45,8 @@ export const ERROR_TEXT: Record<string, string> = {
   meal_plan_not_found: 'Meal plan not found (it may have been deleted).',
   meal_plan_item_not_found: 'This dish was not found in the meal plan.',
   meal_plan_filters_missing: 'This plan was made before food restrictions were saved with each plan. Create a new meal plan to swap dishes.',
+  no_dish_keeps_targets: 'No other dish keeps this day on every target. Keep this dish, or change servings.',
+  dish_choice_unavailable: 'This dish no longer keeps the day on target. The list has been updated: choose again.',
   meal_plan_changed: 'This meal plan was changed elsewhere, for example in another tab. Check the latest version below and try again.',
   invalid_servings: 'Servings can only be 0.5, 1, 1.5 or 2.',
   recipe_not_found: 'Recipe not found.',

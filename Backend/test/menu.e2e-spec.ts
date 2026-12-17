@@ -668,6 +668,54 @@ describe('Menu recommendation API (e2e)', () => {
     expect(existingIds).not.toContain(replaced.recipeId);
   });
 
+  it('lists dishes to choose for one meal and swaps in the one picked (ch.121)', async () => {
+    const before = await request(app.getHttpServer())
+      .get(`/api/v1/meal-plans/${planId}`)
+      .set(auth(alice))
+      .expect(200);
+    const item = before.body.dayPlans[0].items[2];
+    const existingIds = before.body.dayPlans.flatMap((d: any) => d.items.map((i: any) => i.recipeId));
+    const url = `/api/v1/meal-plans/${planId}/items/${item.id}`;
+
+    const list = await request(app.getHttpServer())
+      .get(`${url}/choices?recipeId=${item.recipeId}`)
+      .set(auth(alice))
+      .expect(200);
+    expect(list.body).toMatchObject({ itemId: item.id, recipeId: item.recipeId });
+    expect(typeof list.body.dayOnTarget).toBe('boolean');
+    expect(list.body.choices.length).toBeGreaterThan(0);
+    expect(list.body.choices.length).toBeLessThanOrEqual(10);
+    for (const choice of list.body.choices) {
+      expect(existingIds).not.toContain(choice.recipeId);
+      expect(choice.calories).toBeCloseTo(choice.caloriesPerServing * choice.servings, 1);
+    }
+    // Another user's plan, a stale dish and a bad id.
+    await request(app.getHttpServer()).get(`${url}/choices`).set(auth(bob)).expect(404);
+    const stale = await request(app.getHttpServer())
+      .get(`${url}/choices?recipeId=${item.recipeId + 999999}`)
+      .set(auth(alice))
+      .expect(409);
+    expect(stale.body.error.code).toBe('meal_plan_changed');
+    await request(app.getHttpServer()).get(`${url}/choices?recipeId=x`).set(auth(alice)).expect(400);
+
+    // A dish that is not on the list is refused; nothing changes.
+    const refused = await request(app.getHttpServer())
+      .post(`${url}/replace`)
+      .set(auth(alice))
+      .send({ recipeId: item.recipeId, chosenRecipeId: existingIds[0] })
+      .expect(409);
+    expect(refused.body.error.code).toBe('dish_choice_unavailable');
+
+    const pick = list.body.choices[list.body.choices.length - 1];
+    const after = await request(app.getHttpServer())
+      .post(`${url}/replace`)
+      .set(auth(alice))
+      .send({ recipeId: item.recipeId, chosenRecipeId: pick.recipeId })
+      .expect(200);
+    const replaced = after.body.dayPlans[0].items[2];
+    expect(replaced).toMatchObject({ id: item.id, recipeId: pick.recipeId, servings: pick.servings });
+  });
+
   it('sets the portions of one meal and scales the day totals (ch.52)', async () => {
     const before = await request(app.getHttpServer())
       .get(`/api/v1/meal-plans/${planId}`)
@@ -1548,7 +1596,12 @@ describe('Menu recommendation API (e2e)', () => {
 
     it('never puts one recipe twice in a plan when two dishes are swapped at once', async () => {
       const [first, second] = [itemsOf()[1], itemsOf()[4]];
-      const dish = freshDish();
+      // Since ch.121b a swap that takes a day off target is not made: the dish offered to both
+      // swaps has the calories of the first dish, so it keeps either day within ±5 %.
+      const dish = catalogue
+        .filter((r) => r.category === 'main_dish' && !itemsOf().some((i) => i.recipeId === r.id))
+        .sort((a, b) => Math.abs((a.calories ?? 0) - (first.calories ?? 0) * first.servings)
+          - Math.abs((b.calories ?? 0) - (first.calories ?? 0) * first.servings))[0];
       answerTwoTogether([dish]);
       const responses = await Promise.all([swap(first.id), swap(second.id)]);
       expect(responses.map((r) => r.status)).toEqual([200, 200]);
@@ -1658,6 +1711,21 @@ describe('Menu recommendation API (e2e)', () => {
       mlMock.profileRecommendations.mockImplementation(async () => [catalogue.find((r) => r.id === a.recipeId)!]);
       await swap(b.id).send({ recipeId: b.recipeId }).expect(200);
       expect(itemsOf()[1]).toMatchObject({ recipeId: a.recipeId, replacedRecipeIds: [b.recipeId] });
+    });
+
+    it('refuses a swap that would take a day on target off it when no dish keeps it (ch.121b)', async () => {
+      const view = (await request(app.getHttpServer()).get(`/api/v1/meal-plans/${plan.id}`).set(auth(frank)).expect(200)).body;
+      // On target as the page says it: within ±5 % and no target missed (these dishes lack nutrients).
+      const day = view.dayPlans.find((d: Row) => d.withinTolerance && d.nutrition?.withinTargets !== false);
+      expect(day).toBeDefined();
+      const item = day.items[0];
+      // Only a dish far too large for the day is offered.
+      const huge = { ...catalogue.find((r) => r.category === item.category)!, id: 999001, name: 'Huge Feast', calories: 6000 };
+      mlMock.profileRecommendations.mockImplementation(async () => [huge]);
+      const refused = await swap(item.id).send({ recipeId: item.recipeId }).expect(422);
+      expect(refused.body.error.code).toBe('no_dish_keeps_targets');
+      const after = (await request(app.getHttpServer()).get(`/api/v1/meal-plans/${plan.id}`).set(auth(frank)).expect(200)).body;
+      expect(after.dayPlans.find((d: Row) => d.dayIndex === day.dayIndex)).toEqual(day);
     });
 
     it('keeps the suggested servings through changes, resets them on a swap, and reads null as current (ch.108)', async () => {
@@ -1982,6 +2050,7 @@ describe('Menu recommendation API (e2e)', () => {
       '/api/v1/recommendations',
       '/api/v1/meal-plans',
       '/api/v1/meal-plans/{id}/items/{itemId}/replace',
+      '/api/v1/meal-plans/{id}/items/{itemId}/choices',
       '/api/v1/recipes/{id}/rating',
     ]) {
       expect(response.body.paths).toHaveProperty([path]);

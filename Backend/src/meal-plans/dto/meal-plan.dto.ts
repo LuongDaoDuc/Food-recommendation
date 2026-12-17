@@ -178,6 +178,72 @@ export class SetServingsDto {
   recipeId?: number;
 }
 
+/** Ch.121: the dish whose alternatives are asked for (optional, as on replace). */
+export class ItemChoicesQueryDto {
+  @ApiPropertyOptional({ description: 'The dish on screen. 409 meal_plan_changed when the meal has another dish by now.' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  recipeId?: number;
+}
+
+export class MealPlanItemChoiceDto {
+  @ApiProperty({ example: 137739 })
+  recipeId!: number;
+
+  @ApiProperty()
+  name!: string;
+
+  @ApiProperty({ nullable: true, type: String })
+  category!: string | null;
+
+  @ApiProperty({ nullable: true, type: Number })
+  minutes!: number | null;
+
+  @ApiProperty({ type: [String], description: 'Cuisines of the dish (as in the profile).' })
+  cuisines!: string[];
+
+  @ApiProperty({ nullable: true, type: Number })
+  caloriesPerServing!: number | null;
+
+  @ApiProperty({ example: 1, description: 'Servings the dish would get (0.5-2), as Swap dish would give it.' })
+  servings!: number;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'caloriesPerServing x servings.' })
+  calories!: number | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  imageUrl!: string | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: RecipeIllustrationDto,
+    description: 'Stand-in photo, only without imageUrl. It does not show this recipe, so clients must label it.',
+  })
+  illustration!: RecipeIllustrationDto | null;
+}
+
+export class MealPlanItemChoicesDto {
+  @ApiProperty()
+  itemId!: string;
+
+  @ApiProperty({ description: 'The dish the meal has now.' })
+  recipeId!: number;
+
+  @ApiProperty({
+    description: 'Whether the day meets every target now. If so, every listed dish keeps it so; '
+      + 'if not, no listed dish takes it further from its targets.',
+  })
+  dayOnTarget!: boolean;
+
+  @ApiProperty({
+    type: [MealPlanItemChoiceDto],
+    description: 'At most 10 dishes that respect the plan\'s food restrictions, dishes of the favourite cuisines '
+      + 'first. Empty when no dish keeps the day on target.',
+  })
+  choices!: MealPlanItemChoiceDto[];
+}
+
 export class ReplaceItemDto {
   @ApiPropertyOptional({
     description: 'The dish to swap. 409 meal_plan_changed when the meal has another dish by now.',
@@ -185,6 +251,14 @@ export class ReplaceItemDto {
   @IsOptional()
   @IsInt()
   recipeId?: number;
+
+  @ApiPropertyOptional({
+    description: 'Ch.121: the dish picked from GET .../choices. Without it the best dish is chosen (Swap dish). '
+      + 'Checked again: 409 dish_choice_unavailable when it no longer keeps the day on target.',
+  })
+  @IsOptional()
+  @IsInt()
+  chosenRecipeId?: number;
 }
 
 /** ch.114: the side food the person wants to swap, as shown (dayIndex + key). */

@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { ESTIMATED_MICRONUTRIENTS, MicronutrientNeed, PlanDayMicronutrients, RecipeDetail } from './api/endpoints';
-import { NUTRIENT_NAMES, PotassiumNote } from './healthSummary';
+import { DeficiencyNote, NUTRIENT_NAMES, PotassiumNote } from './healthSummary';
 import { num, t } from './i18n';
 import { InfoButton, InfoPanel } from './info';
 
@@ -46,6 +46,7 @@ export function DayMicronutrients({ day, needs }: { day: PlanDayMicronutrients; 
           <li>{t('Vitamins and minerals are a preference of the plan, not a target it must meet.')}</li>
           {/* Ch.118: no UL for potassium in the DRI tables; MedlinePlus advice for kidney problems. */}
           <PotassiumNote />
+          <DeficiencyNote />
         </ul>
         <dl className="macros micronutrient-needs">
           {needs.map((n) => (

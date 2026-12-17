@@ -3,7 +3,7 @@ import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } 
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../api/client';
 import {
-  CreateMealPlanInput, CuisineMatches, DayFiberSugar, DishPhoto, ItemNutrition, MealPlan, MealPlanDay, mealPlanApi, MealPlanItem, MicronutrientNeed, OffTarget, PlanDayMicronutrients, profileApi,
+  CreateMealPlanInput, CuisineMatches, DayFiberSugar, DishPhoto, ItemNutrition, MealPlan, MealPlanDay, mealPlanApi, MealPlanItem, MealPlanItemChoice, MicronutrientNeed, OffTarget, PlanDayMicronutrients, profileApi,
   RecipeDetail, recipeApi, SERVING_OPTIONS, SideFood, SideFoodAlternative,
 } from '../api/endpoints';
 import { useAuth } from '../auth/AuthProvider';
@@ -275,8 +275,79 @@ function SideFoodRows({ foods, dayIndex, columns, replacing, onReplace }: {
   );
 }
 
+/** Ch.121: shown first; the rest of the list (at most 10) after "Show more". */
+const CHOICES_SHOWN_FIRST = 5;
+
+/**
+ * Ch.121 (user request): "Choose own dish": the dishes that keep the day on
+ * target, judged like Swap dish (food restrictions, portion, every target).
+ */
+function DishChoices({ planId, item, dishName, busy, onChoose }: {
+  planId: string; item: MealPlanItem; dishName: string; busy: boolean;
+  onChoose: (chosenRecipeId: number) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const list = useQuery({
+    queryKey: ['meal-plan-choices', planId, item.id, item.recipeId],
+    queryFn: () => mealPlanApi.itemChoices(planId, item.id, item.recipeId),
+    retry: false,
+    staleTime: 0,
+  });
+  const choices = list.data?.choices ?? [];
+  const shown = all ? choices : choices.slice(0, CHOICES_SHOWN_FIRST);
+  // Ch.117: only the dishes on screen are translated.
+  const nameVi = useRecipeNames(shown.map((choice) => choice.recipeId));
+  if (list.isLoading) return <p className="muted small" role="status">{t('Finding dishes that keep this day on target…')}</p>;
+  if (list.error || !list.data) return <ErrorBox error={list.error ?? new Error('No data.')} />;
+  if (choices.length === 0) {
+    return (
+      <p className="small warn" data-dish-choices="empty">
+        {t('No other dish keeps this day on every target. Keep {name}, or change servings.', { name: dishName })}
+      </p>
+    );
+  }
+  const row = (choice: MealPlanItemChoice) => {
+    const vi = nameVi(choice.recipeId, choice.name);
+    const name = vi ?? choice.name;
+    return (
+      <li key={choice.recipeId} className="dish-choice" data-dish-choice={choice.recipeId}>
+        <div className="dish">
+          <DishThumb key={choice.recipeId} photo={choice} />
+          <div>
+            <Link to={`/recipes/${choice.recipeId}`} lang={vi === null ? 'en' : 'vi'}
+              title={vi === null ? undefined : choice.name}>{name}</Link>
+            {choice.servings !== 1 && <span className="servings"> × {servingsText(choice.servings)}</span>}
+            <span className="muted small dish-choice-kcal">
+              {choice.calories === null ? t('No calorie data') : kcal(choice.calories)}
+            </span>
+          </div>
+        </div>
+        <button type="button" className="link" disabled={busy} onClick={() => onChoose(choice.recipeId)}
+          aria-label={t('Choose {name}', { name })}>
+          {t('Choose')}
+        </button>
+      </li>
+    );
+  };
+  return (
+    <div className="dish-choices" data-dish-choices={choices.length}>
+      <p className="small muted">
+        {list.data.dayOnTarget
+          ? t('Each dish keeps this day on every target with the servings shown. Food restrictions of the plan apply.')
+          : t('This day misses a target now. None of these dishes takes it further off. Food restrictions of the plan apply.')}
+      </p>
+      <ul className="dish-choice-list">{shown.map(row)}</ul>
+      {!all && choices.length > CHOICES_SHOWN_FIRST && (
+        <button type="button" className="link small" onClick={() => setAll(true)}>
+          {t('Show {n} more', { n: choices.length - CHOICES_SHOWN_FIRST })}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function DayCard({
-  plan, day, photos, micronutrients, micronutrientNeeds, onReplace, onReplaceSide, replacing, onServings, nameVi,
+  plan, day, photos, micronutrients, micronutrientNeeds, onReplace, onChoose, onReplaceSide, replacing, onServings, nameVi,
 }: {
   /** Ch.117: a dish name in Vietnamese, or null (English). */
   nameVi?: (recipeId: number, en: string) => string | null;
@@ -288,6 +359,8 @@ export function DayCard({
   /** Ch.112: the needs the plan was made for (null: older plan). */
   micronutrientNeeds?: MicronutrientNeed[] | null;
   onReplace: (itemId: string, recipeId: number) => void;
+  /** Ch.121: swap in a dish the person picked (absent: no "Choose own dish"). */
+  onChoose?: (itemId: string, recipeId: number, chosenRecipeId: number) => void;
   /** Ch.114: swap a side food of this day (absent: the plan cannot be changed). */
   onReplaceSide?: (key: string) => void;
   onServings: (itemId: string, servings: number, recipeId: number) => void;
@@ -300,6 +373,10 @@ export function DayCard({
   const [open, setOpen] = useState<string[]>([]);
   const toggle = (id: string) =>
     setOpen((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]));
+  // Ch.121: the meal whose list of dishes is open (one at a time), with its dish:
+  // once the dish is swapped the list closes instead of loading again.
+  const [choosingKey, setChoosingKey] = useState<string | null>(null);
+  const choiceKey = (item: MealPlanItem) => `${item.id}:${item.recipeId}`;
   const dishName = (item: MealPlanItem) => nameVi?.(item.recipeId, item.recipeName) ?? item.recipeName;
   // Ch.119: the dishes and side foods that give most of each nutrient, as eaten.
   const top = (pick: (n: ItemNutrition) => number, unit: string) => topSources(day, pick, unit, dishName);
@@ -364,14 +441,32 @@ export function DayCard({
                 </select>
               </td>
               {plan.swapAvailable && (
-                <td>
-                  <button type="button" className="link" disabled={replacing !== null} onClick={() => onReplace(item.id, item.recipeId)}
-                    aria-label={replacing === item.id ? undefined : t('Swap dish: {name}', { name })}>
-                    {replacing === item.id ? t('Swapping…') : t('Swap dish')}
-                  </button>
+                <td className="dish-actions-cell">
+                  <div className="dish-actions">
+                    <button type="button" className="link" disabled={replacing !== null} onClick={() => onReplace(item.id, item.recipeId)}
+                      aria-label={replacing === item.id ? undefined : t('Swap dish: {name}', { name })}>
+                      {replacing === item.id ? t('Swapping…') : t('Swap dish')}
+                    </button>
+                    {onChoose && (
+                      <button type="button" className="link choose-dish" disabled={replacing !== null}
+                        aria-expanded={choosingKey === choiceKey(item)}
+                        aria-label={t(choosingKey === choiceKey(item) ? 'Close the list of dishes: {name}' : 'Choose own dish: {name}', { name })}
+                        onClick={() => setChoosingKey((key) => (key === choiceKey(item) ? null : choiceKey(item)))}>
+                        {choosingKey === choiceKey(item) ? t('Close the list') : t('Choose own dish')}
+                      </button>
+                    )}
+                  </div>
                 </td>
               )}
             </tr>
+            {onChoose && plan.swapAvailable && choosingKey === choiceKey(item) && (
+              <tr className="dish-choices-row">
+                <td colSpan={4}>
+                  <DishChoices planId={plan.id} item={item} dishName={name} busy={replacing !== null}
+                    onChoose={(chosenRecipeId) => onChoose(item.id, item.recipeId, chosenRecipeId)} />
+                </td>
+              </tr>
+            )}
             {open.includes(item.id) && (
               <tr className="dish-ingredients">
                 <td colSpan={plan.swapAvailable ? 4 : 3}>
@@ -825,10 +920,16 @@ export function MealPlanDetailPage() {
     if (error instanceof ApiError && error.code === 'meal_plan_changed') {
       void queryClient.invalidateQueries({ queryKey: ['meal-plan', id] });
     }
+    // Ch.121: the picked dish no longer fits: the list is asked for again.
+    if (error instanceof ApiError && error.code === 'dish_choice_unavailable') {
+      void queryClient.invalidateQueries({ queryKey: ['meal-plan-choices', id] });
+    }
   };
   const replace = useMutation({
-    mutationFn: ({ itemId, recipeId }: { itemId: string; recipeId: number }) =>
-      mealPlanApi.replaceItem(id, itemId, recipeId),
+    mutationFn: ({ itemId, recipeId, chosenRecipeId }: { itemId: string; recipeId: number; chosenRecipeId?: number }) =>
+      chosenRecipeId === undefined
+        ? mealPlanApi.replaceItem(id, itemId, recipeId)
+        : mealPlanApi.replaceItem(id, itemId, recipeId, chosenRecipeId),
     // The two changes share one error box: a new change clears the other one's old error.
     onMutate: ({ itemId }) => { portions.reset(); replaceSide.reset(); setChange(null); setReplacing(itemId); },
     onError: reloadIfChanged,
@@ -904,6 +1005,7 @@ export function MealPlanDetailPage() {
               : photoList.data?.micronutrients?.find((m) => m.dayIndex === day.dayIndex)}
             micronutrientNeeds={photoList.isError || photoList.isPlaceholderData ? undefined : photoList.data?.micronutrientNeeds}
             onReplace={(itemId, recipeId) => replace.mutate({ itemId, recipeId })}
+            onChoose={(itemId, recipeId, chosenRecipeId) => replace.mutate({ itemId, recipeId, chosenRecipeId })}
             onReplaceSide={(key) => replaceSide.mutate({ dayIndex: day.dayIndex, key })}
             onServings={(itemId, servings, recipeId) => portions.mutate({ itemId, servings, recipeId })} />
         </div>

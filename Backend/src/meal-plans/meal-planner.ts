@@ -1512,6 +1512,70 @@ export function chooseReplacement(
   return { recipe: best.candidate.recipe, score: round4(best.candidate.score), servings: best.servings };
 }
 
+/** Ch.121: dishes listed for "Choose own dish" (measured: choose_dish_count_ch121.json). */
+export const REPLACEMENT_CHOICES_MAX = 10;
+
+export interface ReplacementChoice {
+  recipe: RecipeSummary;
+  score: number;
+  servings: number;
+  /** Target penalty of the day with this dish (0: every target met). */
+  penalty: number;
+}
+
+/**
+ * Ch.121 (user request): every dish the person may pick for one item. A dish
+ * is listed with the portion chooseReplacement would give it, and only when
+ * the day with it is no further from its targets than now: on a day that
+ * meets every target (penaltyNow 0) the day must still meet them all; on a day
+ * already off target it must not get worse. Targets are never loosened.
+ * Order: dishes of the preferred cuisine groups first (in group order), then
+ * the lowest day penalty, then the candidate score. One dish per name.
+ */
+export function replacementChoices(
+  candidates: RecipeSummary[],
+  slotTarget: number,
+  otherItemsCalories: number,
+  dailyTarget: number,
+  excluded: ReadonlySet<number>,
+  context: ReplacementContext | undefined,
+  excludedNames: Iterable<string>,
+  servingChoice: ReplacementServings | undefined,
+  options: { penaltyNow: number; cuisineGroups?: readonly (readonly string[])[]; limit?: number },
+): ReplacementChoice[] {
+  const names = [...excludedNames];
+  const allowed = Math.max(0, options.penaltyNow) + 1e-9;
+  const groups = options.cuisineGroups ?? [];
+  const rank = (recipe: RecipeSummary) => {
+    const index = groups.findIndex((cuisines) => matchedCuisines(recipe, cuisines).length > 0);
+    return index === -1 ? groups.length : index;
+  };
+  const fitting: Array<ReplacementChoice & { rank: number }> = [];
+  for (const candidate of candidates) {
+    const choice = chooseReplacement(
+      [candidate], slotTarget, otherItemsCalories, dailyTarget, excluded, context, names, servingChoice,
+    );
+    if (!choice) continue;
+    const eaten = scaleRecipe(choice.recipe, choice.servings);
+    const penalty = context
+      ? targetPenalty([...context.otherRecipes, eaten], dailyTarget, context.targets)
+      : calorieTerm(otherItemsCalories + (eaten.calories ?? 0), dailyTarget);
+    if (penalty > allowed) continue;
+    fitting.push({ ...choice, penalty, rank: rank(candidate) });
+  }
+  fitting.sort((a, b) => a.rank - b.rank || a.penalty - b.penalty || b.score - a.score);
+  const seen = new Set<string>();
+  const list: ReplacementChoice[] = [];
+  for (const { rank: _rank, ...choice } of fitting) {
+    const key = recipeNameKey(choice.recipe.name);
+    if (key && seen.has(key)) continue;
+    seen.add(key);
+    list.push(choice);
+    if (options.limit !== undefined && list.length >= options.limit) break;
+  }
+  return list;
+}
+
 /**
  * A replacement of one of the preferred groups, tried in order (chapter 83):
  * the first whose day is no further from its targets than with the best dish

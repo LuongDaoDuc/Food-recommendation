@@ -10,7 +10,7 @@ vi.mock('../auth/AuthProvider', () => ({ useAuth: () => session }));
 const profile = vi.hoisted(() => ({ getHealth: vi.fn(), calculate: vi.fn() }));
 const api = vi.hoisted(() => ({
   list: vi.fn(), remove: vi.fn(), get: vi.fn(), replaceItem: vi.fn(), setServings: vi.fn(), create: vi.fn(),
-  replaceSideFood: vi.fn(), photos: async () => ({ items: [] }),
+  replaceSideFood: vi.fn(), itemChoices: vi.fn(), photos: async () => ({ items: [] }),
 }));
 const recipes = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('../api/endpoints', async (importOriginal) => ({
@@ -836,5 +836,78 @@ describe('Meal plan page D+ (ch.119)', () => {
     api.setServings.mockReset().mockReturnValue(new Promise(() => {}));
     fireEvent.change(screen.getByLabelText('Servings: Oats'), { target: { value: '2' } });
     await waitFor(() => expect(document.querySelector('[data-change-note]')).toBeNull());
+  });
+});
+
+describe('Choose own dish (ch.121)', () => {
+  const onePlan = (): MealPlan => ({
+    id: 'p1', startDate: '2026-12-01', days: 1, mealsPerDay: 2, targetDailyCalories: 2000, goal: 'maintain',
+    strategy: 'slot-greedy+macro+portions', swapAvailable: true, notes: [], noteCodes: [], nutritionTargets: null,
+    dayPlans: [day],
+  } as unknown as MealPlan);
+  const choice = (i: number) => ({
+    recipeId: 100 + i, name: `Dish ${i}`, category: 'main_dish', minutes: 30, cuisines: [],
+    caloriesPerServing: 400, servings: i === 1 ? 2 : 1, calories: i === 1 ? 800 : 400, imageUrl: null, illustration: null,
+  });
+  function open() {
+    api.get.mockReset().mockResolvedValue(onePlan());
+    api.replaceItem.mockReset();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/meal-plans/p1']}>
+          <Routes><Route path="/meal-plans/:id" element={<MealPlanDetailPage />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  it('lists five dishes first, then the rest, and swaps in the one picked', async () => {
+    api.itemChoices.mockReset().mockResolvedValue({
+      itemId: 'b', recipeId: 2, dayOnTarget: true, choices: Array.from({ length: 7 }, (_, i) => choice(i + 1)),
+    });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose own dish: Stew' }));
+    await screen.findByText('Dish 1');
+    expect(api.itemChoices).toHaveBeenCalledWith('p1', 'b', 2);
+    expect(document.querySelectorAll('[data-dish-choice]')).toHaveLength(5);
+    expect(screen.getByText(/keeps this day on every target/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 more' }));
+    expect(document.querySelectorAll('[data-dish-choice]')).toHaveLength(7);
+
+    const swapped = onePlan();
+    swapped.dayPlans = [{ ...day, items: [day.items[0], { ...day.items[1], recipeId: 103, recipeName: 'Dish 3' }] }];
+    api.replaceItem.mockResolvedValue(swapped);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose Dish 3' }));
+    await vi.waitFor(() => expect(api.replaceItem).toHaveBeenCalledWith('p1', 'b', 2, 103));
+    // The list closes once the meal has the new dish; the change is reported as a swap.
+    await waitFor(() => expect(document.querySelector('[data-dish-choices]')).toBeNull());
+    expect((await screen.findByRole('status')).textContent).toContain('Stew replaced by Dish 3');
+    expect(api.itemChoices).toHaveBeenCalledTimes(1);
+  });
+
+  it('Swap dish says so when no dish keeps the day on target (ch.121b)', async () => {
+    open();
+    api.replaceItem.mockRejectedValue(new ApiError(422, 'no_dish_keeps_targets', 'x'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Swap dish: Stew' }));
+    expect(await screen.findByText(ERROR_TEXT.no_dish_keeps_targets)).toBeTruthy();
+    expect(screen.getByText('Stew')).toBeTruthy();
+  });
+
+  it('says so when no dish keeps the day on target', async () => {
+    api.itemChoices.mockReset().mockResolvedValue({ itemId: 'b', recipeId: 2, dayOnTarget: true, choices: [] });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose own dish: Stew' }));
+    expect(await screen.findByText('No other dish keeps this day on every target. Keep Stew, or change servings.')).toBeTruthy();
+  });
+
+  it('asks for the list again when the picked dish no longer fits', async () => {
+    api.itemChoices.mockReset().mockResolvedValue({ itemId: 'b', recipeId: 2, dayOnTarget: false, choices: [choice(1)] });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose own dish: Stew' }));
+    expect(await screen.findByText(/takes it further off/)).toBeTruthy();
+    api.replaceItem.mockRejectedValue(new ApiError(409, 'dish_choice_unavailable', 'x'));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose Dish 1' }));
+    expect(await screen.findByText(ERROR_TEXT.dish_choice_unavailable)).toBeTruthy();
+    await vi.waitFor(() => expect(api.itemChoices).toHaveBeenCalledTimes(2));
   });
 });

@@ -96,6 +96,12 @@ describe('chapter 35: forgot/reset/change password', () => {
       expect(PASSWORD_RESET_TTL_MS).toBe(30 * 60 * 1000);
     });
 
+    it('passes the language of the page on to the e-mail (ch.95)', async () => {
+      await service.forgotPassword('alice@example.com', 'vi');
+      const message = outbox.enqueuePasswordReset.mock.calls[0][1] as VerificationEmailMessage;
+      expect(message.language).toBe('vi');
+    });
+
     it.each([
       ['unknown address', null],
       ['unverified account', { id: UID, emailDisplay: null, isActive: true, emailVerifiedAt: null }],

@@ -6,7 +6,8 @@ import { flash } from '../flash';
 import { authApi, recipeApi } from '../api/endpoints';
 import { PageTitle } from '../pageTitle';
 import { Pager, usePage } from '../paging';
-import { PASSWORD_HINT, PasswordField } from '../passwordField';
+import { t } from '../i18n';
+import { passwordHint, PasswordField } from '../passwordField';
 import { dateTime, ErrorBox, kcal, label } from '../ui';
 
 export const ACCOUNT_DELETED_NOTICE = 'Your account and all of its data have been deleted.';
@@ -33,26 +34,26 @@ export function AccountPage() {
   };
   return (
     <section>
-      <PageTitle>Account</PageTitle>
+      <PageTitle>{t('Account')}</PageTitle>
       <div className="card">
         <ErrorBox error={me.error} />
         {me.data && (
-          <p>{me.data.email} ({label(me.data.role)}, {me.data.emailVerified ? 'email verified' : 'email not verified'})</p>
+          <p>{me.data.email} ({label(me.data.role)}, {me.data.emailVerified ? t('email verified') : t('email not verified')})</p>
         )}
       </div>
       <form className="card narrow" onSubmit={submit}>
-        <h3>Change password</h3>
-        <PasswordField label="Current password" autoComplete="current-password" value={current} onChange={setCurrent} />
-        <PasswordField label="New password" hint={`${PASSWORD_HINT} All devices will be signed out.`}
+        <h2>{t('Change password')}</h2>
+        <PasswordField label={t('Current password')} autoComplete="current-password" value={current} onChange={setCurrent} />
+        <PasswordField label={t('New password')} hint={`${passwordHint()} ${t('All devices will be signed out.')}`}
           autoComplete="new-password" checkPolicy value={next} onChange={setNext} />
         <ErrorBox error={change.error} />
-        <button type="submit" className="primary" disabled={change.isPending}>Change password</button>
+        <button type="submit" className="primary" disabled={change.isPending}>{t('Change password')}</button>
       </form>
       <Devices />
       <div className="card">
-        <h3>Recipes you have rated</h3>
+        <h2>{t('Recipes you have rated')}</h2>
         <ErrorBox error={ratings.error} />
-        {ratings.data?.total === 0 && <p className="muted">None yet. Rate recipes on a recipe page.</p>}
+        {ratings.data?.total === 0 && <p className="muted">{t('None yet. Rate recipes on a recipe page.')}</p>}
         <table className="table">
           <tbody>
             {ratings.data?.items.map((r) => (
@@ -66,7 +67,7 @@ export function AccountPage() {
             ))}
           </tbody>
         </table>
-        <Pager name="Rating pages" page={page} data={ratings.data} busy={ratings.isFetching} go={go} />
+        <Pager name={t('Rating pages')} page={page} data={ratings.data} busy={ratings.isFetching} go={go} />
       </div>
       <DeleteAccount />
     </section>
@@ -82,7 +83,7 @@ function Devices() {
   const revoke = useMutation({
     mutationFn: authApi.revokeSession,
     onSuccess: () => {
-      setNotice('Device signed out.');
+      setNotice(t('Device signed out.'));
       return refresh();
     },
   });
@@ -90,8 +91,8 @@ function Devices() {
     mutationFn: authApi.revokeOtherSessions,
     onSuccess: (result) => {
       setNotice(result.revoked === 0
-        ? 'There are no other devices.'
-        : `Signed out ${result.revoked} other device${result.revoked === 1 ? '' : 's'}.`);
+        ? t('There are no other devices.')
+        : t(result.revoked === 1 ? 'Signed out {n} other device.' : 'Signed out {n} other devices.', { n: result.revoked }));
       return refresh();
     },
   });
@@ -99,22 +100,22 @@ function Devices() {
   const others = items.filter((s) => !s.current).length;
   return (
     <div className="card" aria-labelledby="devices-title">
-      <h3 id="devices-title">Signed-in devices</h3>
+      <h2 id="devices-title">{t('Signed-in devices')}</h2>
       <p className="muted small">
-        Each sign-in is one session, for up to 7 days. The device name comes from the browser at sign-in; IP addresses are not stored.
+        {t('Each sign-in is one session, for up to 7 days. The device name comes from the browser at sign-in. IP addresses are not stored.')}
       </p>
       <ErrorBox error={sessions.error ?? revoke.error ?? revokeOthers.error} />
       {notice && <p className="ok" role="status">{notice}</p>}
       <table className="table">
         <thead>
-          <tr><th>Device</th><th>Signed in</th><th>Last active</th><th>Expires</th><th /></tr>
+          <tr><th>{t('Device')}</th><th>{t('Signed in')}</th><th>{t('Last active')}</th><th>{t('Expires')}</th><th /></tr>
         </thead>
         <tbody>
           {items.map((s) => (
             <tr key={s.id} data-testid="device-row">
               <td>
-                {s.deviceLabel ?? 'Unknown device'}
-                {s.current && <> <span className="pill ok">This device</span></>}
+                {s.deviceLabel ?? t('Unknown device')}
+                {s.current && <> <span className="pill ok">{t('This device')}</span></>}
               </td>
               <td>{dateTime(s.createdAt)}</td>
               <td>{dateTime(s.lastUsedAt)}</td>
@@ -122,8 +123,8 @@ function Devices() {
               <td>
                 {!s.current && (
                   <button type="button" className="link danger" disabled={revoke.isPending}
-                    onClick={() => revoke.mutate(s.id)} aria-label={`Sign out ${s.deviceLabel ?? 'device'} (${dateTime(s.createdAt)})`}>
-                    Sign out
+                    onClick={() => revoke.mutate(s.id)} aria-label={t('Sign out {device} ({time})', { device: s.deviceLabel ?? t('device'), time: dateTime(s.createdAt) })}>
+                    {t('Sign out')}
                   </button>
                 )}
               </td>
@@ -133,7 +134,7 @@ function Devices() {
       </table>
       <button type="button" className="danger" disabled={others === 0 || revokeOthers.isPending}
         onClick={() => revokeOthers.mutate()}>
-        Sign out all other devices
+        {t('Sign out all other devices')}
       </button>
     </div>
   );
@@ -161,18 +162,17 @@ function DeleteAccount() {
   };
   return (
     <form className="card narrow" onSubmit={submit} aria-labelledby="delete-title">
-      <h3 id="delete-title" className="error">Delete account</h3>
+      <h2 id="delete-title" className="error">{t('Delete account')}</h2>
       <p className="small">
-        Permanently deletes your account, health profile, preferences, meal plans and recipe ratings. This cannot be
-        undone. All devices will be signed out. Security logs are kept but no longer linked to the account.
+        {t('Permanently deletes your account, health profile, preferences, meal plans and recipe ratings. This cannot be undone. All devices will be signed out. Security logs are kept but no longer linked to the account.')}
       </p>
-      <PasswordField label="Current password" autoComplete="current-password" value={password} onChange={setPassword} />
+      <PasswordField label={t('Current password')} autoComplete="current-password" value={password} onChange={setPassword} />
       <label className="small">
         <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />{' '}
-        I understand my data will be permanently deleted.
+        {t('I understand my data will be permanently deleted.')}
       </label>
       <ErrorBox error={remove.error} />
-      <button type="submit" className="danger" disabled={!confirmed || remove.isPending}>Permanently delete account</button>
+      <button type="submit" className="danger" disabled={!confirmed || remove.isPending}>{t('Permanently delete account')}</button>
     </form>
   );
 }

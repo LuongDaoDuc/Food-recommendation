@@ -20,7 +20,7 @@ import { SessionValidator } from './session-validator.service';
 
 export const GUEST_EXPIRED = {
   code: 'guest_expired',
-  message: 'The 7-day guest trial has ended; register an account to continue.',
+  message: 'The 3-day guest trial has ended; register an account to continue.',
 };
 const ACCOUNT_REQUIRED = {
   code: 'account_required',
@@ -37,7 +37,7 @@ const ADMIN_REQUIRED = { code: 'admin_required', message: 'This action requires 
  *    (checked against the session in the database); otherwise
  *    "X-Guest-Token" → guest session (checked against app.guest_sessions).
  * 3. Decision: public → always; admin → role admin; user → any account;
- *    guest → a guest whose 7-day trial has not ended.
+ *    guest → a guest whose 3-day trial has not ended.
  * 4. Routes marked @RequireStepUp() also need an access token whose step-up
  *    (password re-check, claim "sua") is at most 5 minutes old, otherwise
  *    403 step_up_required (chapter 46).

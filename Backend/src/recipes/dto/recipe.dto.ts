@@ -7,12 +7,13 @@ export class RecipeIllustrationDto {
   url!: string;
 
   @ApiProperty({
-    enum: ['same_name', 'dish_type'],
+    enum: ['same_name', 'similar_name', 'dish_type'],
     description:
-      'same_name = Food.com photo of another recipe with the same name; dish_type = openly licensed Wikimedia ' +
-      'Commons photo of this kind of dish (cropped and resized).',
+      'same_name = Food.com photo of another recipe with the same name; similar_name = Food.com photo of the ' +
+      'recipe with the most similar name; dish_type = openly licensed photo ' +
+      '(Wikimedia Commons or Flickr) of this kind of dish or of the recipe category (cropped and resized).',
   })
-  kind!: 'same_name' | 'dish_type';
+  kind!: 'same_name' | 'similar_name' | 'dish_type';
 
   @ApiProperty({ nullable: true, type: String, description: 'Name of the other recipe, or title of the Commons file.' })
   title!: string | null;
@@ -26,7 +27,7 @@ export class RecipeIllustrationDto {
   @ApiProperty({ nullable: true, type: String })
   licenseUrl!: string | null;
 
-  @ApiProperty({ nullable: true, type: String, description: '/recipes/<id> for same_name, the Commons page for dish_type.' })
+  @ApiProperty({ nullable: true, type: String, description: '/recipes/<id> for same_name and similar_name, the Commons or Flickr page for dish_type.' })
   pageUrl!: string | null;
 }
 
@@ -145,6 +146,52 @@ export class RecipeNutritionDto {
   cholesterolMg!: number | null;
 }
 
+export class EstimatedMicronutrientAmountsDto {
+  @ApiProperty({ nullable: true, type: Number, description: 'µg retinol activity equivalents per serving.' })
+  vitaminA!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'mg per serving.' })
+  vitaminC!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'µg per serving.' })
+  vitaminD!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'mg alpha-tocopherol per serving.' })
+  vitaminE!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'mg per serving.' })
+  vitaminB6!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'µg dietary folate equivalents per serving.' })
+  folate!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'µg per serving.' })
+  vitaminB12!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'mg per serving.' })
+  calcium!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'mg per serving.' })
+  iron!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'mg per serving.' })
+  magnesium!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'mg per serving.' })
+  zinc!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'mg per serving.' })
+  potassium!: number | null;
+}
+
+export class EstimatedMicronutrientsDto {
+  @ApiProperty({ enum: ['usda_fdc_estimate'] })
+  source!: 'usda_fdc_estimate';
+
+  @ApiProperty({ type: EstimatedMicronutrientAmountsDto })
+  perServing!: EstimatedMicronutrientAmountsDto;
+}
+
 export class RecipeDetailDto extends RecipeSummaryDto {
   @ApiProperty()
   description!: string;
@@ -188,6 +235,17 @@ export class RecipeDetailDto extends RecipeSummaryDto {
       'There is no nutrition per ingredient.',
   })
   nutrition!: RecipeNutritionDto | null;
+
+  @ApiProperty({
+    type: EstimatedMicronutrientsDto,
+    nullable: true,
+    description:
+      'ESTIMATED vitamins and minerals per serving (chapter 101): ingredient lines matched to USDA FoodData ' +
+      'Central (SR Legacy, FNDDS), amounts fitted so that 9 nutrients Food.com publishes agree within 15 %, ' +
+      'with USDA cooking retention factors. Only for recipes that passed this check; null otherwise. ' +
+      'A nutrient is null when the matched foods do not give it. Sodium is in nutrition (published by Food.com).',
+  })
+  estimatedMicronutrients!: EstimatedMicronutrientsDto | null;
 }
 
 export class RecipeListDto {

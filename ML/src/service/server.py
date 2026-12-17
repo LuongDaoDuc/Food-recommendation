@@ -28,6 +28,7 @@ import logging
 import os
 import sys
 import threading
+import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -42,6 +43,11 @@ from service.engine import EngineInputError, RecommendationEngine  # noqa: E402
 
 logger = logging.getLogger('ml_service')
 MAX_BODY_BYTES = 64 * 1024
+# Logged as a warning: close to the Backend's default wait (ML_SERVICE_TIMEOUT_MS 15 s).
+SLOW_REQUEST_SECONDS = 10.0
+SLOW_GET_SECONDS = 1.0
+# The client closed the connection before the answer was written.
+CLIENT_GONE = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)
 
 
 class EngineHolder:
@@ -91,11 +97,39 @@ def make_handler(holder, token=None):
 
         def _send(self, status, body):
             data = json.dumps(body, ensure_ascii=False).encode('utf-8')
-            self.send_response(status)
-            self.send_header('Content-Type', 'application/json; charset=utf-8')
-            self.send_header('Content-Length', str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            try:
+                self.send_response(status)
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            except CLIENT_GONE:
+                # The Backend stopped waiting (ML_SERVICE_TIMEOUT_MS, 15 s by
+                # default) or restarted: one line instead of a traceback.
+                self.close_connection = True
+                logger.warning(
+                    '%s %s: the client closed the connection after %.1f s; answer (HTTP %d) not sent.',
+                    self.command, urlparse(self.path).path, self._elapsed(), status,
+                )
+                return
+            self._log_timing(status, body)
+
+        def _elapsed(self):
+            started = getattr(self, '_started', None)
+            return 0.0 if started is None else time.perf_counter() - started
+
+        def _log_timing(self, status, body):
+            """Every POST, and a GET that took SLOW_GET_SECONDS or more."""
+            seconds = self._elapsed()
+            if self.command != 'POST' and seconds < SLOW_GET_SECONDS:
+                return
+            items = body.get('items') if isinstance(body, dict) else None
+            level = logging.WARNING if seconds >= SLOW_REQUEST_SECONDS else logging.INFO
+            logger.log(
+                level, '%s %s: HTTP %d in %.1f s%s',
+                self.command, urlparse(self.path).path, status, seconds,
+                f' ({len(items)} items)' if isinstance(items, list) else '',
+            )
 
         def _error(self, status, message):
             self._send(status, {'error': message})
@@ -132,6 +166,7 @@ def make_handler(holder, token=None):
             return payload
 
         def do_GET(self):
+            self._started = time.perf_counter()
             url = urlparse(self.path)
             if url.path == '/health':
                 engine, error = holder.get()
@@ -179,6 +214,7 @@ def make_handler(holder, token=None):
             return HTTPStatus.NOT_FOUND, {'error': 'not_found'}
 
         def do_POST(self):
+            self._started = time.perf_counter()
             routes = {
                 '/recommendations/profile': 'profile_recommendations',
                 '/recommendations/hybrid': 'hybrid_recommendations',

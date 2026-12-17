@@ -40,13 +40,13 @@ export interface RecipeGrams {
 /** A stand-in photo for a recipe without its own. It shows something else: always label it. */
 export interface RecipeIllustration {
   url: string;
-  /** same_name = Food.com photo of another recipe with this name; dish_type = Commons photo of this kind of dish. */
-  kind: 'same_name' | 'dish_type';
+  /** same_name = Food.com photo of another recipe with this name; similar_name = Food.com photo of the recipe with the most similar name (ch.92); dish_type = open photo (Commons/Flickr) of this kind of dish or category. */
+  kind: 'same_name' | 'similar_name' | 'dish_type';
   title: string | null;
   author: string | null;
   license: string | null;
   licenseUrl: string | null;
-  /** Where it comes from: /recipes/<id> for same_name, the Wikimedia Commons page for dish_type. */
+  /** Where it comes from: /recipes/<id> for same_name and similar_name, the Commons or Flickr page for dish_type. */
   pageUrl: string | null;
 }
 
@@ -63,6 +63,13 @@ export interface RecipeSummary {
   imageUrl?: string | null;
   illustration?: RecipeIllustration | null;
   dietary: Record<string, boolean>;
+  /**
+   * ch.101: USDA FoodData Central estimate; only for recipes whose estimate matched Food.com.
+   * Sent with recipe details, and with ranking lists asked with includeMicronutrients (ch.102).
+   */
+  estimatedMicronutrients?: EstimatedMicronutrients | null;
+  /** Added by micronutrientRich after the usual list (ch.110); the planner uses it in step 7 only. */
+  micronutrientRich?: boolean;
   ingredients: string[];
   tags: string[];
   /** Cuisine choices (with hyphens) from all tags; `tags` has only the first 15 (ch.83). */
@@ -85,6 +92,19 @@ export interface RecipeDetail extends RecipeSummary {
   ingredientLinesMayOmitChoices?: boolean;
   /** Ingredient names that no line has; only sent with ingredientLinesMayOmitChoices. */
   otherIngredientNames?: string[];
+}
+
+/** The 12 vitamins and minerals estimated per recipe (sodium is published by Food.com). */
+export const ESTIMATED_MICRONUTRIENTS = [
+  'vitaminA', 'vitaminC', 'vitaminD', 'vitaminE', 'vitaminB6', 'folate', 'vitaminB12',
+  'calcium', 'iron', 'magnesium', 'zinc', 'potassium',
+] as const;
+export type EstimatedMicronutrient = (typeof ESTIMATED_MICRONUTRIENTS)[number];
+
+export interface EstimatedMicronutrients {
+  source: 'usda_fdc_estimate';
+  /** Per serving, in the units of micronutrients.ts; null = the matched foods do not give it. */
+  perServing: Record<EstimatedMicronutrient, number | null>;
 }
 
 /** Preference filters shared by every ranking request. */
@@ -114,6 +134,13 @@ export interface ProfileRecommendationRequest extends PreferenceFilters {
   balanceCuisines?: boolean;
   /** Add up to this many recipes per cuisine after the usual `limit` (ch.83). */
   perCuisineLimit?: number;
+  /** Each recipe carries estimatedMicronutrients (null = no trusted estimate), ch.102. */
+  includeMicronutrients?: boolean;
+  /**
+   * Add up to `limit` trusted recipes richest in `needs` (daily amount per
+   * nutrient) after the usual list (ch.110).
+   */
+  micronutrientRich?: { limit: number; needs: Partial<Record<string, number>> };
 }
 
 export interface HybridRecommendationRequest extends PreferenceFilters {

@@ -11,7 +11,7 @@
  *   error or no network keeps the session and rejects instead (ch.79).
  * - The cookie is shared by all tabs, so a refresh can return another account.
  *   A request is never repeated as an account other than the one that sent it.
- * - The guest token (X-Guest-Token) is kept in localStorage for the 7-day trial.
+ * - The guest token (X-Guest-Token) is kept in localStorage for the 3-day trial.
  *   Trial data never becomes account data (ch.82): when an account signs in,
  *   the token is set aside ("paused") and not sent until the visitor, signed
  *   out, chooses to continue the trial.

@@ -47,7 +47,7 @@ async function planDays(p: Page) {
   await expect(days.first()).toBeVisible();
   const pills = await days.locator('header .pill').allTextContents();
   const okPills = await days.locator('header .pill.ok').count();
-  const allTargets = await days.getByText('✓ all targets met').count();
+  const allTargets = await days.getByText('All targets met', { exact: true }).count();
   return { days: await days.count(), pills, daysWithinCalorie: okPills, daysWithinAllTargets: allTargets };
 }
 
@@ -92,11 +92,59 @@ test('Guest: đổi một món trong thực đơn', async () => {
   const firstRow = page.locator('article.day').first().locator('tbody tr').first();
   const before = (await firstRow.getByRole('link').textContent())?.trim();
   const t0 = performance.now();
-  await firstRow.getByRole('button', { name: 'Swap dish' }).click();
+  await firstRow.getByRole('button', { name: /^Swap dish: / }).click();
   await expect(page.getByRole('button', { name: 'Swapping…' })).toHaveCount(0);
   await expect.poll(async () => (await firstRow.getByRole('link').textContent())?.trim()).not.toBe(before);
   timings.guestReplace = ms(t0);
   facts.set('guestReplace', { changed: true, errorShown: await page.getByRole('alert').count() });
+});
+
+test('Guest: đổi khẩu phần → cảnh báo trong ngày; file Excel/text không có link, có dinh dưỡng từng món (ch.108)', async () => {
+  const day = page.locator('article.day').first();
+  const select = day.locator('tbody tr').first().locator('select.servings-select');
+  const suggested = await select.inputValue();
+  await expect(day.locator('[data-adjustment]')).toHaveCount(0);
+  // Only this dish changes, so putting it back removes the warning.
+  await page.getByRole('checkbox', { name: /adjust the other dishes/ }).uncheck();
+  await select.selectOption(suggested === '2' ? '1' : '2');
+  await expect(day.locator('[data-adjustment]')).toContainText('Servings changed from the suggestion:');
+  await expect(page.locator('[data-adjustment]')).toHaveCount(1);
+
+  const save = async (kind: 'txt' | 'xlsx') => {
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator(`[data-export="${kind}"]`).click()]);
+    const path = await download.path();
+    return { name: download.suggestedFilename(), bytes: (await import('node:fs')).readFileSync(path!) };
+  };
+  const txt = await save('txt');
+  const text = txt.bytes.toString('utf8');
+  const xlsx = await save('xlsx');
+  // Stored zip: the sheet XML is plain bytes inside the file.
+  const raw = xlsx.bytes.toString('latin1');
+  const exported = {
+    txtName: txt.name,
+    txtHasLink: /https?:\/\/|\/recipes\//.test(text),
+    txtDishNutritionLines: (text.match(/^ {4}Protein /gm) ?? []).length,
+    txtServingsNote: text.includes('Servings changed from the suggestion:'),
+    xlsxName: xlsx.name,
+    xlsxIsZip: raw.startsWith('PK'),
+    xlsxHasLink: /https?:\/\/[^"]*\/recipes\//.test(raw),
+    xlsxHasProteinColumn: raw.includes('>Protein g<'),
+    // ch.114: ingredients and cooking steps of every dish
+    txtStepBlocks: (text.match(/^ {4}Steps:/gm) ?? []).length,
+    txtNotLoaded: (text.match(/could not be loaded/g) ?? []).length,
+    xlsxHasRecipesSheet: raw.includes('<sheet name="Recipes"'),
+  };
+  facts.set('exportCh108', exported);
+  expect(exported).toMatchObject({
+    txtHasLink: false, txtServingsNote: true, xlsxIsZip: true, xlsxHasLink: false, xlsxHasProteinColumn: true,
+    txtNotLoaded: 0, xlsxHasRecipesSheet: true,
+  });
+  expect(exported.txtStepBlocks).toBeGreaterThan(0);
+  expect(exported.txtDishNutritionLines).toBeGreaterThan(0);
+
+  await select.selectOption(suggested);
+  await expect(page.locator('[data-adjustment]')).toHaveCount(0);
+  await page.getByRole('checkbox', { name: /adjust the other dishes/ }).check();
 });
 
 test('Guest: gợi ý món theo sở thích', async () => {
@@ -147,7 +195,7 @@ test('Đăng nhập khi đang là Guest: thực đơn dùng thử không vào t�
   await page.getByRole('navigation').getByRole('link', { name: 'Meal plans' }).click();
   await expect(page.getByText('No meal plans yet.')).toBeVisible();
   await expect(page.locator('.banner')).toHaveCount(0);
-  await expect(page.locator('table.table tbody tr')).toHaveCount(0);
+  await expect(page.locator('table.plans tbody tr')).toHaveCount(0);
   facts.set('guestTokenAfterLogin', await page.evaluate(() => localStorage.getItem('frs_guest_token')));
   facts.set('userNav', await page.getByRole('navigation').getByRole('link').allTextContents());
 });
@@ -205,7 +253,7 @@ test('User: chấm 5 sao một món, xem lại ở trang Tài khoản', async ()
   const link = page.locator('article.day').first().locator('tbody tr').first().getByRole('link');
   const name = (await link.textContent())?.trim();
   await link.click();
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(name ?? '');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(name ?? '');
   await page.getByRole('button', { name: '5 stars' }).click();
   await expect(page.locator('.rating .star.on')).toHaveCount(5);
   await page.getByRole('navigation').getByRole('link', { name: 'Account', exact: true }).click();
@@ -309,7 +357,7 @@ test('Admin: đăng nhập vào trang Quản trị, tìm User', async ({ browser
   await expect(a.locator('table.table tbody tr').first()).toContainText(USER);
   await shot(a, '07_admin');
   await a.getByRole('link', { name: USER }).click();
-  await expect(a.getByRole('heading', { level: 2 })).toHaveText(USER);
+  await expect(a.getByRole('heading', { level: 1 })).toHaveText(USER);
   await expect(a.getByText('cannot see users\' health data')).toBeVisible();
 
   // Reason is required: the browser blocks the empty form, no request is sent.

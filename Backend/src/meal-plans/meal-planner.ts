@@ -54,13 +54,40 @@
  *    its targets as it was. So targets win over cuisines, within
  *    the limits of this local search. Without cuisines nothing changes.
  *
+ * 7. Vitamins and minerals, a secondary preference (chapter 102, user choice;
+ *    when micronutrientGoals are given). Only recipes with a trusted USDA
+ *    estimate (ch.101, about 18 % of the catalogue) have numbers, so these are
+ *    never targets. Once every day is planned (steps 3-6), so that no other
+ *    day gets different candidates, the single swap (recipe and portion) that
+ *    most lowers
+ *        micronutrientShortfall = mean over the 12 nutrients of
+ *                                 max(0, 1 - estimated day amount / RDA or AI)
+ *    is applied while it lowers it by at least MIN_MICRONUTRIENT_GAIN, and
+ *    only when the day's target penalty does not rise, no nutrient target the
+ *    day meets is missed after the swap by the strict bounds the API shows
+ *    (ch.109: the penalty's 1e-9 slack let fibre slip just below), a day shown within
+ *    Ãƒâ€šÃ‚Â±5 % stays so (shown totals are rounded to whole kcal), the slot score drops by
+ *    at most 0.25 from the dish chosen before this step, and a dish of a
+ *    favourite cuisine stays in one. Dishes without numbers add nothing to the
+ *    day amount and are never penalised for it (no UNCHECKED_DISH_PENALTY), so
+ *    the amount is a lower bound and a plan is never said to meet the needs.
+ *
  * Grams are estimated from Food.com %DV with the US FDA pre-2016 Daily
  * Values (fat 65 g, carbohydrate 300 g, protein 50 g, saturated fat 20 g,
  * sodium 2400 mg). Fitting kcal against the fat/carbohydrate/protein %DV of
  * the recipe data reproduces this reference best (median absolute error
  * 2.7 %, Report/report_assets/pdv_reference_check.json).
  */
-import { MacroShares, RECIPE_CATEGORIES, RecipeCategory, RecipeSummary } from '../ml/ml.types';
+import {
+  ESTIMATED_MICRONUTRIENTS,
+  EstimatedMicronutrient,
+  MacroShares,
+  RECIPE_CATEGORIES,
+  RecipeCategory,
+  RecipeSummary,
+} from '../ml/ml.types';
+import { FREE_SUGARS_MAX_ENERGY_SHARE, fiberSugarLimits } from '../nutrition/nutrition.calculator';
+import type { MicronutrientTargets } from '../nutrition/micronutrients';
 
 export type MealSlot = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 
@@ -156,6 +183,89 @@ export function isServingOption(value: unknown): value is number {
   return typeof value === 'number' && SERVING_OPTIONS.includes(value);
 }
 
+/**
+ * Portions a user may set, and that the other dishes of the day may take when
+ * they are adjusted to keep the day on target (ch.94, quarter steps: user
+ * choice). New plans still use SERVING_OPTIONS. Frontend SERVING_OPTIONS
+ * (api/endpoints.ts) must match.
+ */
+export const ADJUSTABLE_SERVING_OPTIONS: readonly number[] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+
+export function isAdjustableServing(value: unknown): value is number {
+  return typeof value === 'number' && ADJUSTABLE_SERVING_OPTIONS.includes(value);
+}
+
+/** Weights of the rebalancing objective (ch.94). */
+export const REBALANCE_TUNING = {
+  /** Same weight as DEFAULT_SERVING_TUNING: closeness to the target inside the Ãƒâ€šÃ‚Â±5 % band. */
+  closenessWeight: 0.25,
+  /** Per quarter serving moved away from what the dish had: change no more than needed. */
+  changeCost: 0.005,
+};
+
+/** One dish of a day for rebalanceServings: per serving, as stored. */
+export interface RebalanceItem {
+  recipe: RecipeSummary;
+  servings: number;
+}
+
+/**
+ * After the user sets the portions of one dish (`fixedIndex`), choose the
+ * portions of the other dishes of the day so the day comes back to its
+ * targets (ch.94). Every combination of ADJUSTABLE_SERVING_OPTIONS is tried
+ * (at most 8^5 = 32,768 for six meals). The objective is the planner's target
+ * penalty (calories outside Ãƒâ€šÃ‚Â±DAILY_TOLERANCE, macro ranges, limits; calories
+ * only without targets), plus closeness to the calorie target, plus a small
+ * cost per quarter serving changed. Dishes without calories keep their portions.
+ * Returns the servings of every dish, the fixed one unchanged.
+ */
+export function rebalanceServings(
+  items: RebalanceItem[],
+  fixedIndex: number,
+  target: number,
+  targets: NutritionTargets | undefined,
+  options: readonly number[] = ADJUSTABLE_SERVING_OPTIONS,
+  tuning = REBALANCE_TUNING,
+): number[] {
+  const current = items.map((item) => item.servings);
+  const free = items
+    .map((item, index) => index)
+    .filter((index) => index !== fixedIndex && typeof items[index].recipe.calories === 'number');
+  if (free.length === 0 || target <= 0) return current;
+
+  const objective = (servings: number[]): number => {
+    const eaten = items.map((item, index) => scaleRecipe(item.recipe, servings[index]));
+    const total = eaten.reduce((sum, r) => sum + (r.calories ?? 0), 0);
+    const moved = servings.reduce((sum, s, index) => sum + Math.abs(s - current[index]) / 0.25, 0);
+    return (
+      targetPenalty(eaten, target, targets) +
+      tuning.closenessWeight * (Math.abs(total - target) / target) +
+      tuning.changeCost * moved
+    );
+  };
+
+  let best = current;
+  let bestValue = objective(current);
+  const trial = current.slice();
+  const search = (depth: number) => {
+    if (depth === free.length) {
+      const value = objective(trial);
+      if (value < bestValue - 1e-9) {
+        bestValue = value;
+        best = trial.slice();
+      }
+      return;
+    }
+    for (const s of options) {
+      trial[free[depth]] = s;
+      search(depth + 1);
+    }
+    trial[free[depth]] = current[free[depth]];
+  };
+  search(0);
+  return best;
+}
+
 /** The recipe as eaten in `servings` portions (calories, grams and %DV scaled). */
 export function scaleRecipe(recipe: RecipeSummary, servings: number): RecipeSummary {
   if (servings === 1) return recipe;
@@ -170,10 +280,13 @@ export function scaleRecipe(recipe: RecipeSummary, servings: number): RecipeSumm
     nutrition: g
       ? {
           ...g,
-          calories: g.calories * servings,
-          proteinG: g.proteinG * servings,
-          fatG: g.fatG * servings,
-          carbohydrateG: g.carbohydrateG * servings,
+          // ch.114: mul, so a value a stored item lacks (itemAsRecipe keeps only fibre and sugar
+          // grams) stays missing; `undefined * servings` was NaN, and NaN calories passed every
+          // calorie check of the side foods (NaN > tolerance is false).
+          calories: mul(g.calories) as number,
+          proteinG: mul(g.proteinG) as number,
+          fatG: mul(g.fatG) as number,
+          carbohydrateG: mul(g.carbohydrateG) as number,
           saturatedFatG: mul(g.saturatedFatG) ?? null,
           fiberG: mul(g.fiberG) ?? null,
           sugarG: mul(g.sugarG) ?? null,
@@ -181,6 +294,16 @@ export function scaleRecipe(recipe: RecipeSummary, servings: number): RecipeSumm
           cholesterolMg: mul(g.cholesterolMg) ?? null,
         }
       : g,
+    ...(recipe.estimatedMicronutrients
+      ? {
+          estimatedMicronutrients: {
+            ...recipe.estimatedMicronutrients,
+            perServing: Object.fromEntries(
+              Object.entries(recipe.estimatedMicronutrients.perServing).map(([key, value]) => [key, mul(value) ?? null]),
+            ) as Record<EstimatedMicronutrient, number | null>,
+          },
+        }
+      : {}),
   };
 }
 
@@ -205,7 +328,11 @@ export interface Nutrients {
   carbohydrateG: number;
   saturatedFatG: number;
   sodiumMg: number;
+  /** Published grams only (ch.99); null when a dish has none, absent when not computed. */
+  fiberG?: number | null;
 }
+
+const PLANNER_NUTRIENTS = ['proteinG', 'fatG', 'carbohydrateG', 'saturatedFatG', 'sodiumMg'] as const;
 
 export interface Range {
   min: number;
@@ -221,11 +348,16 @@ export interface NutritionTargets {
   carbohydrateG: Range;
   saturatedFatMaxG: number;
   sodiumMaxMg: number;
+  /**
+   * Fibre minimum (ch.99, user decision): a target like the others. Absent in
+   * plans made before it, which are then not checked on fibre.
+   */
+  fiberMinG?: number;
 }
 
 /** One nutrient of a day outside the bounds the plan is checked against. */
 export interface OffTarget {
-  nutrient: 'protein' | 'fat' | 'carbohydrate' | 'saturatedFat' | 'sodium';
+  nutrient: 'protein' | 'fat' | 'carbohydrate' | 'saturatedFat' | 'sodium' | 'fiber';
   direction: 'below' | 'above';
 }
 
@@ -371,6 +503,111 @@ export interface PlanInput {
   servingTuning?: ServingTuning;
   /** Favourite cuisines (as in RecipeSummary.cuisines); see step 6. */
   cuisines?: readonly string[];
+  /** Daily RDA/AI of the 12 estimated nutrients; step 7, a secondary preference (ch.102). */
+  micronutrientGoals?: MicronutrientGoals;
+  /**
+   * Extra micronutrient-rich recipes per slot (ch.110), offered in step 7 only:
+   * steps 1-6 plan from `candidates` alone, so the plan before step 7 is the
+   * same with or without them.
+   */
+  micronutrientCandidates?: RecipeSummary[][];
+  /**
+   * Ch.118, measurement only (not used by the service: +3 dishes with an estimate
+   * of 1,344 on dev seed 20270128): step 7 first replaces dishes WITHOUT an
+   * estimate by dishes with one (same rules: targets, ±5 %, score floor,
+   * cuisines), before the usual swaps. Absent = false.
+   */
+  micronutrientKnownFirst?: boolean;
+  /**
+   * Ch.118, measurement only: in that first phase the dishes' target penalty may
+   * rise by up to this much over its value before the phase (0 = may not rise).
+   */
+  micronutrientKnownFirstSlack?: number;
+  /** Ch.118, measurement only: why each dish left without an estimate could not be replaced. */
+  micronutrientDiagnostics?: KnownFirstDiagnostics;
+}
+
+/**
+ * Ch.118: for each dish still without an estimate after step 7, the first rule
+ * that left no candidate with an estimate (in the order step 7 applies them).
+ */
+export interface KnownFirstDiagnostics {
+  dishesLeft: number;
+  reasons: Record<string, number>;
+  /** For dishes stopped by the penalty: the smallest rise among the candidates, bucketed. */
+  smallestPenaltyRise?: Record<string, number>;
+}
+
+/** The usual candidates and the micronutrient-rich ones added after them (ch.110). */
+export function splitMicronutrientRich(list: RecipeSummary[]): {
+  usual: RecipeSummary[];
+  rich: RecipeSummary[];
+} {
+  return {
+    usual: list.filter((recipe) => !recipe.micronutrientRich),
+    rich: list.filter((recipe) => recipe.micronutrientRich),
+  };
+}
+
+/** Daily RDA/AI per estimated nutrient, in the units of micronutrients.ts. */
+export type MicronutrientGoals = Partial<Record<EstimatedMicronutrient, number>>;
+
+/** Daily RDA/AI of the 12 nutrients the recipes have estimates of (sodium is a limit already). */
+export function planMicronutrientGoals(targets: MicronutrientTargets): MicronutrientGoals {
+  const goals: MicronutrientGoals = {};
+  for (const target of targets.targets) {
+    if ((ESTIMATED_MICRONUTRIENTS as readonly string[]).includes(target.nutrient)) {
+      goals[target.nutrient as EstimatedMicronutrient] = target.amount;
+    }
+  }
+  return goals;
+}
+
+/** Smallest drop of micronutrientShortfall that justifies a swap in step 7. */
+export const MIN_MICRONUTRIENT_GAIN = 0.001;
+const MAX_MICRONUTRIENT_STEPS = 6;
+/** Ch.118 diagnostics: the furthest rule a candidate with an estimate passed (index = rules passed). */
+const KNOWN_FIRST_STAGES = [
+  'noEstimateAboveScoreFloor', 'alreadyUsedOrCuisine', 'noServingFitsMeal', 'targetPenaltyRises',
+  'shownOutsideTolerance', 'missesNewTarget', 'passesAllRules',
+] as const;
+
+/** True when the recipe has a trusted USDA estimate (ch.101). */
+export function hasMicronutrients(recipe: RecipeSummary): boolean {
+  return !!recipe.estimatedMicronutrients?.perServing;
+}
+
+/**
+ * Estimated amount of each nutrient in the recipes that have one, and how many
+ * recipes have one. A nutrient the matched foods do not give counts as 0.
+ */
+export function knownMicronutrients(eaten: RecipeSummary[]): {
+  amounts: Record<EstimatedMicronutrient, number>;
+  known: number;
+} {
+  const amounts = Object.fromEntries(ESTIMATED_MICRONUTRIENTS.map((key) => [key, 0])) as Record<
+    EstimatedMicronutrient,
+    number
+  >;
+  let known = 0;
+  for (const recipe of eaten) {
+    const values = recipe.estimatedMicronutrients?.perServing;
+    if (!values) continue;
+    known += 1;
+    for (const key of ESTIMATED_MICRONUTRIENTS) {
+      const value = values[key];
+      if (finite(value)) amounts[key] += value;
+    }
+  }
+  return { amounts, known };
+}
+
+/** Step 7: mean over the goals of max(0, 1 - known amount / goal); 0 to 1. */
+export function micronutrientShortfall(eaten: RecipeSummary[], goals: MicronutrientGoals): number {
+  const keys = ESTIMATED_MICRONUTRIENTS.filter((key) => finite(goals[key]) && goals[key]! > 0);
+  if (keys.length === 0) return 0;
+  const { amounts } = knownMicronutrients(eaten);
+  return keys.reduce((sum, key) => sum + Math.max(0, 1 - amounts[key] / goals[key]!), 0) / keys.length;
 }
 
 /** The chosen cuisines a recipe belongs to. */
@@ -460,23 +697,27 @@ export function scoreCandidates(
   return scored.sort((a, b) => b.score - a.score || a.recipe.id - b.recipe.id);
 }
 
-/** Sum of nutrients for a list of recipes; null if any recipe lacks data. */
+/**
+ * Sum of nutrients for a list of recipes; null if any recipe lacks one of the
+ * five planner nutrients. fiberG is null when a recipe has no published fibre.
+ */
 export function sumNutrients(recipes: RecipeSummary[]): Nutrients | null {
-  const total: Nutrients = {
+  const total = {
     proteinG: 0,
     fatG: 0,
     carbohydrateG: 0,
     saturatedFatG: 0,
     sodiumMg: 0,
   };
+  let fiberG: number | null = 0;
   for (const recipe of recipes) {
     const nutrients = recipeNutrients(recipe);
     if (!nutrients) return null;
-    for (const key of Object.keys(total) as Array<keyof Nutrients>) {
-      total[key] += nutrients[key];
-    }
+    for (const key of PLANNER_NUTRIENTS) total[key] += nutrients[key];
+    const fiber = recipeFiberSugar(recipe).fiberG;
+    fiberG = fiberG === null || fiber === null ? null : fiberG + fiber;
   }
-  return total;
+  return { ...total, fiberG };
 }
 
 function outside(value: number, range: Range, upper = range.max): number {
@@ -507,14 +748,28 @@ export function proteinBounds(targets: NutritionTargets): Range {
   };
 }
 
-/** Macro + limit penalty; 0 when every value is within its target. */
+/** True when the plan is checked on fibre (ch.99). */
+export function checksFiber(targets: NutritionTargets): targets is NutritionTargets & { fiberMinG: number } {
+  return typeof targets.fiberMinG === 'number' && targets.fiberMinG > 0;
+}
+
+/**
+ * Macro + limit penalty; 0 when every value is within its target. Fibre below
+ * its minimum counts like the other nutrients (relative shortfall, weight 1);
+ * an unknown fibre amount is not counted here (see dayPenalty).
+ */
 export function nutritionPenalty(n: Nutrients, targets: NutritionTargets): number {
+  const fiber =
+    checksFiber(targets) && typeof n.fiberG === 'number'
+      ? Math.max(0, targets.fiberMinG - n.fiberG) / targets.fiberMinG
+      : 0;
   return (
     outside(n.proteinG, targets.proteinG, proteinBounds(targets).max) +
     outside(n.fatG, targets.fatG) +
     outside(n.carbohydrateG, targets.carbohydrateG) +
     Math.max(0, n.saturatedFatG - targets.saturatedFatMaxG) / targets.saturatedFatMaxG +
-    Math.max(0, n.sodiumMg - targets.sodiumMaxMg) / targets.sodiumMaxMg
+    Math.max(0, n.sodiumMg - targets.sodiumMaxMg) / targets.sodiumMaxMg +
+    fiber
   );
 }
 
@@ -527,12 +782,37 @@ export function offTargets(n: Nutrients, targets: NutritionTargets): OffTarget[]
     ['saturatedFat', n.saturatedFatG, -Infinity, targets.saturatedFatMaxG],
     ['sodium', n.sodiumMg, -Infinity, targets.sodiumMaxMg],
   ];
+  // Fibre (ch.99): only when the plan has the target and every dish has published fibre.
+  if (checksFiber(targets) && typeof n.fiberG === 'number') {
+    checks.push(['fiber', n.fiberG, targets.fiberMinG, Infinity]);
+  }
   const off: OffTarget[] = [];
   for (const [nutrient, value, min, max] of checks) {
     if (value < min) off.push({ nutrient, direction: 'below' });
     else if (value > max) off.push({ nutrient, direction: 'above' });
   }
   return off;
+}
+
+/**
+ * ch.109: true when `after` misses a nutrient target that `before` meets, by
+ * the strict bounds of offTargets (what the API shows). Step 7 accepts a swap
+ * whose penalty rises by at most 1e-9, so fibre a hair below its minimum got
+ * through and the day showed fibre as missed (held-out seed 20270104). Fibre
+ * that was known and becomes unknown counts as missed, as in dayMeetsTargets.
+ */
+export function missesNewTarget(
+  before: RecipeSummary[], after: RecipeSummary[], targets: NutritionTargets | undefined,
+): boolean {
+  if (!targets) return false;
+  const was = sumNutrients(before);
+  const now = sumNutrients(after);
+  if (!was) return false;
+  if (!now) return true;
+  if (checksFiber(targets) && typeof was.fiberG === 'number' && typeof now.fiberG !== 'number') return true;
+  const key = (o: OffTarget) => `${o.nutrient}:${o.direction}`;
+  const missed = new Set(offTargets(was, targets).map(key));
+  return offTargets(now, targets).some((o) => !missed.has(key(o)));
 }
 
 /** Day totals as shown: rounded amounts, energy shares and the target check. */
@@ -554,6 +834,57 @@ export function summarizeNutrients(n: Nutrients, targets: NutritionTargets | nul
   };
 }
 
+/** Per serving fibre and sugar of a recipe, from published grams only (null otherwise). */
+export function recipeFiberSugar(recipe: RecipeSummary): { fiberG: number | null; sugarG: number | null } {
+  const g = recipe.nutrition;
+  const grams = (x: number | null | undefined) => (finite(x) && x >= 0 ? x : null);
+  return { fiberG: grams(g?.fiberG), sugarG: grams(g?.sugarG) };
+}
+
+/**
+ * Fibre and sugar of one day as shown (chapter 98). Sugar is advice only. Fibre
+ * is also a plan target since chapter 99 (offTargets); the advice uses the same
+ * rounded minimum, so both always agree.
+ */
+export interface DayFiberSugar {
+  /** Grams as eaten; null when a dish of the day has no published value. */
+  fiberG: number | null;
+  sugarG: number | null;
+  /** Share of the day's calories from sugar (4 kcal/g); null without sugarG or calories. */
+  sugarPct: number | null;
+  /** From the plan's daily calorie target (fiberSugarLimits). */
+  fiberMinG: number;
+  sugarMaxG: number;
+  /** Advice for the known amounts, from unrounded values. */
+  advice: Array<'more_fiber' | 'less_sugar'>;
+}
+
+export function fiberSugarDay(
+  items: Array<{ fiberG: number | null; sugarG: number | null; servings: number }>,
+  totalCalories: number,
+  targetCalories: number,
+): DayFiberSugar {
+  const sum = (key: 'fiberG' | 'sugarG') =>
+    items.length > 0 && items.every((item) => item[key] !== null)
+      ? items.reduce((total, item) => total + (item[key] as number) * item.servings, 0)
+      : null;
+  const fiber = sum('fiberG');
+  const sugar = sum('sugarG');
+  const { fiberMinG, sugarMaxG } = fiberSugarLimits(targetCalories);
+  const exact = { sugarMax: (FREE_SUGARS_MAX_ENERGY_SHARE * targetCalories) / 4 };
+  const advice: DayFiberSugar['advice'] = [];
+  if (fiber !== null && fiber < fiberMinG) advice.push('more_fiber');
+  if (sugar !== null && sugar > exact.sugarMax) advice.push('less_sugar');
+  return {
+    fiberG: fiber === null ? null : Math.round(fiber),
+    sugarG: sugar === null ? null : Math.round(sugar),
+    sugarPct: sugar === null || totalCalories <= 0 ? null : Math.round(((sugar * 4) / totalCalories) * 1000) / 10,
+    fiberMinG,
+    sugarMaxG,
+    advice,
+  };
+}
+
 function calorieTerm(total: number, target: number): number {
   return Math.max(0, Math.abs(total - target) / target - DAILY_TOLERANCE);
 }
@@ -572,11 +903,16 @@ export function dayPenalty(
 ): number {
   const total = recipes.reduce((sum, r) => sum + (r.calories ?? 0), 0);
   const nutrients = sumNutrients(recipes);
+  // A dish that cannot be checked (no planner nutrients, or no published fibre
+  // when fibre is a target) is only used when nothing else fits (ch.78, ch.99).
+  const fiber = checksFiber(targets);
+  const unchecked = recipes.filter(
+    (r) => !recipeNutrients(r) || (fiber && recipeFiberSugar(r).fiberG === null),
+  ).length;
   return (
     calorieTerm(total, target) +
-    (nutrients
-      ? nutritionPenalty(nutrients, targets)
-      : UNCHECKED_DISH_PENALTY * recipes.filter((r) => !recipeNutrients(r)).length)
+    (nutrients ? nutritionPenalty(nutrients, targets) : 0) +
+    UNCHECKED_DISH_PENALTY * unchecked
   );
 }
 
@@ -586,6 +922,12 @@ function dayNutrition(
 ): DayNutrition | null {
   const n = sumNutrients(recipes);
   return n && summarizeNutrients(n, targets);
+}
+
+/** withinTolerance as shown: from the day total rounded to whole kcal. */
+function shownWithinTolerance(eaten: RecipeSummary[], target: number): boolean {
+  const total = Math.round(eaten.reduce((sum, recipe) => sum + (recipe.calories ?? 0), 0));
+  return Math.abs((total - target) / target) <= DAILY_TOLERANCE;
 }
 
 function summarizeDay(
@@ -613,7 +955,7 @@ function summarizeDay(
     targetCalories: target,
     totalCalories: total,
     deviationPct: Math.round(deviation * 1000) / 10,
-    withinTolerance: Math.abs(deviation) <= DAILY_TOLERANCE,
+    withinTolerance: shownWithinTolerance(eaten, target),
     estimatedProteinG,
     nutrition,
     items,
@@ -704,6 +1046,126 @@ export function buildMealPlan(input: PlanInput): PlannedDay[] {
       used.add(found.recipe);
       items[index] = found;
     });
+  };
+
+  // ch.110: step 7 scores the usual and the rich candidates as one list (as if
+  // the rich ones had been fetched with the others); a dish's score floor is
+  // taken in that list too.
+  const extra = input.micronutrientCandidates;
+  const microBySlot = extra
+    ? layout.map((spec) => {
+        const usual = input.candidates[spec.position];
+        const ids = new Set(usual.map((recipe) => recipe.id));
+        return scoreCandidates(
+          [...usual, ...(extra[spec.position] ?? []).filter((recipe) => !ids.has(recipe.id))],
+          slotTargetCalories(input.targetDailyCalories, spec),
+          preferred,
+        );
+      })
+    : scoredBySlot;
+  const scoreIn = (position: number, item: PlannedItem) =>
+    microBySlot[position].find((candidate) => candidate.recipe.id === item.recipe.id)?.score ?? item.score;
+
+  /** Step 7: swaps that lower the day's micronutrient shortfall, targets kept. */
+  const addMicronutrientDishes = (items: PlannedItem[], goals: MicronutrientGoals) => {
+    const daily = input.targetDailyCalories;
+    const floors = items.map((item) => scoreIn(item.position, item) - MAX_SCORE_DROP_FOR_BALANCE);
+    // Each chosen cuisine a dish stands for must stay: with several cuisines, a
+    // dish of one may not become a dish of another (full Playwright run, ch.102).
+    const keptCuisines = items.map((item) => matchedCuisines(item.recipe, cuisines));
+    /**
+     * The swap at one of `positions` with the lowest shortfall below `below`
+     * (all step 7 rules apply). `reached` gets, per position, how many rules the
+     * furthest candidate with an estimate passed (ch.118 diagnostics).
+     */
+    const bestSwap = (
+      positions: number[],
+      below: (current: number) => number,
+      reached?: (index: number, stage: number, smallestRise: number) => void,
+      penaltyCap?: number,
+    ) => {
+      const eaten = items.map(itemAsEaten);
+      const limit = penaltyCap ?? targetPenalty(eaten, daily, input.nutritionTargets) + 1e-9;
+      // The penalty uses unrounded calories; the day shown rounds them (dev seed 20261227).
+      const shownOk = shownWithinTolerance(eaten, daily);
+      const current = micronutrientShortfall(eaten, goals);
+      let best: { index: number; item: PlannedItem; shortfall: number } | null = null;
+      for (const index of positions) {
+        const item = items[index];
+        let stage = 0;
+        let smallestRise = Infinity;
+        for (const candidate of microBySlot[item.position]) {
+          const { recipe } = candidate;
+          if (candidate.score < floors[index]) break;
+          if (!hasMicronutrients(recipe)) continue;
+          stage = Math.max(stage, 1);
+          if (used.blocks(recipe, item.recipe)) continue;
+          if (!keptCuisines[index].every((cuisine) => recipe.cuisines?.includes(cuisine))) continue;
+          stage = Math.max(stage, 2);
+          for (const s of input.servingOptions ?? [1]) {
+            if (!servingAllowed(recipe.calories, s, item.targetCalories)) continue;
+            stage = Math.max(stage, 3);
+            const changed = { ...item, recipe, score: round4(candidate.score), servings: s };
+            const trial = eaten.slice();
+            trial[index] = itemAsEaten(changed);
+            const trialPenalty = targetPenalty(trial, daily, input.nutritionTargets);
+            if (trialPenalty > limit) {
+              if (reached) smallestRise = Math.min(smallestRise, trialPenalty - (limit - 1e-9));
+              continue;
+            }
+            stage = Math.max(stage, 4);
+            if (shownOk && !shownWithinTolerance(trial, daily)) continue;
+            stage = Math.max(stage, 5);
+            if (missesNewTarget(eaten, trial, input.nutritionTargets)) continue;
+            stage = Math.max(stage, 6);
+            const shortfall = micronutrientShortfall(trial, goals);
+            if (shortfall < (best?.shortfall ?? below(current)) - 1e-12) {
+              best = { index, item: changed, shortfall };
+            }
+          }
+        }
+        reached?.(index, stage, smallestRise);
+      }
+      return best as { index: number; item: PlannedItem; shortfall: number } | null;
+    };
+    const apply = (chosen: { index: number; item: PlannedItem }) => {
+      used.delete(items[chosen.index].recipe);
+      used.add(chosen.item.recipe);
+      items[chosen.index] = chosen.item;
+    };
+    const withoutEstimate = () => items.flatMap((item, index) => (hasMicronutrients(item.recipe) ? [] : [index]));
+    const all = items.map((_, index) => index);
+    // Ch.118: replacing a dish without an estimate never raises the shortfall,
+    // so it is accepted when the shortfall does not rise (1e-12 for rounding).
+    if (input.micronutrientKnownFirst) {
+      const slack = input.micronutrientKnownFirstSlack ?? 0;
+      const cap = slack > 0 ? targetPenalty(items.map(itemAsEaten), daily, input.nutritionTargets) + slack + 1e-9 : undefined;
+      for (let step = 0; step < items.length; step += 1) {
+        const positions = withoutEstimate();
+        if (positions.length === 0) break;
+        const chosen = bestSwap(positions, (current) => current + 2e-12, undefined, cap);
+        if (!chosen) break;
+        apply(chosen);
+      }
+    }
+    for (let step = 0; step < MAX_MICRONUTRIENT_STEPS; step += 1) {
+      const chosen = bestSwap(all, (current) => current - MIN_MICRONUTRIENT_GAIN);
+      if (!chosen) break;
+      apply(chosen);
+    }
+    const sink = input.micronutrientDiagnostics;
+    if (sink) {
+      const left = withoutEstimate();
+      sink.dishesLeft += left.length;
+      bestSwap(left, (current) => current + 2e-12, (_, stage, rise) => {
+        const name = KNOWN_FIRST_STAGES[stage];
+        sink.reasons[name] = (sink.reasons[name] ?? 0) + 1;
+        if (stage === 3) {
+          const bucket = rise < 0.01 ? '<0.01' : rise < 0.1 ? '<0.1' : rise < 1 ? '<1' : rise < UNCHECKED_DISH_PENALTY ? '<1000' : '>=1000';
+          (sink.smallestPenaltyRise ??= {})[bucket] = (sink.smallestPenaltyRise[bucket] ?? 0) + 1;
+        }
+      });
+    }
   };
 
   for (let dayIndex = 0; dayIndex < input.days; dayIndex += 1) {
@@ -797,7 +1259,14 @@ export function buildMealPlan(input: PlanInput): PlannedDay[] {
       summarizeDay(dayIndex, input.targetDailyCalories, items, input.nutritionTargets),
     );
   }
-  return days;
+  const goals = input.micronutrientGoals;
+  if (!goals) return days;
+  // After every day is planned: a dish taken here would otherwise change the
+  // candidates, and so the targets, of the days after it (dev seed 20261227).
+  return days.map((day) => {
+    addMicronutrientDishes(day.items, goals);
+    return summarizeDay(day.dayIndex, input.targetDailyCalories, day.items, input.nutritionTargets);
+  });
 }
 
 function cuisineCounts(items: PlannedItem[], cuisines: string[]): Map<string, number> {
@@ -944,7 +1413,7 @@ function balanceServings(
         if (s === item.servings || !servingAllowed(kcal, s, item.targetCalories)) continue;
         const trialEaten = eaten.slice();
         trialEaten[index] = scaleRecipe(item.recipe, s);
-        // Never trade a target (macro range, limit, ±DAILY_TOLERANCE calories) for closeness.
+        // Never trade a target (macro range, limit, Ãƒâ€šÃ‚Â±DAILY_TOLERANCE calories) for closeness.
         if (tuning.strictTargets && targetPenalty(trialEaten, target, targets) > currentBase + 1e-9) continue;
         const trialServings = servings.slice();
         trialServings[index] = s;
@@ -979,9 +1448,9 @@ const SWAP_SCORE_TIE_BREAK = 0.01;
 /**
  * Choose a replacement for one plan item among unused candidates.
  * With nutrition targets (context given): minimize the same day penalty the
- * planner uses (calories outside ±DAILY_TOLERANCE + macro/limit penalty), the candidate
+ * planner uses (calories outside Ãƒâ€šÃ‚Â±DAILY_TOLERANCE + macro/limit penalty), the candidate
  * score only breaking near-ties. Without targets (custom-calorie plans):
- * keep the day total closest to target, minus 0.5 × candidate score.
+ * keep the day total closest to target, minus 0.5 ÃƒÆ’Ã¢â‚¬â€ candidate score.
  */
 export function chooseReplacement(
   candidates: RecipeSummary[],
@@ -1067,4 +1536,235 @@ export function chooseWithinCuisines<T>(
 
 function round4(value: number): number {
   return Math.round(value * 10000) / 10000;
+}
+
+/**
+ * ch.107 (user choice): a new account plan avoids the dishes of the account's
+ * latest plan, by recipe id and by normalised name (the catalogue holds
+ * copies of one dish under several ids). Guests are not affected.
+ */
+export interface PreviousDishes {
+  ids: ReadonlySet<number>;
+  names: ReadonlySet<string>;
+}
+
+export function previousDishes(
+  items: ReadonlyArray<{ recipeId: number; recipeName: string | null }>,
+): PreviousDishes {
+  return {
+    ids: new Set(items.map((item) => item.recipeId)),
+    names: new Set(items.map((item) => recipeNameKey(item.recipeName)).filter((key) => key !== '')),
+  };
+}
+
+export function withoutPreviousDishes(
+  recipes: RecipeSummary[],
+  previous: PreviousDishes,
+): RecipeSummary[] {
+  return recipes.filter(
+    (recipe) => !previous.ids.has(recipe.id) && !previous.names.has(recipeNameKey(recipe.name)),
+  );
+}
+
+/**
+ * Candidate lists of one meal slot, from the narrowest to the widest:
+ * without the previous plan's dishes, then with them (ch.107 fallback), then
+ * without meal-category restrictions (the retry kept from before ch.107).
+ */
+export type CandidateMode = 'avoid-previous' | 'strict' | 'relaxed';
+
+const NEXT_MODE: Record<CandidateMode, CandidateMode | null> = {
+  'avoid-previous': 'strict',
+  strict: 'relaxed',
+  relaxed: null,
+};
+
+/**
+ * Builds a plan, widening the candidates of one slot at a time when the
+ * planner runs out of dishes for it. Throws the planner's
+ * InsufficientCandidatesError when a slot already has the widest list.
+ */
+export async function planWithFallbacks(
+  positions: number,
+  avoidPrevious: boolean,
+  fetchSlot: (position: number, mode: CandidateMode) => Promise<RecipeSummary[]>,
+  build: (candidates: RecipeSummary[][]) => PlannedDay[],
+): Promise<{ days: PlannedDay[]; modes: CandidateMode[] }> {
+  const modes: CandidateMode[] = Array.from(
+    { length: positions },
+    () => (avoidPrevious ? 'avoid-previous' : 'strict'),
+  );
+  const candidates = await Promise.all(modes.map((mode, position) => fetchSlot(position, mode)));
+  for (;;) {
+    try {
+      return { days: build(candidates), modes };
+    } catch (error) {
+      if (!(error instanceof InsufficientCandidatesError)) throw error;
+      const next = NEXT_MODE[modes[error.position]];
+      if (next === null) throw error;
+      modes[error.position] = next;
+      candidates[error.position] = await fetchSlot(error.position, next);
+    }
+  }
+}
+
+/** How many of the account's latest plans a new plan avoids (ch.107, user choice: two, so plans do not alternate). */
+export const PREVIOUS_PLANS_AVOIDED = 2;
+
+/**
+ * A day meets every target as the planner sees it: calories within the daily
+ * tolerance and every nutrient target, fibre counting as missed when a dish
+ * has no published fibre (as in the held-out scoring).
+ */
+export function dayMeetsTargets(day: PlannedDay, targets: NutritionTargets | undefined): boolean {
+  if (!day.withinTolerance) return false;
+  if (!targets) return true;
+  const n = sumNutrients(day.items.map(itemAsEaten));
+  if (!n) return false;
+  if (checksFiber(targets) && typeof n.fiberG !== 'number') return false;
+  return offTargets(n, targets).length === 0;
+}
+
+/**
+ * ch.107 target guard (user choice): a day of the plan that avoids the
+ * previous dishes is replaced by the same day of the plan built without
+ * avoiding them, when only the latter meets every target and none of its
+ * dishes (by id or normalised name) is already elsewhere in the plan.
+ */
+export function keepTargetDays(
+  avoiding: PlannedDay[],
+  plain: PlannedDay[],
+  targets: NutritionTargets | undefined,
+): { days: PlannedDay[]; replacedDays: number[] } {
+  const days = [...avoiding];
+  const replacedDays: number[] = [];
+  for (let i = 0; i < days.length; i += 1) {
+    if (dayMeetsTargets(days[i], targets) || !plain[i] || !dayMeetsTargets(plain[i], targets)) continue;
+    const elsewhere = days.flatMap((day, k) => (k === i ? [] : day.items));
+    const ids = new Set(elsewhere.map((item) => item.recipe.id));
+    const names = new Set(elsewhere.map((item) => recipeNameKey(item.recipe.name)));
+    if (plain[i].items.some((item) => ids.has(item.recipe.id) || names.has(recipeNameKey(item.recipe.name)))) continue;
+    days[i] = plain[i];
+    replacedDays.push(i);
+  }
+  return { days, replacedDays };
+}
+
+/**
+ * Ch.118 (user choice): the same plan built only from candidates WITH an
+ * estimate (a meal with none uses its micronutrient-rich ones), leaving out
+ * the dishes of the usual plan so its days can be taken without repeats.
+ * null when the candidates are too few.
+ */
+export function buildKnownPlan(input: PlanInput, usual: PlannedDay[]): PlannedDay[] | null {
+  const rich = input.micronutrientCandidates;
+  const candidates = input.candidates.map((list, position) => {
+    const known = list.filter(hasMicronutrients);
+    return known.length > 0 ? known : (rich?.[position] ?? []).filter(hasMicronutrients);
+  });
+  if (candidates.some((list) => list.length === 0)) return null;
+  try {
+    return buildMealPlan({
+      ...input,
+      candidates,
+      excludedRecipeIds: new Set([
+        ...(input.excludedRecipeIds ?? []),
+        ...usual.flatMap((day) => day.items.map((item) => item.recipe.id)),
+      ]),
+    });
+  } catch (error) {
+    if (error instanceof InsufficientCandidatesError) return null;
+    throw error;
+  }
+}
+
+/** Ch.118: why a day of the plan with estimates was not taken. */
+export interface MergeKnownStats {
+  daysTaken: number;
+  rejected: { notMoreKnown: number; cuisine: number; duplicate: number; targets: number };
+}
+
+/**
+ * Ch.118: how the finished day is checked. `meets` = the day, with whatever
+ * is added after planning (side foods), meets every target and ±5 %;
+ * `accept` records the day kept (side foods used), in day order.
+ */
+export interface KnownDayCheck {
+  meets: (day: PlannedDay) => boolean;
+  accept: (day: PlannedDay) => void;
+}
+
+/**
+ * Ch.118 (user choice, like keepTargetDays of ch.107): day by day, the day of
+ * the plan with estimates replaces the usual one when it has more dishes with
+ * an estimate, at least as many dishes of the chosen cuisines (as step 7
+ * keeps them), none of its dishes (id or normalised name) is elsewhere in the
+ * plan, and the finished day meets every target (check.meets). Otherwise the
+ * usual day stays, so no target is traded for vitamins and minerals.
+ */
+export function mergeKnownDays(
+  usual: PlannedDay[],
+  known: PlannedDay[] | null,
+  check: KnownDayCheck,
+  stats?: MergeKnownStats,
+  cuisines: readonly string[] = [],
+): PlannedDay[] {
+  const days = [...usual];
+  const count = (day: PlannedDay) => day.items.filter((item) => hasMicronutrients(item.recipe)).length;
+  const ofCuisines = (day: PlannedDay) =>
+    day.items.filter((item) => matchedCuisines(item.recipe, cuisines).length > 0).length;
+  for (let i = 0; i < days.length; i += 1) {
+    const candidate = known?.[i];
+    if (!candidate || count(candidate) <= count(days[i])) {
+      if (stats) stats.rejected.notMoreKnown += 1;
+    } else if (ofCuisines(candidate) < ofCuisines(days[i])) {
+      if (stats) stats.rejected.cuisine += 1;
+    } else {
+      const elsewhere = days.flatMap((day, k) => (k === i ? [] : day.items));
+      const ids = new Set(elsewhere.map((item) => item.recipe.id));
+      const names = new Set(elsewhere.map((item) => recipeNameKey(item.recipe.name)));
+      if (candidate.items.some((item) => ids.has(item.recipe.id) || names.has(recipeNameKey(item.recipe.name)))) {
+        if (stats) stats.rejected.duplicate += 1;
+      } else if (!check.meets(candidate)) {
+        if (stats) stats.rejected.targets += 1;
+      } else {
+        days[i] = candidate;
+        if (stats) stats.daysTaken += 1;
+      }
+    }
+    check.accept(days[i]);
+  }
+  return days;
+}
+
+/** Ch.118 check for a plan without side foods: the day itself, as shown. */
+export function plainDayCheck(targets: NutritionTargets | undefined): KnownDayCheck {
+  return { meets: (day) => day.withinTolerance && dayMeetsTargets(day, targets), accept: () => undefined };
+}
+
+/**
+ * The plan of the service (ch.107): avoid the previous dishes; when a day
+ * then misses a target, build the plan once more without avoiding them and
+ * keep that day where it meets every target (keepTargetDays).
+ */
+export async function planAvoidingPrevious(
+  positions: number,
+  avoidPrevious: boolean,
+  fetchSlot: (position: number, mode: CandidateMode) => Promise<RecipeSummary[]>,
+  build: (candidates: RecipeSummary[][]) => PlannedDay[],
+  targets: NutritionTargets | undefined,
+): Promise<{ days: PlannedDay[]; modes: CandidateMode[]; replacedDays: number[]; guardRan: boolean }> {
+  const first = await planWithFallbacks(positions, avoidPrevious, fetchSlot, build);
+  if (!avoidPrevious || first.days.every((day) => dayMeetsTargets(day, targets))) {
+    return { ...first, replacedDays: [], guardRan: false };
+  }
+  let plain: { days: PlannedDay[] };
+  try {
+    plain = await planWithFallbacks(positions, false, fetchSlot, build);
+  } catch (error) {
+    if (error instanceof InsufficientCandidatesError) return { ...first, replacedDays: [], guardRan: true };
+    throw error;
+  }
+  const kept = keepTargetDays(first.days, plain.days, targets);
+  return { days: kept.days, modes: first.modes, replacedDays: kept.replacedDays, guardRan: true };
 }

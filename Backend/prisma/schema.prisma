@@ -226,6 +226,26 @@ model RecipeRating {
 
 /// Anonymous 7-day trial (chapter 33). Only the SHA-256 of the guest token is
 /// stored; no e-mail, IP address or body metric.
+/// ch.117: Vietnamese text of a recipe (DeepL API Free), translated the first time someone
+/// shows the recipe in Vietnamese. Only public recipe text is sent to DeepL, never data of a person.
+/// One row per recipe, language and glossary version: a new glossary translates again.
+/// `content` holds every segment with its English source, so a changed catalogue text is shown in
+/// English instead of a stale translation; ingredient lines keep their number template ({k}).
+model RecipeTranslation {
+  recipeId  Int      @map("recipe_id")
+  language  String   @db.VarChar(5)
+  glossary  String   @db.VarChar(40)
+  content   Json
+  /// English characters sent (the daily cap counts them).
+  chars     Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([recipeId, language, glossary], map: "recipe_translations_pkey")
+  @@index([createdAt], map: "recipe_translations_created_idx")
+  @@map("recipe_translations")
+  @@schema("app")
+}
+
 model GuestSession {
   id          String     @id @db.Uuid
   tokenHash   Bytes      @unique(map: "guest_sessions_token_hash_key") @map("token_hash") @db.ByteA
@@ -257,6 +277,9 @@ model MealPlan {
   /// Preference filters the plan was built with (dietary flags, excluded ingredients, ...);
   /// meal swaps reuse them. Null for plans created before this column existed.
   preferenceFilters   Json?          @map("preference_filters")
+  /// ch.111: side foods per day (USDA), with the goals they were chosen for; null for older
+  /// plans and when no side food fits the plan's filters (the dishes then have all the calories).
+  sideFoods           Json?          @map("side_foods")
   createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   user                User?          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
@@ -282,12 +305,19 @@ model MealPlanItem {
   calories       Float?
   /// 0.5, 1, 1.5 or 2 portions (CHECK constraint in migration 20261130090000).
   servings       Float    @default(1)
+  /// Servings chosen by the planner (create or swap, chapter 108); null before the migration = `servings`.
+  suggestedServings Float? @map("suggested_servings")
+  /// Dishes swapped away from this item, oldest first (chapter 108); a swap leaves them out while others fit.
+  replacedRecipeIds Int[]  @default([]) @map("replaced_recipe_ids")
   targetCalories Int      @map("target_calories")
   proteinPdv     Float?   @map("protein_pdv")
   fatPdv         Float?   @map("fat_pdv")
   carbohydratesPdv Float? @map("carbohydrates_pdv")
   saturatedFatPdv  Float? @map("saturated_fat_pdv")
   sodiumPdv      Float?   @map("sodium_pdv")
+  /// Per serving, grams published by Food.com (chapter 98, advice only); null before the migration or without grams.
+  fiberG         Float?   @map("fiber_g")
+  sugarG         Float?   @map("sugar_g")
   score          Float?
   mealPlan       MealPlan @relation(fields: [mealPlanId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 

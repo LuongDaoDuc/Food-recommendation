@@ -26,8 +26,17 @@ export function buildActionLink(publicUrl: string, type: OutboxMessageType, rawT
   return url.toString();
 }
 
-function formatExpiry(expiresAt: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-GB', {
+/** Languages an e-mail can be written in (ch.95); the web sends its own. */
+export const EMAIL_LANGUAGES = ['en', 'vi'] as const;
+export type EmailLanguage = (typeof EMAIL_LANGUAGES)[number];
+
+/** Unknown or missing values (rows written before ch.95, admin resend) fall back to English. */
+export function emailLanguage(value: unknown): EmailLanguage {
+  return value === 'vi' ? 'vi' : 'en';
+}
+
+function formatExpiry(expiresAt: Date, timeZone: string, language: EmailLanguage): string {
+  return new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-GB', {
     timeZone,
     hour: '2-digit',
     minute: '2-digit',
@@ -37,58 +46,99 @@ function formatExpiry(expiresAt: Date, timeZone: string): string {
   }).format(expiresAt);
 }
 
+interface EmailWords {
+  subject: string;
+  hello: string;
+  intro: string;
+  action: string;
+  validity: string;
+  pasteCode: string;
+  ignore: string;
+  buttonFails: string;
+  orPaste: string;
+}
+
+function words(language: EmailLanguage, isVerify: boolean, expiry: string): EmailWords {
+  if (language === 'vi') {
+    return {
+      subject: isVerify ? `[${APP_NAME}] Xác minh địa chỉ email` : `[${APP_NAME}] Đặt lại mật khẩu`,
+      hello: 'Xin chào,',
+      intro: isVerify
+        ? 'Cảm ơn bạn đã đăng ký. Vui lòng xác minh địa chỉ email để đăng nhập.'
+        : 'Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn.',
+      action: isVerify ? 'Xác minh email' : 'Đặt lại mật khẩu',
+      validity: isVerify
+        ? `Liên kết có hiệu lực trong 24 giờ (đến ${expiry}).`
+        : `Liên kết có hiệu lực trong 30 phút (đến ${expiry}) và chỉ dùng được một lần.`,
+      pasteCode: isVerify
+        ? 'Hoặc dán mã này vào trang xác minh email:'
+        : 'Hoặc dán mã này vào trang đặt lại mật khẩu:',
+      ignore: isVerify
+        ? 'Nếu bạn không đăng ký, hãy bỏ qua email này.'
+        : 'Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại của bạn vẫn giữ nguyên.',
+      buttonFails: 'Nếu nút không hoạt động, hãy mở liên kết này:',
+      orPaste: 'hoặc dán mã:',
+    };
+  }
+  return {
+    subject: isVerify ? `[${APP_NAME}] Verify your email address` : `[${APP_NAME}] Reset your password`,
+    hello: 'Hello,',
+    intro: isVerify
+      ? 'Thank you for registering. Please verify your email address to sign in.'
+      : 'We received a request to reset the password for your account.',
+    action: isVerify ? 'Verify email' : 'Reset password',
+    validity: isVerify
+      ? `The link is valid for 24 hours (until ${expiry}).`
+      : `The link is valid for 30 minutes (until ${expiry}) and can be used only once.`,
+    pasteCode: `Or paste this code on the ${isVerify ? 'verify email' : 'reset password'} page:`,
+    ignore: isVerify
+      ? 'If you did not register, please ignore this email.'
+      : 'If you did not request this, please ignore this email; your current password stays unchanged.',
+    buttonFails: 'If the button does not work, open this link:',
+    orPaste: 'or paste the code:',
+  };
+}
+
 /**
- * English plain-text + HTML bodies (ch.55). The token appears only inside the
- * link and once as a code to paste (the pages also accept a pasted token).
+ * Plain-text + HTML bodies in English (ch.55) or Vietnamese (ch.95, the
+ * language of the web page the request came from). The token appears only
+ * inside the link and once as a code to paste (the pages also accept a pasted token).
  */
 export function renderEmail(
   type: OutboxMessageType,
-  options: { publicUrl: string; rawToken: string; expiresAt: Date; timeZone: string },
+  options: { publicUrl: string; rawToken: string; expiresAt: Date; timeZone: string; language?: EmailLanguage },
 ): RenderedEmail {
+  const language = emailLanguage(options.language);
   const link = buildActionLink(options.publicUrl, type, options.rawToken);
-  const expiry = formatExpiry(options.expiresAt, options.timeZone);
-  const isVerify = type === 'verify_email';
-
-  const subject = isVerify
-    ? `[${APP_NAME}] Verify your email address`
-    : `[${APP_NAME}] Reset your password`;
-  const intro = isVerify
-    ? 'Thank you for registering. Please verify your email address to sign in.'
-    : 'We received a request to reset the password for your account.';
-  const action = isVerify ? 'Verify email' : 'Reset password';
-  const validity = isVerify
-    ? `The link is valid for 24 hours (until ${expiry}).`
-    : `The link is valid for 30 minutes (until ${expiry}) and can be used only once.`;
-  const ignore = isVerify
-    ? 'If you did not register, please ignore this email.'
-    : 'If you did not request this, please ignore this email; your current password stays unchanged.';
+  const expiry = formatExpiry(options.expiresAt, options.timeZone, language);
+  const w = words(language, type === 'verify_email', expiry);
 
   const text = [
-    'Hello,',
+    w.hello,
     '',
-    intro,
+    w.intro,
     '',
-    `${action}: ${link}`,
+    `${w.action}: ${link}`,
     '',
-    validity,
-    `Or paste this code on the ${isVerify ? 'verify email' : 'reset password'} page: ${options.rawToken}`,
+    w.validity,
+    `${w.pasteCode} ${options.rawToken}`,
     '',
-    ignore,
+    w.ignore,
     '',
     `— ${APP_NAME}`,
   ].join('\n');
 
   const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>${escapeHtml(subject)}</title></head>
+<html lang="${language}"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>${escapeHtml(w.subject)}</title></head>
 <body style="font-family:Arial,Helvetica,sans-serif;line-height:1.5;color:#1f2933;max-width:560px;margin:0 auto;padding:24px">
-<p>Hello,</p>
-<p>${escapeHtml(intro)}</p>
-<p><a href="${escapeHtml(link)}" style="display:inline-block;background:#2f7d4a;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none">${escapeHtml(action)}</a></p>
-<p>${escapeHtml(validity)}</p>
-<p style="font-size:13px;color:#52606d">If the button does not work, open this link:<br><a href="${escapeHtml(link)}">${escapeHtml(link)}</a><br>or paste the code: <code>${escapeHtml(options.rawToken)}</code></p>
-<p style="font-size:13px;color:#52606d">${escapeHtml(ignore)}</p>
+<p>${escapeHtml(w.hello)}</p>
+<p>${escapeHtml(w.intro)}</p>
+<p><a href="${escapeHtml(link)}" style="display:inline-block;background:#2f7d4a;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none">${escapeHtml(w.action)}</a></p>
+<p>${escapeHtml(w.validity)}</p>
+<p style="font-size:13px;color:#52606d">${escapeHtml(w.buttonFails)}<br><a href="${escapeHtml(link)}">${escapeHtml(link)}</a><br>${escapeHtml(w.orPaste)} <code>${escapeHtml(options.rawToken)}</code></p>
+<p style="font-size:13px;color:#52606d">${escapeHtml(w.ignore)}</p>
 <p>— ${APP_NAME}</p>
 </body></html>`;
 
-  return { subject, text, html };
+  return { subject: w.subject, text, html };
 }

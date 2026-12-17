@@ -89,24 +89,25 @@ test('Mã xác minh không tồn tại → invalid_verification_token', async ()
 test('Mã đặt lại mật khẩu không tồn tại → invalid_reset_token', async () => {
   await page.goto('/reset-password');
   await page.getByLabel('Reset code').fill('B'.repeat(43));
-  await page.getByLabel('New password').fill(`New-${RUN}-password`);
+  await page.getByLabel('New password').fill(`New-${RUN}-password-1`); // RUN (base 36) may have no digit; the policy needs one (ch.81)
   const code = await provoke('reset unknown token', /\/auth\/reset-password$/, () =>
     page.getByRole('button', { name: 'Set password' }).click());
   expect(code).toBe('invalid_reset_token');
 });
 
-test('Khách: chỉ số BMI thiếu cân + mục tiêu giảm cân → goal_not_allowed', async () => {
+// Since ch.103 the form greys out weight-loss goals for BMI < 18.5, so the page
+// can no longer send this request; goal_not_allowed stays covered by the Backend e2e.
+test('Khách: chỉ số BMI thiếu cân → mục tiêu giảm cân bị khóa trên form (ch.103)', async () => {
   await page.goto('/');
   await page.getByRole('button', { name: /Try without an account/ }).click();
   await expect(page).toHaveURL(/\/meal-plans$/);
   const token = await page.evaluate(() => localStorage.getItem('frs_guest_token'));
   guestIds.push(token!.split('.')[0]);
-  await page.getByLabel('Height (cm)').fill('175');
-  await page.getByLabel('Weight (kg)').fill('45');
-  await goalSelect().selectOption('lose_weight');
-  const code = await provoke('guest plan, underweight + lose_weight', /\/meal-plans$/, () =>
-    page.getByRole('button', { name: 'Create meal plan' }).click());
-  expect(code).toBe('goal_not_allowed');
+  await page.getByLabel('Height (cm, 120–230)').fill('175');
+  await page.getByLabel('Weight (kg, 30–300)').fill('45');
+  await expect(goalSelect().locator('option[value="lose_weight"]')).toBeDisabled();
+  await expect(goalSelect().locator('option[value="lose_weight_mild"]')).toBeDisabled();
+  await expect(goalSelect().locator('option[value="maintain"]')).toBeEnabled();
 });
 
 test('Khách: mở thực đơn không tồn tại → meal_plan_not_found', async () => {
@@ -117,7 +118,7 @@ test('Khách: mở thực đơn không tồn tại → meal_plan_not_found', asy
 
 test('Khách: ghi chú thực đơn lấy theo noteCodes, không còn chữ tiếng Việt trên trang', async () => {
   await page.goto('/meal-plans');
-  await page.getByLabel('Weight (kg)').fill('60');
+  await page.getByLabel('Weight (kg, 30–300)').fill('60');
   await goalSelect().selectOption('maintain');
   const created = page.waitForResponse((r) => /\/meal-plans$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Create meal plan' }).click();
@@ -127,8 +128,10 @@ test('Khách: ghi chú thực đơn lấy theo noteCodes, không còn chữ ti�
   await expect(page.locator('ul.notes li')).toHaveCount(body.noteCodes.length);
   const shown = (await page.locator('ul.notes li').allTextContents()).map((t) => t.trim());
   // Recipe names come from Food.com (English); the rest of the page is UI text.
+  // Ch.95: the language switch names each language in that language ("Tiếng Việt"); only it is exempt.
   const pageText = await page.locator('body').innerText();
-  const vietnamese = [...new Set(pageText.split(/\s+/).filter((w) => VIETNAMESE.test(w)))];
+  const switchWords = new Set((await page.locator('.lang-switch').innerText()).split(/\s+/));
+  const vietnamese = [...new Set(pageText.split(/\s+/).filter((w) => VIETNAMESE.test(w) && !switchWords.has(w)))];
   facts.set('planNotes', { apiNoteCodes: body.noteCodes, apiNotes: body.notes, shown });
   facts.set('planPageVietnameseWords', vietnamese);
   expect(shown).toEqual(body.noteCodes.map((c: string) => PLAN_NOTE_TEXT[c]));

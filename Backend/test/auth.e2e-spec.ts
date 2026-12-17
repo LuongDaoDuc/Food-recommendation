@@ -481,6 +481,24 @@ describe('Auth endpoints (e2e, mocked persistence and outbox)', () => {
     expect(queuedMessages).toHaveLength(1);
   });
 
+  it('writes the verification e-mail in the language of the page, and accepts only en or vi (ch.95)', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({ email: 'Alice@Example.com', password: 'a sufficiently long password 1!', language: 'vi' })
+      .expect(202);
+    expect(queuedMessages.at(-1)?.language).toBe('vi');
+
+    const unsupported = await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({ email: 'bob@example.com', password: 'a sufficiently long password 1!', language: 'fr' })
+      .expect(400);
+    expect(unsupported.body.error.details).toEqual([expect.objectContaining({ field: 'language', rules: ['isIn'] })]);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/forgot-password')
+      .send({ email: 'bob@example.com', language: 'fr' })
+      .expect(400);
+  });
+
   it('rejects invalid credentials and attempts to set an admin role', async () => {
     await request(app.getHttpServer())
       .post('/api/v1/auth/register')

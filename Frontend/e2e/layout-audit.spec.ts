@@ -185,7 +185,7 @@ test('user pages', async ({ browser }) => {
   const email = userEmail('layout');
   const pw = fixture<{ password: string }>('user', email).password;
   const page = await signIn(browser, email, pw);
-  await measure(page, 'recommendations', async (p) => { await expect(p.getByRole('heading', { level: 2 }).first()).toBeVisible(); });
+  await measure(page, 'recommendations', async (p) => { await expect(p.getByRole('heading', { level: 1 }).first()).toBeVisible(); });
   await page.goto('/profile');
   await measure(page, 'profile', async (p) => { await expect(p.locator('input[type=number]').first()).toBeVisible(); });
   // A plan needs a saved health profile (ch.84).
@@ -197,7 +197,7 @@ test('user pages', async ({ browser }) => {
   await expect(page).toHaveURL(/\/meal-plans\/[0-9a-f-]{36}$/, { timeout: 90_000 });
   await measure(page, 'meal_plan_detail', async (p) => { await expect(p.locator('.card.day').first()).toBeVisible(); });
   await page.goto('/meal-plans');
-  await measure(page, 'meal_plans', async (p) => { await expect(p.locator('table.table tr').first()).toBeVisible(); });
+  await measure(page, 'meal_plans', async (p) => { await expect(p.locator('table.plans tr').first()).toBeVisible(); });
   await page.goto('/account');
   await measure(page, 'account', async (p) => { await expect(p.getByTestId('device-row').first()).toBeVisible(); }, false);
   await page.context().close();

@@ -1,5 +1,6 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import type { EmailLanguage } from './email/email-templates';
 
 export const EMAIL_VERIFICATION_OUTBOX = Symbol(
   'EMAIL_VERIFICATION_OUTBOX',
@@ -12,6 +13,8 @@ export interface VerificationEmailMessage {
   // The outbox adapter must encrypt this value before persisting its payload.
   rawToken: string;
   expiresAt: Date;
+  /** Language of the e-mail (ch.95); English when left out. */
+  language?: EmailLanguage;
 }
 
 export interface EmailVerificationOutbox {

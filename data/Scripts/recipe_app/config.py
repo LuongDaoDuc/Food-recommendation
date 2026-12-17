@@ -190,8 +190,16 @@ INGREDIENT_LINES_FILE = os.path.join(DATA_PROCESSED_DIR, 'recipe_ingredient_line
 INGREDIENT_LINES_ENABLED = os.environ.get('ML_INGREDIENT_LINES', '1').strip() != '0'
 PHOTO_FALLBACKS_FILE = os.path.join(DATA_PROCESSED_DIR, 'recipe_photo_fallbacks.sqlite')
 PHOTO_FALLBACKS_ENABLED = os.environ.get('ML_PHOTO_FALLBACKS', '1').strip() != '0'
-# Photos of the kind of dish (Wikimedia Commons) are hidden since ch.84; 1 shows them.
-DISH_TYPE_PHOTOS_ENABLED = os.environ.get('ML_DISH_TYPE_PHOTOS', '0').strip() == '1'
+# Vitamins and minerals per serving estimated from the ingredient lines with USDA
+# FoodData Central (build_micronutrient_estimates.py, ch.101). Only recipes whose
+# estimate reproduces the 9 nutrients Food.com publishes (trusted = 1) are shown.
+# ML_MICRONUTRIENTS=0 hides them.
+MICRONUTRIENTS_FILE = os.path.join(DATA_PROCESSED_DIR, 'recipe_micronutrients.sqlite')
+MICRONUTRIENTS_ENABLED = os.environ.get('ML_MICRONUTRIENTS', '1').strip() != '0'
+# Photos of the kind of dish or of the recipe's category (Commons, Openverse) were hidden in
+# ch.84 and are shown again from ch.90 (user: every recipe without a photo gets an
+# illustration); 0 hides them (as in ch.84-89).
+DISH_TYPE_PHOTOS_ENABLED = os.environ.get('ML_DISH_TYPE_PHOTOS', '1').strip() != '0'
 # Kaggle recipes whose lost ingredient names are in those lines are searched
 # by them instead of being left out of every exclusion (ch.73).
 # ML_RECOVERED_INGREDIENTS=0 reproduces ch.53-72.

@@ -1,6 +1,7 @@
 import { Transform } from 'class-transformer';
-import { IsEmail, MaxLength } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { IsEmail, IsIn, IsOptional, MaxLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { EMAIL_LANGUAGES, EmailLanguage } from '../email/email-templates';
 import { IsNewPassword } from '../password-policy';
 
 export class RegisterDto {
@@ -14,4 +15,9 @@ export class RegisterDto {
 
   @IsNewPassword()
   password!: string;
+
+  @ApiPropertyOptional({ enum: EMAIL_LANGUAGES, default: 'en', description: 'Language of the e-mail (ch.95).' })
+  @IsOptional()
+  @IsIn(EMAIL_LANGUAGES)
+  language?: EmailLanguage;
 }

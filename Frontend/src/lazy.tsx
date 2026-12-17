@@ -1,4 +1,5 @@
 import { Component, ComponentType, ErrorInfo, lazy, LazyExoticComponent, ReactNode } from 'react';
+import { t } from './i18n';
 
 type Loader<M> = () => Promise<M>;
 export type LazyPage = LazyExoticComponent<ComponentType> & { preload: () => Promise<unknown> };
@@ -59,10 +60,10 @@ export class ChunkErrorBoundary extends Component<BoundaryProps, BoundaryState> 
       <div className="error" role="alert">
         <p>
           {chunk
-            ? 'This page could not be loaded. The network may have dropped or the app was just updated.'
-            : 'This page failed to display.'}
+            ? t('This page could not be loaded. The network may have dropped or the app was just updated.')
+            : t('This page failed to display.')}
         </p>
-        <button type="button" onClick={() => window.location.reload()}>Reload page</button>
+        <button type="button" onClick={() => window.location.reload()}>{t('Reload page')}</button>
       </div>
     );
   }

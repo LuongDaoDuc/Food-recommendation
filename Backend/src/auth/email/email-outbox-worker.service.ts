@@ -212,6 +212,7 @@ export class EmailOutboxWorker implements OnApplicationBootstrap, OnModuleDestro
       rawToken: payload.rawToken,
       expiresAt: new Date(row.payload_expires_at),
       timeZone: context.timeZone,
+      language: payload.language,
     });
 
     try {

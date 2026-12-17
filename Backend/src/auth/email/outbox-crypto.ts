@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { EmailLanguage, emailLanguage } from './email-templates';
 
 /**
  * Envelope encryption for e-mail outbox payloads (recipient + raw token).
@@ -16,6 +17,8 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 export interface OutboxPayload {
   recipient: string;
   rawToken: string;
+  /** Ch.95; rows sealed before it have none and are sent in English. */
+  language?: EmailLanguage;
 }
 
 export interface SealedPayload {
@@ -125,7 +128,7 @@ export class OutboxCrypto {
       if (typeof parsed.recipient !== 'string' || typeof parsed.rawToken !== 'string') {
         throw new OutboxDecryptError();
       }
-      return { recipient: parsed.recipient, rawToken: parsed.rawToken };
+      return { recipient: parsed.recipient, rawToken: parsed.rawToken, language: emailLanguage(parsed.language) };
     } catch (error) {
       if (error instanceof OutboxDecryptError) throw error;
       throw new OutboxDecryptError();

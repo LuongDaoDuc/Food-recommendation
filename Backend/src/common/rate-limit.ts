@@ -51,6 +51,12 @@ export const ML_RATE_LIMITS = {
   similar: { name: 'ml.similar', limit: 60, windowMs: 60_000 },
 } as const satisfies Record<string, RateLimitRule>;
 
+/**
+ * Ch.117: recipe translations. A meal plan page asks again every few seconds while dishes are being
+ * translated, so the limit is higher than the ML routes'; DeepL spending has its own daily cap.
+ */
+export const TRANSLATION_RATE_LIMIT = { name: 'recipe.translation', limit: 120, windowMs: 60_000 } as const satisfies RateLimitRule;
+
 export type RateLimitStoreKind = 'postgres' | 'memory';
 export const RATE_LIMIT_STORE_KIND = Symbol('RATE_LIMIT_STORE_KIND');
 

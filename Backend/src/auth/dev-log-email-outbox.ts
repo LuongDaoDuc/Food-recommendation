@@ -39,7 +39,7 @@ export class DevLogEmailVerificationOutbox implements EmailVerificationOutbox {
     this.logger.warn(
       `[DEV ONLY - not an e-mail] Verification for ${message.recipient}: ` +
         `POST /api/v1/auth/verify-email {"token":"${message.rawToken}"} ` +
-        `(expires ${message.expiresAt.toISOString()})`,
+        `(expires ${message.expiresAt.toISOString()}; language ${message.language ?? 'en'})`,
     );
   }
 
@@ -51,7 +51,7 @@ export class DevLogEmailVerificationOutbox implements EmailVerificationOutbox {
     this.logger.warn(
       `[DEV ONLY - not an e-mail] Password reset for ${message.recipient}: ` +
         `POST /api/v1/auth/reset-password {"token":"${message.rawToken}","newPassword":"..."} ` +
-        `(expires ${message.expiresAt.toISOString()})`,
+        `(expires ${message.expiresAt.toISOString()}; language ${message.language ?? 'en'})`,
     );
   }
 

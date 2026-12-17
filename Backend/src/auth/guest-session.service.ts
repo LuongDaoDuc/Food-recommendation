@@ -4,8 +4,11 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { withDatabase } from '../common/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
 
-/** Trial period of a guest session (user decision, chapter 33). */
-export const GUEST_TRIAL_MS = 7 * 24 * 60 * 60 * 1000;
+/** Trial period of a guest session in days (7 from chapter 33; 3 from chapter 93, user decision). */
+export const GUEST_TRIAL_DAYS = 3;
+export const GUEST_TRIAL_MS = GUEST_TRIAL_DAYS * 24 * 60 * 60 * 1000;
+/** Longest guest meal plan: no longer than the trial, so every day can still be opened (chapter 93). */
+export const GUEST_MAX_PLAN_DAYS = GUEST_TRIAL_DAYS;
 /** Days an expired guest session, no longer usable, is kept before deletion (30 until chapter 82; user decision). */
 export const DEFAULT_GUEST_RETENTION_DAYS = 7;
 export const DAY_MS = 24 * 60 * 60 * 1000;

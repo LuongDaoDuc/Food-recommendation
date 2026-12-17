@@ -16,9 +16,29 @@ import { ConfigService } from '@nestjs/config';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  ADJUSTABLE_SERVING_OPTIONS,
   buildMealPlan,
+  buildKnownPlan,
+  mergeKnownDays,
+  DAILY_TOLERANCE,
+  dayPenalty,
   DEFAULT_SERVING_TUNING,
+  fiberSugarDay,
   itemAsEaten,
+  knownMicronutrients,
+  micronutrientShortfall,
+  MicronutrientGoals,
+  planMicronutrientGoals,
+  splitMicronutrientRich,
+  CandidateMode,
+  planAvoidingPrevious,
+  planWithFallbacks,
+  previousDishes,
+  RELAXED_CATEGORIES,
+  withoutPreviousDishes,
+  recipeFiberSugar,
+  rebalanceServings,
+  scaleRecipe,
   SERVING_OPTIONS,
   ServingTuning,
   targetMacroShares,
@@ -44,12 +64,29 @@ import {
   bmiCategory,
   calculateHealthMetrics,
   ENERGY_SHARE_LIMITS,
+  fiberSugarLimits,
   GENDERS,
   HealthInput,
   macroTargets,
   OBESE_LOSS_PROTEIN,
   usesAdjustedWeightProtein,
 } from '../src/nutrition/nutrition.calculator';
+import { micronutrientTargets } from '../src/nutrition/micronutrients';
+import { ESTIMATED_MICRONUTRIENTS } from '../src/ml/ml.types';
+import {
+  allowedSideFoods,
+  chooseSideFoods,
+  dishCalories,
+  reserveTargets,
+  sideFoodRecipe,
+  sideDayCheck,
+  sideFoodTable,
+  sideFoodUpperLimits,
+  SIDE_FOOD_SHARE,
+  MAX_DAYS_PER_SIDE_FOOD,
+  storeSideFoods,
+} from '../src/meal-plans/side-foods';
+import { diagnoseSide, type SideDiagnosis, summarizeDiagnoses } from './side-alternatives-diagnose';
 
 // HOLDOUT_SEED / MACRO_AWARE / OUTPUT_NAME select the run:
 //   seed 20261125, no protein ranking -> holdout_plan_experiment.json (first held-out set)
@@ -60,6 +97,13 @@ import {
 // each plan is scored with both nutrient views (chapter 47+).
 const SEED = Number(process.env.HOLDOUT_SEED ?? 20261125);
 const MACRO_AWARE = process.env.MACRO_AWARE === '1';
+// FIBER_TARGET=0 (chapter 99, requires OUTPUT_NAME): plan without the fibre
+// target, as up to chapter 98. Either way every day is also scored on fibre
+// (daysOk.fiber, daysOk.allWithFiber) with the same minimum, so runs compare.
+const FIBER_TARGET = process.env.FIBER_TARGET !== '0';
+if (!FIBER_TARGET && !process.env.OUTPUT_NAME) {
+  throw new Error('FIBER_TARGET=0 needs OUTPUT_NAME (do not overwrite older results).');
+}
 const COMPARE_GRAMS = process.env.COMPARE_GRAMS === '1';
 if (COMPARE_GRAMS && !process.env.OUTPUT_NAME) {
   throw new Error('COMPARE_GRAMS=1 needs OUTPUT_NAME (do not overwrite older results).');
@@ -88,6 +132,13 @@ const SERVING_GRID: ServingTuning[] = (process.env.SERVING_GRID ?? '')
     return { closenessWeight: Number(c), servingCost: Number(s), strictTargets: mode === 'strict' };
   });
 if (PORTIONS && SERVING_GRID.length === 0) SERVING_GRID.push(DEFAULT_SERVING_TUNING);
+// REBALANCE=1 (chapter 94, requires PORTIONS=1 with one setting, and OUTPUT_NAME):
+// every dish of the portion plan set to every other quarter-step serving, the
+// day scored without and with rebalanceServings.
+const REBALANCE = process.env.REBALANCE === '1';
+if (REBALANCE && (!PORTIONS || SERVING_GRID.length !== 1)) {
+  throw new Error('REBALANCE=1 needs PORTIONS=1 and one SERVING_GRID setting.');
+}
 const tuningKey = (t: ServingTuning) => `${t.closenessWeight}:${t.servingCost}${t.strictTargets ? ':strict' : ''}`;
 // DIETARY=vegan / MAX_MINUTES=20 (chapter 52, require OUTPUT_NAME): every
 // profile uses these preference filters, to test smaller candidate pools.
@@ -140,6 +191,343 @@ const DAY_DETAIL = process.env.DAY_DETAIL === '1';
 if (DAY_DETAIL && !process.env.OUTPUT_NAME) {
   throw new Error('DAY_DETAIL needs OUTPUT_NAME (do not overwrite older results).');
 }
+// MICRO_CHECK=1 (chapter 101, requires OUTPUT_NAME): reads the precomputed USDA
+// estimates (ML/data/processed/recipe_micronutrients.sqlite, trusted = 1 only) and
+// (a) scores the service plan on them, (b) plans again on the same candidates
+// restricted to trusted recipes and scores that plan on both the usual targets and
+// the micronutrients. Day totals are compared with the RDA/AI of the profile
+// (micronutrientTargets); upper limits only where they apply to the total intake.
+// Adds output only; the service plan is unchanged.
+const MICRO_CHECK = process.env.MICRO_CHECK === '1';
+if (MICRO_CHECK && !process.env.OUTPUT_NAME) {
+  throw new Error('MICRO_CHECK needs OUTPUT_NAME (do not overwrite older results).');
+}
+const MICRO_KEYS = [
+  ['vitamin_a_ug_rae', 'vitaminA'], ['vitamin_c_mg', 'vitaminC'], ['vitamin_d_ug', 'vitaminD'],
+  ['vitamin_e_mg', 'vitaminE'], ['vitamin_b6_mg', 'vitaminB6'], ['folate_ug_dfe', 'folate'],
+  ['vitamin_b12_ug', 'vitaminB12'], ['calcium_mg', 'calcium'], ['iron_mg', 'iron'],
+  ['magnesium_mg', 'magnesium'], ['zinc_mg', 'zinc'], ['potassium_mg', 'potassium'],
+] as const;
+type MicroKey = (typeof MICRO_KEYS)[number][1];
+type MicroRow = Record<MicroKey, number | null>;
+const microCache = new Map<number, MicroRow | null>();
+let microStatement: { get(id: number): Record<string, number | null> | undefined } | null = null;
+function microOf(id: number): MicroRow | null {
+  if (!microStatement) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(join(__dirname, '..', '..', 'ML', 'data', 'processed', 'recipe_micronutrients.sqlite'), { readOnly: true });
+    microStatement = db.prepare(`SELECT ${MICRO_KEYS.map(([c]) => c).join(', ')} FROM micros WHERE id = ? AND trusted = 1`);
+  }
+  if (!microCache.has(id)) {
+    const row = microStatement!.get(id);
+    microCache.set(id, row ? (Object.fromEntries(MICRO_KEYS.map(([c, k]) => [k, row[c] ?? null])) as MicroRow) : null);
+  }
+  return microCache.get(id)!;
+}
+// MICRO_PREF=1 (chapter 102, requires OUTPUT_NAME): candidates are fetched with
+// includeMicronutrients, and the plan as the service makes it (targets, portions
+// 0.5-2, favourite cuisines) is built twice on the same candidates: without and
+// with micronutrientGoals (planner step 7). Both are scored on the usual targets
+// and on the vitamins and minerals of the dishes that have a trusted estimate.
+const MICRO_PREF = process.env.MICRO_PREF === '1';
+// MICRO_RICH=N (chapter 110, requires OUTPUT_NAME): each slot also gets up to N trusted
+// candidates richest in the profile's vitamins and minerals (micronutrientRich), as the
+// service with PLAN_MICRONUTRIENT_CANDIDATES=N. Unset = 0 (as chapter 109c).
+const MICRO_RICH = Number(process.env.MICRO_RICH ?? 0);
+if (!Number.isInteger(MICRO_RICH) || MICRO_RICH < 0 || MICRO_RICH > 200) {
+  throw new Error('MICRO_RICH must be an integer from 0 to 200.');
+}
+// MICRO_RICH_MODE: 'step7' (service, ch.110 option C) = the rich candidates are offered in
+// planner step 7 only; 'pool' (option B) = they join the usual candidates of every step.
+const MICRO_RICH_MODE = process.env.MICRO_RICH_MODE ?? 'step7';
+if (MICRO_RICH_MODE !== 'step7' && MICRO_RICH_MODE !== 'pool') {
+  throw new Error("MICRO_RICH_MODE must be 'step7' or 'pool'.");
+}
+if (MICRO_RICH && !process.env.OUTPUT_NAME) {
+  throw new Error('MICRO_RICH needs OUTPUT_NAME (do not overwrite older results).');
+}
+// PREVIOUS_PLAN=1 (chapter 107, requires OUTPUT_NAME): per profile a first plan with the
+// service settings, then a second plan as before chapter 107 (the same request again) and as
+// after (dishes of the first plan avoided by id and name, slot fallbacks as in the service).
+const PREVIOUS_PLAN = process.env.PREVIOUS_PLAN === '1';
+if (PREVIOUS_PLAN && !process.env.OUTPUT_NAME) {
+  throw new Error('PREVIOUS_PLAN=1 needs OUTPUT_NAME (do not overwrite older results).');
+}
+if (MICRO_PREF && !process.env.OUTPUT_NAME) {
+  throw new Error('MICRO_PREF needs OUTPUT_NAME (do not overwrite older results).');
+}
+// SIDE_FOODS=1 (chapter 111, requires MICRO_PREF and OUTPUT_NAME): besides the service plan
+// ("after", as chapter 110), the dishes are planned for 90 % of the calories and targets
+// (candidates fetched again for that amount) and side foods fill the rest (side-foods.ts);
+// reported as "side" next to "after", both scored against the full targets.
+// KNOWN_FIRST=1 (chapter 118, requires MICRO_PREF and OUTPUT_NAME): step 7 first replaces dishes
+// without an estimate (micronutrientKnownFirst; measurement only, the service does not use it). Both runs
+// also count why the dishes left without an estimate could not be replaced (knownFirstDiagnostics).
+const KNOWN_FIRST = process.env.KNOWN_FIRST === '1';
+if (KNOWN_FIRST && (!process.env.MICRO_PREF || !process.env.OUTPUT_NAME)) {
+  throw new Error('KNOWN_FIRST needs MICRO_PREF=1 and OUTPUT_NAME.');
+}
+// MERGE_KNOWN=1 (ch.118, requires SIDE_FOODS): a second dish plan is built from the candidates
+// WITH an estimate only (the usual ones with an estimate; a meal with none uses its rich ones).
+// Day by day, its day is taken when it has more dishes with an estimate, the day with its side
+// foods meets every target and ±5 %, and none of its dishes (id or name) is elsewhere in the plan.
+// Since the service has it (PLAN_MERGE_KNOWN), this runs the service's functions; the plan with
+// an estimate always leaves out the usual plan's dishes (dev seed 20270128: the MERGE_KNOWN_EXCLUDE
+// variant of the first version, merge_known_dev_ch118_exclude.json).
+const MERGE_KNOWN = process.env.MERGE_KNOWN === '1';
+if (MERGE_KNOWN && !process.env.SIDE_FOODS) throw new Error('MERGE_KNOWN needs SIDE_FOODS=1.');
+const mergeStats = { plans: 0, knownPlanFailed: 0, days: 0, daysTaken: 0, rejected: { notMoreKnown: 0, cuisine: 0, duplicate: 0, targets: 0 } };
+// KNOWN_FIRST_SLACK=x (ch.118, what-if): the dishes' penalty may rise by up to x in that phase.
+const KNOWN_FIRST_SLACK = Number(process.env.KNOWN_FIRST_SLACK ?? 0);
+const knownFirstDiagnostics = { after: { dishesLeft: 0, reasons: {} as Record<string, number> }, dishes: { dishesLeft: 0, reasons: {} as Record<string, number> } };
+const SIDE_FOODS = process.env.SIDE_FOODS === '1';
+if (SIDE_FOODS && (!MICRO_PREF || !process.env.OUTPUT_NAME)) {
+  throw new Error('SIDE_FOODS needs MICRO_PREF=1 and OUTPUT_NAME.');
+}
+// SIDE_ALT_DIAG=1 (after chapter 111, requires SIDE_FOODS): for every side food, which rule of
+// sideFoodAlternatives removes each candidate food, plus what-ifs with one rule relaxed
+// (scripts/side-alternatives-diagnose.ts; measurement only).
+const SIDE_ALT_DIAG = process.env.SIDE_ALT_DIAG === '1';
+if (SIDE_ALT_DIAG && !SIDE_FOODS) throw new Error('SIDE_ALT_DIAG needs SIDE_FOODS=1.');
+// ch.112 (with SIDE_FOODS): SIDE_FOOD_TABLE=ch111 uses the 47 foods of ch.111, ch112 the 54
+// foods of ch.112 (default: all, 95 since ch.113); SIDE_ALT_ADJUST=0 = alternatives as ch.111 (no raising
+// of the other side food). Both as PLAN_SIDE_FOOD_TABLE / PLAN_SIDE_ALT_ADJUST in the service.
+const SIDE_FOOD_TABLE = process.env.SIDE_FOOD_TABLE ?? 'all';
+const SIDE_ALT_ADJUST = process.env.SIDE_ALT_ADJUST !== '0';
+// After ch.112 (with SIDE_FOODS, measurement only): SIDE_DAY_DUMP=<file name> also writes, for
+// every day, what chooseSideFoods was given (the dishes as eaten, trimmed to their nutrients) and
+// what it chose, to Report/report_assets/<file name>, so other food tables can be compared on the
+// same dishes (scripts/side-food-upper-bound.ts).
+const SIDE_DAY_DUMP = process.env.SIDE_DAY_DUMP ?? '';
+if (SIDE_DAY_DUMP && !SIDE_FOODS) throw new Error('SIDE_DAY_DUMP needs SIDE_FOODS=1.');
+const sideDayDump: Array<Record<string, unknown>> = [];
+
+/** MICRO_PREF: dishes with numbers per day, shortfall, and known amount / need per nutrient. */
+function microPrefEval(plan: PlannedDay[], goals: MicronutrientGoals) {
+  const ratios: Record<string, number[]> = {};
+  const met: Record<string, number> = {};
+  const shortfalls: number[] = [];
+  let known = 0;
+  let items = 0;
+  const knownPerDay: Record<string, number> = {};
+  // ch118 (no UL in the DRI tables for potassium and B12): the day amounts and, per day, the
+  // item that gives the most of each. Known part only (dishes without an estimate count as 0).
+  const amounts: Record<string, number[]> = {};
+  const top: Record<string, Array<{ id: number; name: string; amount: number; share: number }>> = {};
+  for (const day of plan) {
+    const eaten = day.items.map(itemAsEaten);
+    const k = knownMicronutrients(eaten);
+    known += k.known;
+    items += eaten.length;
+    knownPerDay[String(k.known)] = (knownPerDay[String(k.known)] ?? 0) + 1;
+    shortfalls.push(micronutrientShortfall(eaten, goals));
+    for (const key of ESTIMATED_MICRONUTRIENTS) {
+      const ratio = k.amounts[key] / goals[key]!;
+      (ratios[key] ??= []).push(ratio);
+      if (ratio >= 1) met[key] = (met[key] ?? 0) + 1;
+    }
+    for (const key of HIGH_INTAKE_KEYS) {
+      (amounts[key] ??= []).push(k.amounts[key]);
+      let best = { id: 0, name: '', amount: 0, share: 0 };
+      for (const r of eaten) {
+        const v = r.estimatedMicronutrients?.perServing?.[key];
+        if (typeof v === 'number' && Number.isFinite(v) && v > best.amount) best = { id: r.id, name: r.name, amount: v, share: 0 };
+      }
+      best.share = k.amounts[key] > 0 ? Math.round((best.amount / k.amounts[key]) * 1000) / 1000 : 0;
+      (top[key] ??= []).push(best);
+    }
+  }
+  return { items, knownItems: known, knownPerDay, shortfalls, ratios, met, amounts, top };
+}
+
+/** ch118: nutrients without a UL in the DRI tables (micronutrients.ts), measured for high intakes. */
+const HIGH_INTAKE_KEYS = ['potassium', 'vitaminB12'] as const;
+
+/** ch118: distribution of day amount / need, absolute amounts, and the top items on high days. */
+function highIntakeSummary(evals: Array<{ micro: ReturnType<typeof microPrefEval> }>) {
+  const q = (xs: number[], p: number) => {
+    const s = [...xs].sort((a, b) => a - b);
+    return s.length ? Math.round(s[Math.min(s.length - 1, Math.floor(p * (s.length - 1)))] * 1000) / 1000 : null;
+  };
+  const out: Record<string, unknown> = {};
+  for (const key of [...ESTIMATED_MICRONUTRIENTS]) {
+    const ratios = evals.flatMap((e) => e.micro.ratios[key] ?? []);
+    const entry: Record<string, unknown> = {
+      days: ratios.length,
+      ratio: { p50: q(ratios, 0.5), p90: q(ratios, 0.9), p95: q(ratios, 0.95), p99: q(ratios, 0.99), max: q(ratios, 1) },
+      daysAtLeast: Object.fromEntries([1, 2, 3, 5, 10].map((m) => [`x${m}`, ratios.filter((r) => r >= m).length])),
+    };
+    if ((HIGH_INTAKE_KEYS as readonly string[]).includes(key)) {
+      const amounts = evals.flatMap((e) => e.micro.amounts[key] ?? []);
+      const tops = evals.flatMap((e) => e.micro.top[key] ?? []);
+      entry.amount = { p50: q(amounts, 0.5), p95: q(amounts, 0.95), max: q(amounts, 1) };
+      // Items that give the most on the days at >= 2x the need, counted by item.
+      const highTops: Record<string, { name: string; days: number; maxAmount: number; meanShare: number }> = {};
+      ratios.forEach((r, k) => {
+        if (r < 2) return;
+        const t = tops[k];
+        const e = (highTops[String(t.id)] ??= { name: t.name, days: 0, maxAmount: 0, meanShare: 0 });
+        e.meanShare = (e.meanShare * e.days + t.share) / (e.days + 1);
+        e.days += 1;
+        e.maxAmount = Math.max(e.maxAmount, Math.round(t.amount * 100) / 100);
+      });
+      for (const e of Object.values(highTops)) e.meanShare = Math.round(e.meanShare * 1000) / 1000;
+      entry.topItemsOnDaysAtLeast2x = Object.fromEntries(Object.entries(highTops).sort((a, b) => b[1].days - a[1].days).slice(0, 15));
+    }
+    out[key] = entry;
+  }
+  return out;
+}
+
+function microPrefSummary(rows: Array<Record<string, any>>, totalDays: number) {
+  const median = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b);
+    return s.length ? Math.round(s[Math.floor((s.length - 1) / 2)] * 1000) / 1000 : null;
+  };
+  const mean = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 1000) / 1000 : null);
+  const side = (k: 'before' | 'after' | ((r: Record<string, any>) => any)) => {
+    const evals = rows.map((r) => (typeof k === 'function' ? k(r) : r.microPref[k]));
+    const sum = (f: (e: any) => number) => evals.reduce((s, e) => s + f(e), 0);
+    const perDay: Record<string, number> = {};
+    for (const e of evals) for (const [n, c] of Object.entries(e.micro.knownPerDay as Record<string, number>)) perDay[n] = (perDay[n] ?? 0) + c;
+    return {
+      daysAllOk: sum((e) => e.macroAware.daysOk.all),
+      daysAllOkWithFiber: sum((e) => e.macroAware.daysOk.allWithFiber),
+      daysCalories: sum((e) => e.macroAware.daysOk.calories),
+      meanAbsDeviationPct: Math.round((sum((e) => e.macroAware.meanAbsDeviationPct) / evals.length) * 100) / 100,
+      items: sum((e) => e.micro.items),
+      knownItems: sum((e) => e.micro.knownItems),
+      daysByKnownDishes: perDay,
+      meanShortfall: mean(evals.flatMap((e) => e.micro.shortfalls)),
+      medianKnownRatioToNeed: Object.fromEntries(ESTIMATED_MICRONUTRIENTS.map((key) => [key, median(evals.flatMap((e) => e.micro.ratios[key]))])),
+      daysKnownPartMeetsNeed: Object.fromEntries(ESTIMATED_MICRONUTRIENTS.map((key) => [key, sum((e) => e.micro.met[key] ?? 0)])),
+      highIntake: highIntakeSummary(evals),
+      meanPlanMs: Math.round(sum((e) => e.planMs) / evals.length),
+      maxPlanMs: Math.max(...evals.map((e) => e.planMs)),
+    };
+  };
+  const before = side('before');
+  const after = side('after');
+  const withSides = rows.every((r) => r.microPref.side);
+  const sideFoods = withSides
+    ? (() => {
+        const kcal = rows.flatMap((r) => r.microPref.side.sideCalories as number[]);
+        const counts: Record<string, number> = {};
+        for (const r of rows) for (const day of r.microPref.side.sideFoods as string[][]) for (const f of day) {
+          const key = f.split('x')[0];
+          counts[key] = (counts[key] ?? 0) + 1;
+        }
+        const pairs = rows.flatMap((r) => (r.microPref.side.shortfallDishes as Array<number | null>)
+          .map((b, k) => [b, r.microPref.side.shortfallWithSides[k]] as [number | null, number | null]));
+        return {
+          share: SIDE_FOOD_SHARE,
+          meanDishScore: mean(rows.map((r) => r.microPref.side.meanDishScore)),
+          repeatedNames: rows.reduce((t, r) => t + r.microPref.side.repeatedNames, 0),
+          cuisineDishes: rows.reduce((t, r) => t + r.microPref.side.cuisineDishes, 0),
+          side: side((r) => r.microPref.side),
+          dishesOnly: side((r) => r.microPref.side.dishesOnly),
+          sideCalories: { mean: mean(kcal), median: median(kcal), min: Math.min(...kcal), max: Math.max(...kcal) },
+          daysWithoutSide: rows.reduce((t, r) => t + r.microPref.side.daysWithoutSide, 0),
+          maxDaysOneFoodInAPlan: Math.max(...rows.map((r) => r.microPref.side.maxDaysOneFood ?? 0)),
+          alternatives: (() => {
+            const all = rows.flatMap((r) => r.microPref.side.alternatives as string[][]);
+            const byFood: Record<string, { sides: number; withAlternative: number; alternatives: Record<string, number> }> = {};
+            // ch111 bug (fixed after ch111c): sides was never counted, and lists without an
+            // alternative do not carry the food's key, so sides is counted from sideFoods.
+            for (const r of rows) for (const day of r.microPref.side.sideFoods as string[][]) for (const f of day) {
+              const key = f.slice(0, f.lastIndexOf('x'));
+              (byFood[key] ??= { sides: 0, withAlternative: 0, alternatives: {} }).sides += 1;
+            }
+            for (const list of all) {
+              const key = list[0]?.split('>')[0];
+              if (!key) continue;
+              const entry = (byFood[key] ??= { sides: 0, withAlternative: 0, alternatives: {} });
+              entry.withAlternative += 1;
+              for (const a of list) {
+                const alt = a.split('>')[1].split('x')[0];
+                entry.alternatives[alt] = (entry.alternatives[alt] ?? 0) + 1;
+              }
+            }
+            return {
+              sides: all.length,
+              withAtLeastOne: all.filter((l) => l.length >= 1).length,
+              withTwo: all.filter((l) => l.length >= 2).length,
+              // ch.112: alternatives that raise the other side food ('+'), and sides whose only alternatives do
+              alternativesWithAdjust: all.flat().filter((a) => a.includes('+')).length,
+              alternativesTotal: all.flat().length,
+              sidesOnlyAdjusted: all.filter((l) => l.length > 0 && l.every((a) => a.includes('+'))).length,
+              byFood,
+            };
+          })(),
+          ...(SIDE_ALT_DIAG ? {
+            alternativeDiagnosis: summarizeDiagnoses(rows.flatMap((r) => r.microPref.side.altDiag as SideDiagnosis[])),
+          } : {}),
+          plansOverDayLimit: rows.filter((r) => (r.microPref.side.maxDaysOneFood ?? 0) > MAX_DAYS_PER_SIDE_FOOD).length,
+          allowedFoodsMin: Math.min(...rows.map((r) => r.microPref.side.allowedFoods)),
+          meanShortfallDishesOnly: mean(pairs.map((p) => p[0]!).filter((x) => x !== null)),
+          meanShortfallWithSides: mean(pairs.map((p) => p[1]!).filter((x) => x !== null)),
+          foodDays: Object.fromEntries(Object.entries(counts).sort((a, b) => b[1] - a[1])),
+          distinctFoods: Object.keys(counts).length,
+        };
+      })()
+    : undefined;
+  return {
+    knownFirst: KNOWN_FIRST,
+    knownFirstSlack: KNOWN_FIRST_SLACK,
+    mergeKnown: MERGE_KNOWN ? mergeStats : undefined,
+    knownFirstDiagnostics,
+    sideFoods,
+    totalDays,
+    candidates: rows.reduce((s, r) => s + r.candidates, 0),
+    candidatesWithEstimate: rows.reduce((s, r) => s + r.microPref.candidatesWithEstimate, 0),
+    itemsChanged: rows.reduce((s, r) => s + r.microPref.itemsChanged, 0),
+    profilesFewerDaysOk: rows.filter((r) => r.microPref.after.macroAware.daysOk.all < r.microPref.before.macroAware.daysOk.all).length,
+    before,
+    after,
+  };
+}
+
+/** Upper limits that count the whole intake (others cover only supplements or one form). */
+const TOTAL_UL = new Set(['total']);
+
+function microEval(plan: PlannedDay[], input: HealthInput) {
+  const mt = micronutrientTargets({ gender: input.gender, age: input.age, activityLevel: input.activityLevel, goalAdjustmentKcal: 0, bmi: 0 });
+  const need = new Map(mt.targets.map((t) => [t.nutrient, t]));
+  const items = plan.flatMap((d) => d.items);
+  const met: Record<string, number> = {};
+  const aboveUl: Record<string, number> = {};
+  const ratios: Record<string, number[]> = {};
+  let daysAllTrusted = 0;
+  let daysAllKnown = 0;
+  for (const day of plan) {
+    const rows = day.items.map((i) => ({ row: microOf(i.recipe.id), servings: i.servings ?? 1 }));
+    if (rows.some((r) => !r.row)) continue;
+    daysAllTrusted += 1;
+    if (rows.some((r) => MICRO_KEYS.some(([, k]) => r.row![k] === null))) continue;
+    daysAllKnown += 1;
+    for (const [, k] of MICRO_KEYS) {
+      const total = rows.reduce((s, r) => s + (r.row![k] as number) * r.servings, 0);
+      const t = need.get(k)!;
+      (ratios[k] ??= []).push(total / t.amount);
+      if (total >= t.amount) met[k] = (met[k] ?? 0) + 1;
+      if (t.upperLimit !== null && t.upperLimitScope && TOTAL_UL.has(t.upperLimitScope) && total > t.upperLimit) {
+        aboveUl[k] = (aboveUl[k] ?? 0) + 1;
+      }
+    }
+  }
+  return {
+    items: items.length,
+    trustedItems: items.filter((i) => microOf(i.recipe.id)).length,
+    days: plan.length,
+    daysAllTrusted,
+    daysAllKnown,
+    met,
+    aboveUl,
+    ratios,
+  };
+}
+
 // ACTIVITY_MULTIPLIERS=legacy (chapter 86, requires OUTPUT_NAME): the activity
 // multipliers before chapter 86 (sedentary 1.2, light 1.375), to reproduce older runs.
 const LEGACY_ACTIVITY = process.env.ACTIVITY_MULTIPLIERS === 'legacy';
@@ -227,7 +615,7 @@ function evaluate(
 ) {
   const asViewed = (r: RecipeSummary) =>
     view === 'pdv' ? pdvOnly(r) : view === 'grams' ? (full.get(r.id) ?? r) : r;
-  const ok = { calories: 0, protein: 0, fat: 0, carbohydrate: 0, saturatedFat: 0, sodium: 0, all: 0 };
+  const ok = { calories: 0, protein: 0, fat: 0, carbohydrate: 0, saturatedFat: 0, sodium: 0, all: 0, fiber: 0, allWithFiber: 0 };
   let proteinPct = 0;
   let fatPct = 0;
   let carbPct = 0;
@@ -263,6 +651,10 @@ function evaluate(
     };
     for (const [k, v] of Object.entries(flags)) if (v) ok[k as keyof typeof ok] += 1;
     if (Object.values(flags).every(Boolean)) ok.all += 1;
+    // Chapter 99: fibre scored the same way in every run (unknown fibre = not met).
+    const fiberMet = typeof n.fiberG === 'number' && n.fiberG >= fiberSugarLimits(day.targetCalories).fiberMinG;
+    if (fiberMet) ok.fiber += 1;
+    if (fiberMet && Object.values(flags).every(Boolean)) ok.allWithFiber += 1;
     if (DAY_DETAIL && !Object.values(flags).every(Boolean)) {
       const r = (x: number) => Math.round(x * 10) / 10;
       const side = (v: number, min: number, max: number) =>
@@ -287,6 +679,26 @@ function evaluate(
   }
   const r1 = (x: number) => Math.round(x * 1000) / 10;
   const items = plan.flatMap((d) => d.items);
+  // Chapter 98: fibre and sugar advice, as the API computes it (advice only; the plan is not changed by it).
+  const fs = plan.map((d) => fiberSugarDay(
+    d.items.map((i) => ({ ...recipeFiberSugar(i.recipe), servings: i.servings })),
+    d.totalCalories,
+    d.targetCalories,
+  ));
+  const fiberSugar = {
+    items: items.length,
+    itemsWithFiber: items.filter((i) => recipeFiberSugar(i.recipe).fiberG !== null).length,
+    itemsWithSugar: items.filter((i) => recipeFiberSugar(i.recipe).sugarG !== null).length,
+    daysWithFiber: fs.filter((d) => d.fiberG !== null).length,
+    daysWithSugar: fs.filter((d) => d.sugarG !== null).length,
+    daysMoreFiber: fs.filter((d) => d.advice.includes('more_fiber')).length,
+    daysLessSugar: fs.filter((d) => d.advice.includes('less_sugar')).length,
+    fiberG: fs.map((d) => d.fiberG),
+    sugarG: fs.map((d) => d.sugarG),
+    sugarPct: fs.map((d) => d.sugarPct),
+    fiberMinG: fs[0]?.fiberMinG ?? null,
+    sugarMaxG: fs[0]?.sugarMaxG ?? null,
+  };
   const servings: Record<string, number> = {};
   for (const i of items) servings[String(i.servings)] = (servings[String(i.servings)] ?? 0) + 1;
   return {
@@ -312,6 +724,52 @@ function evaluate(
     beverageBreakfasts,
     slotCategories: categories,
     missedDays: DAY_DETAIL ? misses : undefined,
+    fiberSugar,
+  };
+}
+
+/** MICRO_CHECK: totals over profiles; medians of day total / RDA-AI per nutrient. */
+function microSummary(rows: Array<Record<string, any>>, totalDays: number) {
+  const median = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b);
+    return s.length ? Math.round(s[Math.floor((s.length - 1) / 2)] * 100) / 100 : null;
+  };
+  const part = (pick: (r: Record<string, any>) => any) => {
+    const evals = rows.map(pick).filter(Boolean);
+    const sum = (f: (e: any) => number) => evals.reduce((s, e) => s + f(e), 0);
+    const keys = MICRO_KEYS.map(([, k]) => k);
+    return {
+      plans: evals.length,
+      items: sum((e) => e.items),
+      trustedItems: sum((e) => e.trustedItems),
+      days: sum((e) => e.days),
+      daysAllTrusted: sum((e) => e.daysAllTrusted),
+      daysAllKnown: sum((e) => e.daysAllKnown),
+      daysMet: Object.fromEntries(keys.map((k) => [k, sum((e) => e.met[k] ?? 0)])),
+      daysAboveTotalUl: Object.fromEntries(keys.map((k) => [k, sum((e) => e.aboveUl[k] ?? 0)])),
+      medianRatioToNeed: Object.fromEntries(keys.map((k) => [k, median(evals.flatMap((e) => e.ratios[k] ?? []))])),
+    };
+  };
+  const trusted = rows.map((r) => r.micro.trustedOnly).filter(Boolean);
+  const tsum = (f: (t: any) => number) => trusted.reduce((s, t) => s + f(t), 0);
+  return {
+    totalDays,
+    candidates: rows.reduce((s, r) => s + r.candidates, 0),
+    candidatesTrusted: rows.reduce((s, r) => s + (r.micro.candidatesTrustedPerSlot as number[]).reduce((a, b) => a + b, 0), 0),
+    minTrustedCandidatesInASlot: Math.min(...rows.flatMap((r) => r.micro.candidatesTrustedPerSlot as number[])),
+    profilesWithoutTrustedPlan: rows.filter((r) => !r.micro.trustedOnly).length,
+    service: part((r) => r.micro.service),
+    trustedOnly: {
+      ...part((r) => r.micro.trustedOnly?.micro),
+      daysAllOk: tsum((t) => t.macroAware.daysOk.all),
+      daysAllOkWithFiber: tsum((t) => t.macroAware.daysOk.allWithFiber),
+      daysCalories: tsum((t) => t.macroAware.daysOk.calories),
+      meanAbsDeviationPct: trusted.length
+        ? Math.round((tsum((t) => t.macroAware.meanAbsDeviationPct) / trusted.length) * 100) / 100 : null,
+    },
+    serviceDaysAllOk: rows.reduce((s, r) => s + r.macroAware.daysOk.all, 0),
+    serviceDaysAllOkWithFiber: rows.reduce((s, r) => s + r.macroAware.daysOk.allWithFiber, 0),
+    serviceMeanAbsDeviationPct: Math.round((rows.reduce((s, r) => s + r.macroAware.meanAbsDeviationPct, 0) / rows.length) * 100) / 100,
   };
 }
 
@@ -341,6 +799,86 @@ function candidateProtein(candidates: RecipeSummary[][], layout: Array<{ slot: s
 }
 
 /** Chapter 52: one block per planner variant (1 serving vs each tuning). */
+/**
+ * Chapter 94 (REBALANCE=1): on the portion plan of the service, the user sets
+ * one dish of a day to each other ADJUSTABLE_SERVING_OPTIONS value in turn.
+ * Each change is scored as the day would be without adjusting the other dishes
+ * and with rebalanceServings (what PATCH ... adjustOthers=true does).
+ */
+function rebalanceCheck(plan: PlannedDay[], dailyTarget: number, targets: NutritionTargets) {
+  const counts = {
+    changes: 0,
+    // Days that met every target before the change (the base the change starts from).
+    startDaysAllOk: plan.filter((d) => dayPenalty(d.items.map(itemAsEaten), dailyTarget, targets) === 0).length,
+    without: { withinCalories: 0, allOk: 0, absDeviationPctSum: 0 },
+    adjusted: { withinCalories: 0, allOk: 0, absDeviationPctSum: 0 },
+    otherDishesChanged: 0,
+    changesWithOthersChanged: 0,
+    servingsMoved: 0,
+    msTotal: 0,
+    msMax: 0,
+  };
+  const score = (servings: number[], items: PlannedDay['items'], into: typeof counts.without) => {
+    const eaten = items.map((item, i) => scaleRecipe(item.recipe, servings[i]));
+    const total = eaten.reduce((s, r) => s + (r.calories ?? 0), 0);
+    const deviation = Math.abs(total - dailyTarget) / dailyTarget;
+    if (deviation <= DAILY_TOLERANCE + 1e-9) into.withinCalories += 1;
+    if (dayPenalty(eaten, dailyTarget, targets) === 0) into.allOk += 1;
+    into.absDeviationPctSum += deviation * 100;
+  };
+  for (const day of plan) {
+    const start = day.items.map((item) => item.servings ?? 1);
+    day.items.forEach((_, index) => {
+      for (const value of ADJUSTABLE_SERVING_OPTIONS) {
+        if (value === start[index]) continue;
+        const set = start.slice();
+        set[index] = value;
+        counts.changes += 1;
+        score(set, day.items, counts.without);
+        const t = performance.now();
+        const chosen = rebalanceServings(
+          day.items.map((item, i) => ({ recipe: item.recipe, servings: set[i] })), index, dailyTarget, targets,
+        );
+        const ms = performance.now() - t;
+        counts.msTotal += ms;
+        counts.msMax = Math.max(counts.msMax, ms);
+        score(chosen, day.items, counts.adjusted);
+        const changed = chosen.filter((s, i) => s !== set[i]).length;
+        counts.otherDishesChanged += changed;
+        if (changed) counts.changesWithOthersChanged += 1;
+        counts.servingsMoved += chosen.reduce((s, v, i) => s + Math.abs(v - set[i]), 0);
+      }
+    });
+  }
+  return counts;
+}
+
+function rebalanceSummary(rows: Array<Record<string, any>>) {
+  const all = rows.map((r) => (Object.values(r.portions)[0] as Record<string, any>).rebalance);
+  const sum = (f: (c: Record<string, any>) => number) => all.reduce((s, c) => s + f(c), 0);
+  const changes = sum((c) => c.changes);
+  const pct = (x: number) => Math.round((x / changes) * 1000) / 10;
+  const side = (k: 'without' | 'adjusted') => ({
+    withinCalories: sum((c) => c[k].withinCalories),
+    withinCaloriesShare: pct(sum((c) => c[k].withinCalories)),
+    allOk: sum((c) => c[k].allOk),
+    allOkShare: pct(sum((c) => c[k].allOk)),
+    meanAbsDeviationPct: Math.round((sum((c) => c[k].absDeviationPctSum) / changes) * 100) / 100,
+  });
+  return {
+    servingOptions: ADJUSTABLE_SERVING_OPTIONS,
+    changes,
+    startDaysAllOk: sum((c) => c.startDaysAllOk),
+    without: side('without'),
+    adjusted: side('adjusted'),
+    changesWithOthersChanged: sum((c) => c.changesWithOthersChanged),
+    meanOtherDishesChanged: Math.round((sum((c) => c.otherDishesChanged) / changes) * 100) / 100,
+    meanServingsMoved: Math.round((sum((c) => c.servingsMoved) / changes) * 100) / 100,
+    meanMs: Math.round((sum((c) => c.msTotal) / changes) * 100) / 100,
+    maxMs: Math.round(Math.max(...all.map((c) => c.msMax)) * 100) / 100,
+  };
+}
+
 function portionSummary(rows: Array<Record<string, any>>, totalDays: number) {
   const r1 = (x: number) => Math.round(x * 1000) / 10;
   const median = (xs: number[]) => {
@@ -353,7 +891,7 @@ function portionSummary(rows: Array<Record<string, any>>, totalDays: number) {
     const servings: Record<string, number> = {};
     for (const e of evals) for (const [k, v] of Object.entries(e.servings)) servings[k] = (servings[k] ?? 0) + v;
     const items = Object.values(servings).reduce((a, b) => a + b, 0);
-    const okKeys = ['calories', 'protein', 'fat', 'carbohydrate', 'saturatedFat', 'sodium', 'all'] as const;
+    const okKeys = ['calories', 'protein', 'fat', 'carbohydrate', 'saturatedFat', 'sodium', 'all', 'fiber', 'allWithFiber'] as const;
     return {
       daysAllOk: evals.reduce((s, e) => s + e.daysOk.all, 0),
       share: r1(evals.reduce((s, e) => s + e.daysOk.all, 0) / totalDays),
@@ -427,31 +965,42 @@ async function main() {
       carbohydrateG: m.carbohydrateG,
       saturatedFatMaxG: m.saturatedFatMaxG,
       sodiumMaxMg: m.sodiumMaxMg,
+      ...(FIBER_TARGET ? { fiberMinG: metrics.macroTargets.fiberMinG } : {}),
     };
     const t0 = Date.now();
-    const candidates = await Promise.all(
-      layout.map((spec) =>
+    const fetchSlot = (
+      spec: (typeof layout)[number],
+      extra: { exclude?: number[]; relaxed?: boolean; dailyCalories?: number; targets?: NutritionTargets } = {},
+    ) =>
         ml.profileRecommendations({
-          categories: SLOT_CATEGORIES[spec.slot],
-          targetCaloriesPerMeal: slotTargetCalories(metrics.targetDailyCalories, spec),
-          targetMacroShares: MACRO_AWARE ? targetMacroShares(targets, metrics.targetDailyCalories) : undefined,
+          categories: extra.relaxed ? RELAXED_CATEGORIES : SLOT_CATEGORIES[spec.slot],
+          ...(extra.exclude ? { excludeRecipeIds: extra.exclude } : {}),
+          targetCaloriesPerMeal: slotTargetCalories(extra.dailyCalories ?? metrics.targetDailyCalories, spec),
+          targetMacroShares: MACRO_AWARE
+            ? targetMacroShares(extra.targets ?? targets, extra.dailyCalories ?? metrics.targetDailyCalories)
+            : undefined,
           strict: true,
           excludedIngredients: EXCLUDED.length ? EXCLUDED : undefined,
           dietary: DIETARY.length ? DIETARY : undefined,
           maxCookMinutes: MAX_MINUTES ?? undefined,
           limit: CANDIDATES_PER_SLOT,
+          ...(MICRO_PREF || PREVIOUS_PLAN ? { includeMicronutrients: true } : {}),
+          ...(MICRO_RICH
+            ? { micronutrientRich: { limit: MICRO_RICH, needs: planMicronutrientGoals(metrics.micronutrientTargets) } }
+            : {}),
           ...(CUISINES.length
             ? {
                 cuisines: CUISINES,
                 ...(CUISINE_PLANNER ? { perCuisineLimit: Math.max(25, Math.floor(200 / CUISINES.length)) } : {}),
               }
             : {}),
-        }),
-      ),
-    );
+        });
+    const candidates = await Promise.all(layout.map((spec) => fetchSlot(spec)));
     const t1 = Date.now();
+    const stepSevenOnly = MICRO_RICH > 0 && MICRO_RICH_MODE === 'step7';
     const base = {
-      targetDailyCalories: metrics.targetDailyCalories, days: DAYS, mealsPerDay: MEALS, candidates,
+      targetDailyCalories: metrics.targetDailyCalories, days: DAYS, mealsPerDay: MEALS,
+      candidates: stepSevenOnly ? candidates.map((list) => splitMicronutrientRich(list).usual) : candidates,
       ...(CUISINES.length && CUISINE_PLANNER ? { cuisines: CUISINES } : {}),
     };
     if (COMPARE_GRAMS) {
@@ -487,8 +1036,207 @@ async function main() {
       );
       continue;
     }
+    if (PREVIOUS_PLAN) {
+      const goals = planMicronutrientGoals(metrics.micronutrientTargets);
+      const service = (c: RecipeSummary[][]) => buildMealPlan({
+        ...base, candidates: c, nutritionTargets: targets, servingOptions: SERVING_OPTIONS, micronutrientGoals: goals,
+      });
+      const plain = (position: number, mode: string) =>
+        fetchSlot(layout[position], { relaxed: mode === 'relaxed' });
+      const first = await planWithFallbacks(layout.length, false,
+        (position, mode) => (mode === 'strict' ? Promise.resolve(candidates[position]) : plain(position, mode)), service);
+      const dishesOf = (...plans: Array<{ days: PlannedDay[] }>) => previousDishes(plans.flatMap((plan) =>
+        plan.days.flatMap((d) => d.items.map((i) => ({ recipeId: i.recipe.id, recipeName: i.recipe.name })))));
+      const prev = dishesOf(first);
+      // ch.107 as in the service: avoid the dishes of the two latest plans, target guard (planAvoidingPrevious).
+      const next = (avoid: ReturnType<typeof dishesOf>, guard: boolean) => {
+        const fetchAvoiding = (position: number, mode: CandidateMode) => (mode === 'avoid-previous'
+          ? fetchSlot(layout[position], { exclude: [...avoid.ids] }).then((r) => withoutPreviousDishes(r, avoid))
+          : plain(position, mode));
+        return guard
+          ? planAvoidingPrevious(layout.length, true, fetchAvoiding, service, targets)
+          : planWithFallbacks(layout.length, true, fetchAvoiding, service).then((r) => ({ ...r, replacedDays: [] as number[], guardRan: false }));
+      };
+      const ta = Date.now();
+      const before = await planWithFallbacks(layout.length, false, plain, service);
+      const tb = Date.now();
+      // Without the guard (first ch.107 version, for comparison).
+      const unguarded = await next(prev, false);
+      const tc = Date.now();
+      const after = await next(prev, true);
+      const td = Date.now();
+      const third = await next(dishesOf(first, after), true);
+      const te = Date.now();
+      const fourth = await next(dishesOf(after, third), true);
+      const tf = Date.now();
+      const overlap = (plan: PlannedDay[]) => {
+        const items = plan.flatMap((d) => d.items);
+        const names = (x: { days: PlannedDay[] }) => new Set(x.days.flatMap((d) => d.items.map((i) => recipeNameKey(i.recipe.name))));
+        const n2 = names(after);
+        const n3 = names(third);
+        return {
+          items: items.length,
+          sameId: items.filter((i) => prev.ids.has(i.recipe.id)).length,
+          sameName: items.filter((i) => prev.names.has(recipeNameKey(i.recipe.name))).length,
+          sameNameAsSecond: items.filter((i) => n2.has(recipeNameKey(i.recipe.name))).length,
+          sameNameAsThird: items.filter((i) => n3.has(recipeNameKey(i.recipe.name))).length,
+        };
+      };
+      const side = (run: { days: PlannedDay[]; modes: string[]; replacedDays?: number[]; guardRan?: boolean }, ms: number | null) => ({
+        ms, modes: run.modes, replacedDays: run.replacedDays ?? [], guardRan: run.guardRan ?? false,
+        overlap: overlap(run.days), macroAware: evaluate(run.days, targets),
+      });
+      const row = {
+        key: profile.key, input: profile.input, bmiCategory: metrics.bmiCategory,
+        targetDailyCalories: metrics.targetDailyCalories,
+        first: side(first, null), secondBefore: side(before, tb - ta), secondUnguarded: side(unguarded, tc - tb),
+        secondAfter: side(after, td - tc), thirdAfter: side(third, te - td), fourthAfter: side(fourth, tf - te),
+      };
+      results.push(row);
+      const f = (x: ReturnType<typeof side>) => `${x.macroAware.daysOk.allWithFiber}/7 same ${x.overlap.sameName}/${x.overlap.items}`;
+      console.log(`${profile.key}: first ${f(row.first)} | before ${f(row.secondBefore)} | unguarded ${f(row.secondUnguarded)} | after ${f(row.secondAfter)} replaced ${after.replacedDays.length} | third ${f(row.thirdAfter)} | fourth ${f(row.fourthAfter)}`);
+      continue;
+    }
     const macroPlan = buildMealPlan({ ...base, nutritionTargets: targets });
     const t2 = Date.now();
+    let micro: Record<string, unknown> | undefined;
+    if (MICRO_CHECK) {
+      const trustedCandidates = candidates.map((slot) => slot.filter((r) => microOf(r.id)));
+      const possible = trustedCandidates.every((slot) => slot.length > 0);
+      const trustedPlan = possible ? buildMealPlan({ ...base, candidates: trustedCandidates, nutritionTargets: targets }) : null;
+      micro = {
+        candidatesTrustedPerSlot: trustedCandidates.map((slot) => slot.length),
+        service: microEval(macroPlan, profile.input),
+        trustedOnly: trustedPlan
+          ? { macroAware: evaluate(trustedPlan, targets), micro: microEval(trustedPlan, profile.input) }
+          : null,
+      };
+    }
+    let microPref: Record<string, any> | undefined;
+    if (MICRO_PREF) {
+      const goals = planMicronutrientGoals(metrics.micronutrientTargets);
+      const service = { ...base, nutritionTargets: targets, servingOptions: SERVING_OPTIONS };
+      const side = (plan: PlannedDay[], planMs: number) => ({
+        planMs, macroAware: evaluate(plan, targets), micro: microPrefEval(plan, goals),
+      });
+      const ta = Date.now();
+      const before = buildMealPlan(service);
+      const tb = Date.now();
+      const after = buildMealPlan({
+        ...service, micronutrientGoals: goals,
+        micronutrientKnownFirst: KNOWN_FIRST, micronutrientKnownFirstSlack: KNOWN_FIRST_SLACK, micronutrientDiagnostics: knownFirstDiagnostics.after,
+        ...(stepSevenOnly ? { micronutrientCandidates: candidates.map((list) => splitMicronutrientRich(list).rich) } : {}),
+      });
+      const tc = Date.now();
+      const ids = (plan: PlannedDay[]) => plan.flatMap((d) => d.items.map((i) => `${i.recipe.id}x${i.servings}`));
+      const afterIds = ids(after);
+      microPref = {
+        goals,
+        candidatesWithEstimate: candidates.flat().filter((r) => r.estimatedMicronutrients).length,
+        itemsChanged: ids(before).filter((id, k) => afterIds[k] !== id).length,
+        before: side(before, tb - ta),
+        after: side(after, tc - tb),
+      };
+      if (SIDE_FOODS) {
+        const reserved = reserveTargets(targets);
+        const dishKcal = dishCalories(metrics.targetDailyCalories);
+        const sideCandidates = await Promise.all(
+          layout.map((spec) => fetchSlot(spec, { dailyCalories: dishKcal, targets: reserved })),
+        );
+        const td = Date.now();
+        const dishInput = {
+          ...service,
+          targetDailyCalories: dishKcal,
+          nutritionTargets: reserved,
+          micronutrientKnownFirst: KNOWN_FIRST, micronutrientKnownFirstSlack: KNOWN_FIRST_SLACK,
+          candidates: stepSevenOnly ? sideCandidates.map((list) => splitMicronutrientRich(list).usual) : sideCandidates,
+          micronutrientGoals: goals,
+          ...(stepSevenOnly ? { micronutrientCandidates: sideCandidates.map((list) => splitMicronutrientRich(list).rich) } : {}),
+        };
+        const dishPlanUsual = buildMealPlan({ ...dishInput, micronutrientDiagnostics: knownFirstDiagnostics.dishes });
+        const foods = allowedSideFoods({ dietary: DIETARY, excludedIngredients: EXCLUDED }, sideFoodTable(SIDE_FOOD_TABLE));
+        const upperLimits = sideFoodUpperLimits(metrics.micronutrientTargets);
+        let dishPlan = dishPlanUsual;
+        if (MERGE_KNOWN) {
+          // ch.118: the service's functions (buildKnownPlan, mergeKnownDays, sideDayCheck).
+          mergeStats.plans += 1;
+          mergeStats.days += dishPlanUsual.length;
+          const known = buildKnownPlan(dishInput, dishPlanUsual);
+          if (!known) mergeStats.knownPlanFailed += 1;
+          dishPlan = mergeKnownDays(dishPlanUsual, known, sideDayCheck({
+            dailyCalories: metrics.targetDailyCalories, targets, goals, upperLimits, foods,
+          }), mergeStats, (dishInput as { cuisines?: readonly string[] }).cuisines ?? []);
+        }
+        const usage = new Map<string, number>();
+        const choices: Array<ReturnType<typeof chooseSideFoods>> = [];
+        const alternatives: string[][] = [];
+        const altDiag: SideDiagnosis[] = [];
+        const withSides: PlannedDay[] = dishPlan.map((day) => {
+          const context = {
+            dishes: day.items.map(itemAsEaten),
+            dailyCalories: metrics.targetDailyCalories,
+            targets, goals, upperLimits, foods, adjustOther: SIDE_ALT_ADJUST,
+          };
+          const choice = chooseSideFoods({ ...context, usage });
+          choices.push(choice);
+          if (SIDE_DAY_DUMP) {
+            sideDayDump.push({
+              profile: profile.key, dayIndex: day.dayIndex,
+              dishes: context.dishes.map((r) => ({
+                id: r.id, calories: r.calories, nutrition: r.nutrition, nutritionPdv: r.nutritionPdv,
+                estimatedMicronutrients: r.estimatedMicronutrients,
+              })),
+              dailyCalories: context.dailyCalories, targets, goals, upperLimits,
+              usageBefore: Object.fromEntries(usage),
+              chosen: choice.sides.map((x) => `${x.food.key}x${x.portions}`),
+              shortfallBefore: choice.shortfallBefore, shortfallAfter: choice.shortfallAfter,
+              penalty: choice.penalty, withinTolerance: choice.withinTolerance,
+            });
+          }
+          for (const stored of storeSideFoods(choice.sides, context)) {
+            alternatives.push((stored.alternatives ?? []).map((a) => `${stored.key}>${a.key}x${a.portions}${a.adjust ? `+${a.adjust.key}x${a.adjust.portions}` : ''}`));
+          }
+          if (SIDE_ALT_DIAG) choice.sides.forEach((_, k) => altDiag.push(diagnoseSide(context, choice.sides, k)));
+          for (const s of choice.sides) usage.set(s.food.key, (usage.get(s.food.key) ?? 0) + 1);
+          const total = day.totalCalories + choice.calories;
+          return {
+            ...day,
+            targetCalories: metrics.targetDailyCalories,
+            totalCalories: total,
+            deviationPct: Math.round(((total - metrics.targetDailyCalories) / metrics.targetDailyCalories) * 10000) / 100,
+            withinTolerance: choice.withinTolerance,
+            items: [
+              ...day.items,
+              ...choice.sides.map((s, k) => ({
+                position: day.items.length + k, slot: day.items[0].slot, targetCalories: 0, score: 0,
+                recipe: sideFoodRecipe(s.food, s.portions), servings: 1,
+              })),
+            ],
+          };
+        });
+        const te = Date.now();
+        microPref.side = {
+          ...side(withSides, te - td),
+          dishesOnly: side(dishPlan, te - td),
+          // ch.118: rank score of the dishes (higher = suits the person better) and repeated names.
+          meanDishScore: dishPlan.flatMap((d) => d.items).reduce((t, i) => t + i.score, 0) / dishPlan.flatMap((d) => d.items).length,
+          cuisineDishes: dishPlan.flatMap((d) => d.items).filter((i) => CUISINES.some((c) => i.recipe.cuisines?.includes(c))).length,
+          repeatedNames: (() => {
+            const keys = dishPlan.flatMap((d) => d.items.map((i) => recipeNameKey(i.recipe.name)));
+            return keys.length - new Set(keys).size;
+          })(),
+          allowedFoods: foods.length,
+          sideCalories: choices.map((c) => Math.round(c.calories)),
+          sideFoods: choices.map((c) => c.sides.map((s) => `${s.food.key}x${s.portions}`)),
+          shortfallDishes: choices.map((c) => c.shortfallBefore),
+          shortfallWithSides: choices.map((c) => c.shortfallAfter),
+          daysWithoutSide: choices.filter((c) => c.sides.length === 0).length,
+          maxDaysOneFood: Math.max(0, ...usage.values()),
+          alternatives,
+          ...(SIDE_ALT_DIAG ? { altDiag } : {}),
+        };
+      }
+    }
     const calorieOnly = buildMealPlan(base);
     const result = {
       key: profile.key,
@@ -513,6 +1261,8 @@ async function main() {
       planRecipeIds: macroPlan.flatMap((d) => d.items.map((i) => i.recipe.id)),
       candidateProtein: DAY_DETAIL ? candidateProtein(candidates, layout) : undefined,
       macroAware: evaluate(macroPlan, targets),
+      micro,
+      microPref,
       calorieOnlyDaysAllOk: evaluate(calorieOnly, targets).daysOk.all,
       calorieOnlyEval: PORTIONS ? evaluate(calorieOnly, targets) : undefined,
       portions: PORTIONS
@@ -528,6 +1278,7 @@ async function main() {
                 cuisineItems: CUISINES.length ? cuisineItems(plan) : undefined,
                 macroAware: evaluate(plan, targets),
                 calorieOnly: evaluate(calorieOnlyPortions, targets),
+                rebalance: REBALANCE ? rebalanceCheck(plan, metrics.targetDailyCalories, targets) : undefined,
               }];
             }),
           )
@@ -537,9 +1288,39 @@ async function main() {
     const extra = PORTIONS
       ? ' | portions ' + Object.entries(result.portions as Record<string, any>).map(([k, v]) => `${k}=${v.macroAware.daysOk.all}/7 dev ${v.macroAware.meanAbsDeviationPct}%`).join(' ')
       : '';
+    if (microPref) {
+      console.log(`  microPref: daysOk ${microPref.before.macroAware.daysOk.all} -> ${microPref.after.macroAware.daysOk.all}, known dishes ${microPref.before.micro.knownItems} -> ${microPref.after.micro.knownItems}, changed ${microPref.itemsChanged}, ${microPref.after.planMs} ms`);
+    }
     console.log(`${profile.key} ${profile.input.goal} ${metrics.targetDailyCalories} kcal: ${result.macroAware.daysOk.all}/7 dev ${result.macroAware.meanAbsDeviationPct}% (calorie-only ${result.calorieOnlyDaysAllOk}/7)${extra}`);
   }
-  const summary = COMPARE_GRAMS
+  const previousSummary = (rows: Array<Record<string, any>>) => {
+    const totalDays = rows.length * DAYS;
+    const sides = ['first', 'secondBefore', 'secondUnguarded', 'secondAfter', 'thirdAfter', 'fourthAfter'] as const;
+    const out: Record<string, unknown> = { totalDays };
+    for (const k of sides) {
+      const days = rows.flatMap((r) => r[k].macroAware.deviationsPct as number[]);
+      out[k] = {
+        daysAllOk: rows.reduce((s, r) => s + r[k].macroAware.daysOk.all, 0),
+        daysAllWithFiber: rows.reduce((s, r) => s + r[k].macroAware.daysOk.allWithFiber, 0),
+        daysCalories: rows.reduce((s, r) => s + r[k].macroAware.daysOk.calories, 0),
+        meanAbsDeviationPct: Math.round((days.reduce((s, d) => s + Math.abs(d), 0) / days.length) * 100) / 100,
+        items: rows.reduce((s, r) => s + r[k].overlap.items, 0),
+        sameIdAsFirst: rows.reduce((s, r) => s + r[k].overlap.sameId, 0),
+        sameNameAsFirst: rows.reduce((s, r) => s + r[k].overlap.sameName, 0),
+        sameNameAsSecond: rows.reduce((s, r) => s + r[k].overlap.sameNameAsSecond, 0),
+        sameNameAsThird: rows.reduce((s, r) => s + r[k].overlap.sameNameAsThird, 0),
+        replacedDays: rows.reduce((s, r) => s + r[k].replacedDays.length, 0),
+        plansGuardRan: rows.filter((r) => r[k].guardRan).length,
+        plansIdenticalToFirst: rows.filter((r) => r[k].overlap.sameId === r[k].overlap.items).length,
+        slotsStrict: rows.reduce((s, r) => s + r[k].modes.filter((m: string) => m === 'strict').length, 0),
+        slotsRelaxed: rows.reduce((s, r) => s + r[k].modes.filter((m: string) => m === 'relaxed').length, 0),
+        plansWithFallback: k !== 'first' && k !== 'secondBefore' ? rows.filter((r) => r[k].modes.some((m: string) => m !== 'avoid-previous')).length : undefined,
+        meanMs: k === 'first' ? undefined : Math.round(rows.reduce((s, r) => s + r[k].ms, 0) / rows.length),
+      };
+    }
+    return out;
+  };
+  const summary = PREVIOUS_PLAN ? previousSummary(results as Array<Record<string, any>>) : COMPARE_GRAMS
     ? (['pdvPlanScoredPdv', 'pdvPlanScoredGrams', 'gramsPlanScoredGrams'] as const).reduce(
         (acc, k) => {
           const days = results.reduce((s, r) => s + ((r as Record<string, any>)[k].daysOk.all as number), 0);
@@ -572,12 +1353,30 @@ async function main() {
           sameNameRepeatItems: sum((r) => r.macroAware.sameNameRepeats),
           candidateSameNameRepeats: sum((r) => r.candidateSameNameRepeats),
           portions: PORTIONS ? portionSummary(rows, totalDays) : undefined,
+          // Chapter 98 (advice only): data coverage and days that get the advice.
+          fiberSugar: {
+            items: sum((r) => r.macroAware.fiberSugar.items),
+            itemsWithFiber: sum((r) => r.macroAware.fiberSugar.itemsWithFiber),
+            itemsWithSugar: sum((r) => r.macroAware.fiberSugar.itemsWithSugar),
+            daysWithFiber: sum((r) => r.macroAware.fiberSugar.daysWithFiber),
+            daysWithSugar: sum((r) => r.macroAware.fiberSugar.daysWithSugar),
+            daysMoreFiber: sum((r) => r.macroAware.fiberSugar.daysMoreFiber),
+            daysLessSugar: sum((r) => r.macroAware.fiberSugar.daysLessSugar),
+            totalDays,
+          },
+          rebalance: REBALANCE ? rebalanceSummary(rows) : undefined,
+          micro: MICRO_CHECK ? microSummary(rows, totalDays) : undefined,
+          microPref: MICRO_PREF ? microPrefSummary(rows, totalDays) : undefined,
         };
       })();
   if (summary) console.log(JSON.stringify(summary));
-  const output = { generatedUtc: new Date().toISOString(), seed: SEED, activityMultipliers: LEGACY_ACTIVITY ? 'legacy' : 'ch86', proteinRule: LEGACY_PROTEIN ? 'legacy' : CH87_PROTEIN ? 'ch87' : 'ch88', macroAwareRetrieval: MACRO_AWARE, compareGrams: COMPARE_GRAMS, excludedIngredients: EXCLUDED, dietary: DIETARY, cuisines: CUISINES, cuisinePlanner: CUISINES.length ? CUISINE_PLANNER : undefined, maxCookMinutes: MAX_MINUTES, portions: PORTIONS, servingOptions: PORTIONS ? SERVING_OPTIONS : undefined, servingGrid: PORTIONS ? SERVING_GRID : undefined, summary, days: DAYS, mealsPerDay: MEALS, candidatesPerSlot: CANDIDATES_PER_SLOT, profiles: results };
+  const output = { generatedUtc: new Date().toISOString(), seed: SEED, activityMultipliers: LEGACY_ACTIVITY ? 'legacy' : 'ch86', proteinRule: LEGACY_PROTEIN ? 'legacy' : CH87_PROTEIN ? 'ch87' : 'ch88', macroAwareRetrieval: MACRO_AWARE, fiberTarget: FIBER_TARGET, compareGrams: COMPARE_GRAMS, microCheck: MICRO_CHECK, microPref: MICRO_PREF, previousPlan: PREVIOUS_PLAN, microRich: MICRO_RICH, microRichMode: MICRO_RICH ? MICRO_RICH_MODE : undefined, sideFoodTable: SIDE_FOODS ? SIDE_FOOD_TABLE : undefined, sideAltAdjust: SIDE_FOODS ? SIDE_ALT_ADJUST : undefined, excludedIngredients: EXCLUDED, dietary: DIETARY, cuisines: CUISINES, cuisinePlanner: CUISINES.length ? CUISINE_PLANNER : undefined, maxCookMinutes: MAX_MINUTES, portions: PORTIONS, servingOptions: PORTIONS ? SERVING_OPTIONS : undefined, servingGrid: PORTIONS ? SERVING_GRID : undefined, summary, days: DAYS, mealsPerDay: MEALS, candidatesPerSlot: CANDIDATES_PER_SLOT, profiles: results };
   const file = join(__dirname, '..', '..', 'Report', 'report_assets', OUTPUT_NAME);
   writeFileSync(file, JSON.stringify(output, null, 2), 'utf8');
+  if (SIDE_DAY_DUMP) {
+    writeFileSync(join(__dirname, '..', '..', 'Report', 'report_assets', SIDE_DAY_DUMP),
+      JSON.stringify({ seed: SEED, sideFoodTable: SIDE_FOOD_TABLE, days: sideDayDump }), 'utf8');
+  }
   console.log('Saved', file);
 }
 

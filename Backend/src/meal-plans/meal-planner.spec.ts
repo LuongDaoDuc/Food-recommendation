@@ -1,11 +1,17 @@
-import { RecipeSummary } from '../ml/ml.types';
+import { ESTIMATED_MICRONUTRIENTS, EstimatedMicronutrient, RecipeSummary } from '../ml/ml.types';
 import {
   buildMealPlan,
   calorieFit,
   chooseReplacement,
   dayPenalty,
+  hasMicronutrients,
   InsufficientCandidatesError,
   isServingOption,
+  itemAsEaten,
+  knownMicronutrients,
+  micronutrientShortfall,
+  splitMicronutrientRich,
+  missesNewTarget,
   scaleRecipe,
   SERVING_OPTIONS,
   servingAllowed,
@@ -13,14 +19,20 @@ import {
   nutrientsFromPdv,
   nutritionPenalty,
   offTargets,
+  rebalanceServings,
   pdvForStorage,
   recipeNutrients,
   recipeNameKey,
   RELAXED_CATEGORIES,
   SLOT_CATEGORIES,
   slotLayout,
+  sumNutrients,
   summarizeNutrients,
   targetMacroShares,
+  targetPenalty,
+  type KnownFirstDiagnostics,
+  buildKnownPlan,
+  mergeKnownDays,
 } from './meal-planner';
 
 function recipe(id: number, calories: number | null, protein = 20): RecipeSummary {
@@ -576,5 +588,472 @@ describe('portions (chapter 52)', () => {
     expect(pick).toMatchObject({ servings: 2 });
     const plain = chooseReplacement([recipe(1, 400)], 800, 1200, 2000, new Set());
     expect(plain).toMatchObject({ servings: 1 });
+  });
+});
+
+describe('rebalanceServings (ch.94)', () => {
+  const day = (servings: number[]) => [
+    { recipe: recipe(1, 500), servings: servings[0] },
+    { recipe: recipe(2, 700), servings: servings[1] },
+    { recipe: recipe(3, 600), servings: servings[2] },
+  ];
+  const total = (servings: number[]) => servings[0] * 500 + servings[1] * 700 + servings[2] * 600;
+
+  it("brings the user's example back to 1800 kcal with quarter servings", () => {
+    // Breakfast raised from 1 to 2 servings: 1000 + 700 + 600 = 2300 kcal.
+    const chosen = rebalanceServings(day([2, 1, 1]), 0, 1800, undefined);
+    expect(chosen[0]).toBe(2);
+    expect(Math.abs(total(chosen) - 1800) / 1800).toBeLessThanOrEqual(0.05);
+    expect(chosen.slice(1).every((s) => s < 1)).toBe(true);
+  });
+
+  it('raises the other dishes when a dish is lowered', () => {
+    const chosen = rebalanceServings(day([0.25, 1, 1]), 0, 1800, undefined);
+    expect(chosen[0]).toBe(0.25);
+    expect(Math.abs(total(chosen) - 1800) / 1800).toBeLessThanOrEqual(0.05);
+  });
+
+  it('changes nothing when the day is already on target', () => {
+    expect(rebalanceServings(day([1, 1, 1]), 0, 1800, undefined)).toEqual([1, 1, 1]);
+  });
+
+  it('keeps dishes without calories and the dish the user set', () => {
+    const items = [...day([2, 1, 1]), { recipe: recipe(4, null), servings: 1.5 }];
+    const chosen = rebalanceServings(items, 0, 1800, undefined);
+    expect(chosen[0]).toBe(2);
+    expect(chosen[3]).toBe(1.5);
+  });
+
+  it('gets as close as the portions allow when the target cannot be reached', () => {
+    // 2 servings of 2000 kcal alone are past 1800: the others go to the smallest portion.
+    const items = [{ recipe: recipe(1, 2000), servings: 2 }, ...day([1, 1, 1]).slice(1)];
+    expect(rebalanceServings(items, 0, 1800, undefined)).toEqual([2, 0.25, 0.25]);
+  });
+
+  it('only uses the allowed portions and is fast enough for six meals', () => {
+    const items = Array.from({ length: 6 }, (_, i) => ({ recipe: recipe(i + 1, 300 + i * 40), servings: 1 }));
+    items[0].servings = 2;
+    const started = Date.now();
+    const chosen = rebalanceServings(items, 0, 2000, undefined);
+    expect(Date.now() - started).toBeLessThan(2000);
+    for (const s of chosen) expect([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]).toContain(s);
+    const eaten = chosen.reduce((sum, s, i) => sum + s * (300 + i * 40), 0);
+    expect(Math.abs(eaten - 2000) / 2000).toBeLessThanOrEqual(0.05);
+  });
+
+  it('uses the nutrition targets when they are given', () => {
+    const targets = {
+      proteinG: { min: 60, max: 120 }, fatG: { min: 0, max: 1000 }, carbohydrateG: { min: 0, max: 1000 },
+      saturatedFatMaxG: 1000, sodiumMaxMg: 100000,
+    };
+    // protein_pdv 20 = 10 g per serving; the planner penalty must not get worse than without adjusting.
+    const items = day([2, 1, 1]);
+    const chosen = rebalanceServings(items, 0, 1800, targets);
+    const eaten = (servings: number[]) => items.map((item, i) => scaleRecipe(item.recipe, servings[i]));
+    expect(dayPenalty(eaten(chosen), 1800, targets)).toBeLessThanOrEqual(dayPenalty(eaten([2, 1, 1]), 1800, targets));
+  });
+});
+
+describe('micronutrients, a secondary preference (ch.102)', () => {
+  const target = 2000;
+  /** Every one of the 12 nutrients at `share` of a goal of 100 per serving. */
+  const withMicros = (r: RecipeSummary, share: number): RecipeSummary => ({
+    ...r,
+    estimatedMicronutrients: {
+      source: 'usda_fdc_estimate',
+      perServing: Object.fromEntries(ESTIMATED_MICRONUTRIENTS.map((key) => [key, 100 * share])) as Record<
+        EstimatedMicronutrient,
+        number | null
+      >,
+    },
+  });
+  const goals = Object.fromEntries(ESTIMATED_MICRONUTRIENTS.map((key) => [key, 100]));
+
+  it('counts only recipes with an estimate, and scales it with the portion', () => {
+    const rich = withMicros(recipe(1, 500), 0.5);
+    expect(hasMicronutrients(rich)).toBe(true);
+    expect(hasMicronutrients(recipe(2, 500))).toBe(false);
+    expect(knownMicronutrients([rich, recipe(2, 500)]).known).toBe(1);
+    expect(micronutrientShortfall([rich, recipe(2, 500)], goals)).toBeCloseTo(0.5, 10);
+    expect(micronutrientShortfall([scaleRecipe(rich, 2)], goals)).toBe(0);
+    expect(micronutrientShortfall([withMicros(recipe(3, 500), 3)], goals)).toBe(0); // no reward above 100 %
+    expect(micronutrientShortfall([recipe(2, 500)], goals)).toBe(1);
+    expect(micronutrientShortfall([rich], {})).toBe(0);
+  });
+
+  it('a nutrient the matched foods do not give counts as 0', () => {
+    const partial = withMicros(recipe(1, 500), 1);
+    partial.estimatedMicronutrients!.perServing.vitaminD = null;
+    expect(micronutrientShortfall([partial], goals)).toBeCloseTo(1 / 12, 10);
+  });
+
+  it('prefers a dish with an estimate when the day meets its targets as well', () => {
+    // With realistic list sizes adjacent ranks differ by little (score floor 0.25).
+    const candidates = [
+      [recipe(1, 500), recipe(2, 505), withMicros(recipe(3, 500), 0.4), ...range(10, 17, () => 500)],
+      [recipe(4, 800)],
+      [recipe(5, 700)],
+    ];
+    const [plain] = buildMealPlan({ targetDailyCalories: target, days: 1, mealsPerDay: 3, candidates });
+    const [day] = buildMealPlan({
+      targetDailyCalories: target, days: 1, mealsPerDay: 3, candidates, micronutrientGoals: goals,
+    });
+    expect(plain.items[0].recipe.id).toBe(1);
+    expect(day.items.map((item) => item.recipe.id)).toEqual([3, 4, 5]);
+    expect(day.withinTolerance).toBe(true);
+  });
+
+  it('never trades a target for vitamins and minerals', () => {
+    // The rich dish would put the day 25 % over its calories.
+    const candidates = [
+      [recipe(1, 500), withMicros(recipe(3, 1000), 1)],
+      [recipe(4, 800)],
+      [recipe(5, 700)],
+    ];
+    const [day] = buildMealPlan({
+      targetDailyCalories: target, days: 1, mealsPerDay: 3, candidates, micronutrientGoals: goals,
+    });
+    expect(day.items[0].recipe.id).toBe(1);
+  });
+
+  it('keeps the score floor of the balancing steps', () => {
+    // 40 candidates: the rich one ranks last, far below the chosen dish.
+    const breakfast = [...range(1, 39, () => 500), withMicros(recipe(100, 1200), 1)];
+    const [day] = buildMealPlan({
+      targetDailyCalories: target, days: 1, mealsPerDay: 3,
+      candidates: [breakfast, [recipe(200, 800)], [recipe(300, 700)]],
+      micronutrientGoals: goals,
+    });
+    expect(day.items[0].recipe.id).toBe(1);
+  });
+
+  it('ch.118: replaces a dish without an estimate first, even when the shortfall does not drop', () => {
+    // Lunch alone meets every goal, so the usual swaps see no gain in dish 3.
+    const candidates = [
+      [recipe(1, 500), recipe(2, 505), withMicros(recipe(3, 500), 0.01), ...range(10, 17, () => 500)],
+      [withMicros(recipe(4, 800), 1)],
+      [recipe(5, 700)],
+    ];
+    const base = { targetDailyCalories: target, days: 1, mealsPerDay: 3, candidates, micronutrientGoals: goals };
+    const diagnostics: KnownFirstDiagnostics = { dishesLeft: 0, reasons: {} };
+    const [usual] = buildMealPlan({ ...base, micronutrientDiagnostics: diagnostics });
+    expect(usual.items.map((item) => item.recipe.id)).toEqual([1, 4, 5]);
+    // Dish 1 could be replaced under every rule; dinner has no candidate with an estimate.
+    expect(diagnostics).toEqual({ dishesLeft: 2, reasons: { passesAllRules: 1, noEstimateAboveScoreFloor: 1 } });
+    const [day] = buildMealPlan({ ...base, micronutrientKnownFirst: true });
+    expect(day.items.map((item) => item.recipe.id)).toEqual([3, 4, 5]);
+    expect(day.withinTolerance).toBe(true);
+  });
+
+  it('ch.118: never trades a target to replace a dish without an estimate', () => {
+    const candidates = [
+      [recipe(1, 500), withMicros(recipe(3, 1000), 1)],
+      [recipe(4, 800)],
+      [recipe(5, 700)],
+    ];
+    const [day] = buildMealPlan({
+      targetDailyCalories: target, days: 1, mealsPerDay: 3, candidates, micronutrientGoals: goals,
+      micronutrientKnownFirst: true,
+    });
+    expect(day.items[0].recipe.id).toBe(1);
+  });
+
+  describe('ch.118: days of a plan with estimates (mergeKnownDays)', () => {
+    const candidates = [
+      [...range(1, 6, () => 500), withMicros(recipe(101, 500), 0.2), withMicros(recipe(102, 500), 0.2), withMicros(recipe(103, 500), 0.2)],
+      [...range(11, 6, () => 800), withMicros(recipe(111, 800), 0.2), withMicros(recipe(112, 800), 0.2), withMicros(recipe(113, 800), 0.2)],
+      [...range(21, 6, () => 700), withMicros(recipe(121, 700), 0.2), withMicros(recipe(122, 700), 0.2), withMicros(recipe(123, 700), 0.2)],
+    ];
+    const input = { targetDailyCalories: target, days: 2, mealsPerDay: 3, candidates };
+    const ids = (days: { items: { recipe: RecipeSummary }[] }[]) => days.map((d) => d.items.map((i) => i.recipe.id));
+    const always = { meets: () => true, accept: () => undefined };
+
+    it('builds the plan from dishes with an estimate, leaving out the usual dishes', () => {
+      const usual = buildMealPlan(input);
+      const known = buildKnownPlan(input, usual)!;
+      expect(known.flatMap((d) => d.items).every((i) => hasMicronutrients(i.recipe))).toBe(true);
+      const usualIds = new Set(ids(usual).flat());
+      expect(ids(known).flat().some((id) => usualIds.has(id))).toBe(false);
+      // a meal without any candidate with an estimate (and no rich ones): no plan
+      expect(buildKnownPlan({ ...input, candidates: [candidates[0], range(11, 6, () => 800), candidates[2]] }, usual)).toBeNull();
+    });
+
+    it('takes a day only when it has more dishes with an estimate and the finished day meets the targets', () => {
+      const usual = buildMealPlan(input);
+      const known = buildKnownPlan(input, usual);
+      const stats = { daysTaken: 0, rejected: { notMoreKnown: 0, cuisine: 0, duplicate: 0, targets: 0 } };
+      expect(ids(mergeKnownDays(usual, known, always, stats))).toEqual(ids(known!));
+      expect(stats.daysTaken).toBe(2);
+      // the check refuses day 2: it stays the usual one
+      const accepted: number[] = [];
+      const check = { meets: (day: { dayIndex: number }) => day.dayIndex === 0, accept: (day: { dayIndex: number }) => accepted.push(day.dayIndex) };
+      const stats2 = { daysTaken: 0, rejected: { notMoreKnown: 0, cuisine: 0, duplicate: 0, targets: 0 } };
+      const merged = mergeKnownDays(usual, known, check, stats2);
+      expect(ids(merged)).toEqual([ids(known!)[0], ids(usual)[1]]);
+      expect(stats2.rejected.targets).toBe(1);
+      expect(accepted).toEqual([0, 1]); // every kept day is recorded, in order
+      // no plan with estimates: the usual plan
+      expect(mergeKnownDays(usual, null, always)).toEqual(usual);
+    });
+
+    it('keeps at least as many dishes of the chosen cuisines', () => {
+      const usual = buildMealPlan(input);
+      const known = buildKnownPlan(input, usual)!;
+      // the usual day 1 has a dish of the chosen cuisine, the day with estimates none
+      const tagged = [{ ...usual[0], items: usual[0].items.map((i, k) => (k === 0 ? { ...i, recipe: { ...i.recipe, cuisines: ['italian'] } } : i)) }, usual[1]];
+      const stats = { daysTaken: 0, rejected: { notMoreKnown: 0, cuisine: 0, duplicate: 0, targets: 0 } };
+      const merged = mergeKnownDays(tagged, known, always, stats, ['italian']);
+      expect(merged[0]).toBe(tagged[0]);
+      expect(merged[1]).toBe(known[1]);
+      expect(stats.rejected.cuisine).toBe(1);
+    });
+
+    it('never repeats a dish of another day', () => {
+      const usual = buildMealPlan(input);
+      const known = buildKnownPlan(input, usual)!;
+      // day 2 of the usual plan holds a dish of known day 1
+      const clash = [usual[0], { ...usual[1], items: [{ ...usual[1].items[0], recipe: known[0].items[0].recipe }, ...usual[1].items.slice(1)] }];
+      const stats = { daysTaken: 0, rejected: { notMoreKnown: 0, cuisine: 0, duplicate: 0, targets: 0 } };
+      const merged = mergeKnownDays(clash, known, always, stats);
+      expect(stats.rejected.duplicate).toBe(1);
+      const all = merged.flatMap((d) => d.items.map((i) => i.recipe.id));
+      expect(new Set(all).size).toBe(all.length);
+    });
+  });
+
+  it('changes nothing when no candidate has an estimate', () => {
+    const candidates = [range(1, 10, () => 500), range(20, 10, () => 800), range(40, 10, () => 700)];
+    const plain = buildMealPlan({ targetDailyCalories: target, days: 3, mealsPerDay: 3, candidates });
+    const withGoals = buildMealPlan({
+      targetDailyCalories: target, days: 3, mealsPerDay: 3, candidates, micronutrientGoals: goals,
+    });
+    expect(withGoals).toEqual(plain);
+  });
+
+  it('leaves every day at least as close to its targets, other days included', () => {
+    // Deterministic pseudo-random candidates; one in three has an estimate.
+    let seed = 7;
+    const next = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    let id = 0;
+    const slot = (kcal: number) => Array.from({ length: 60 }, () => {
+      id += 1;
+      const r: RecipeSummary = {
+        ...recipe(id, Math.round(kcal * (0.6 + 0.8 * next()))),
+        nutrition: {
+          calories: 0, proteinG: 5 + 40 * next(), fatG: 5 + 30 * next(), carbohydrateG: 10 + 80 * next(),
+          saturatedFatG: 2 + 10 * next(), sodiumMg: 100 + 900 * next(), fiberG: 1 + 10 * next(),
+          sugarG: null, cholesterolMg: null, source: 'foodcom_grams',
+        } as RecipeSummary['nutrition'],
+      };
+      return next() < 1 / 3 ? withMicros(r, next()) : r;
+    });
+    const candidates = [slot(500), slot(800), slot(700)];
+    const nutritionTargets = {
+      // Wide enough for most days to be on target, so swaps have room.
+      proteinG: { min: 40, max: 150 }, fatG: { min: 20, max: 110 }, carbohydrateG: { min: 60, max: 300 },
+      saturatedFatMaxG: 30, sodiumMaxMg: 2600, fiberMinG: 12,
+    };
+    const base = {
+      targetDailyCalories: target, days: 7, mealsPerDay: 3, candidates, nutritionTargets,
+      servingOptions: SERVING_OPTIONS,
+    };
+    const plain = buildMealPlan(base);
+    const preferred = buildMealPlan({ ...base, micronutrientGoals: goals });
+    const penalty = (day: (typeof plain)[number]) =>
+      targetPenalty(day.items.map(itemAsEaten), target, nutritionTargets);
+    preferred.forEach((day, i) => expect(penalty(day)).toBeLessThanOrEqual(penalty(plain[i]) + 1e-9));
+    const known = (days: typeof plain) =>
+      days.reduce((sum, day) => sum + knownMicronutrients(day.items.map(itemAsEaten)).known, 0);
+    expect(known(preferred)).toBeGreaterThan(known(plain));
+  });
+
+  it('keeps a dish of a favourite cuisine in one', () => {
+    const italian = { ...recipe(1, 500), cuisines: ['italian'] };
+    const candidates = [
+      [italian, withMicros(recipe(3, 500), 1)],
+      [recipe(4, 800)],
+      [recipe(5, 700)],
+    ];
+    const [day] = buildMealPlan({
+      targetDailyCalories: target, days: 1, mealsPerDay: 3, candidates,
+      cuisines: ['italian'], micronutrientGoals: goals,
+    });
+    expect(day.items[0].recipe.id).toBe(1);
+  });
+
+  it('never swaps the dish of one chosen cuisine for a dish of another', () => {
+    const vietnamese = { ...recipe(1, 500), cuisines: ['vietnamese'] };
+    const korean = withMicros({ ...recipe(3, 500), cuisines: ['korean'] }, 1);
+    const candidates = [
+      [vietnamese, korean],
+      [{ ...recipe(4, 800), cuisines: ['korean'] }],
+      [recipe(5, 700)],
+    ];
+    const [day] = buildMealPlan({
+      targetDailyCalories: target, days: 1, mealsPerDay: 3, candidates,
+      cuisines: ['vietnamese', 'korean'], micronutrientGoals: goals,
+    });
+    expect(day.items[0].recipe.id).toBe(1);
+    // Control: a dish of the same cuisine with an estimate is still taken.
+    const [same] = buildMealPlan({
+      targetDailyCalories: target, days: 1, mealsPerDay: 3,
+      candidates: [[vietnamese, { ...korean, cuisines: ['vietnamese'] }], candidates[1], candidates[2]],
+      cuisines: ['vietnamese', 'korean'], micronutrientGoals: goals,
+    });
+    expect(same.items[0].recipe.id).toBe(3);
+  });
+});
+
+describe('micronutrient-rich candidates offered in step 7 only (ch.110)', () => {
+  const target = 2000;
+  const withMicros = (r: RecipeSummary, share: number): RecipeSummary => ({
+    ...r,
+    estimatedMicronutrients: {
+      source: 'usda_fdc_estimate',
+      perServing: Object.fromEntries(ESTIMATED_MICRONUTRIENTS.map((key) => [key, 100 * share])) as Record<
+        EstimatedMicronutrient,
+        number | null
+      >,
+    },
+  });
+  const goals = Object.fromEntries(ESTIMATED_MICRONUTRIENTS.map((key) => [key, 100]));
+  // The best-ranked breakfasts are far from 500 kcal, so the dish taken ranks lower
+  // and a rich candidate at the end of the list is within the score floor.
+  const usual = [[...range(1, 8, () => 250), ...range(9, 4, () => 500)], range(20, 12, () => 800), range(40, 12, () => 700)];
+  const rich = [[{ ...withMicros(recipe(90, 500), 0.4), micronutrientRich: true }], [], []];
+
+  it('splits the marked recipes from the usual ones', () => {
+    const { usual: kept, rich: extra } = splitMicronutrientRich([...usual[0], ...rich[0]]);
+    expect(kept.map((r) => r.id)).toEqual(usual[0].map((r) => r.id));
+    expect(extra.map((r) => r.id)).toEqual([90]);
+  });
+
+  it('plans steps 1-6 from the usual candidates alone, and step 7 may take a rich one', () => {
+    const plain = buildMealPlan({ targetDailyCalories: target, days: 2, mealsPerDay: 3, candidates: usual });
+    const unchanged = buildMealPlan({
+      targetDailyCalories: target, days: 2, mealsPerDay: 3, candidates: usual, micronutrientCandidates: rich,
+    });
+    expect(unchanged).toEqual(plain); // no goals: no step 7, the extra list is not used
+    const [day] = buildMealPlan({
+      targetDailyCalories: target, days: 1, mealsPerDay: 3, candidates: usual,
+      micronutrientCandidates: rich, micronutrientGoals: goals,
+    });
+    expect(day.items.map((item) => item.recipe.id)).toContain(90);
+    expect(day.withinTolerance).toBe(true);
+  });
+
+  it('never trades a target for a rich candidate', () => {
+    const tooBig = [[{ ...withMicros(recipe(91, 1000), 1), micronutrientRich: true }], [], []];
+    const [day] = buildMealPlan({
+      targetDailyCalories: target, days: 1, mealsPerDay: 3, candidates: usual,
+      micronutrientCandidates: tooBig, micronutrientGoals: goals,
+    });
+    expect(day.items.map((item) => item.recipe.id)).not.toContain(91);
+  });
+});
+
+describe('step 7 keeps every target a day meets (ch.109)', () => {
+  const targets = {
+    proteinG: { min: 0, max: 1000 }, fatG: { min: 0, max: 1000 }, carbohydrateG: { min: 0, max: 1000 },
+    saturatedFatMaxG: 1000, sodiumMaxMg: 2000, fiberMinG: 30,
+  };
+  const dish = (id: number, sodiumMg: number, fiberG: number | null): RecipeSummary => ({
+    ...recipe(id, 500),
+    nutrition: {
+      calories: 500, proteinG: 20, fatG: 20, carbohydrateG: 50, saturatedFatG: 5, sodiumMg, fiberG,
+      sugarG: null, cholesterolMg: null, source: 'foodcom_grams',
+    } as RecipeSummary['nutrition'],
+  });
+
+  it('flags a swap that leaves fibre a hair below its minimum, which the penalty tolerance lets through', () => {
+    const before = [dish(1, 500, 10), dish(2, 500, 10), dish(3, 500, 10)]; // fibre exactly 30
+    const after = [dish(4, 500, 10 - 1e-10), dish(2, 500, 10), dish(3, 500, 10)];
+    // Step 7 accepts a trial whose penalty is within 1e-9 of the day's; offTargets (shown by the API) is strict.
+    expect(targetPenalty(after, 1500, targets)).toBeLessThanOrEqual(targetPenalty(before, 1500, targets) + 1e-9);
+    expect(offTargets(sumNutrients(after)!, targets)).toEqual([{ nutrient: 'fiber', direction: 'below' }]);
+    expect(missesNewTarget(before, after, targets)).toBe(true);
+  });
+
+  it('step 7 does not swap in a dish that puts a met target a hair out of range', () => {
+    const goals = Object.fromEntries(ESTIMATED_MICRONUTRIENTS.map((key) => [key, 100]));
+    const rich: RecipeSummary = {
+      ...dish(4, 500, 10 - 1e-10),
+      estimatedMicronutrients: {
+        source: 'usda_fdc_estimate',
+        perServing: Object.fromEntries(ESTIMATED_MICRONUTRIENTS.map((k) => [k, 50])) as Record<
+          EstimatedMicronutrient, number | null>,
+      },
+    };
+    const base = {
+      targetDailyCalories: 1500, days: 1, mealsPerDay: 3, nutritionTargets: targets,
+      candidates: [[dish(1, 500, 10), rich], [dish(2, 500, 10)], [dish(3, 500, 10)]],
+    };
+    const [plain] = buildMealPlan(base);
+    const [day] = buildMealPlan({ ...base, micronutrientGoals: goals });
+    expect(plain.items[0].recipe.id).toBe(1);
+    expect(day.items[0].recipe.id).toBe(1);
+    expect(offTargets(sumNutrients(day.items.map(itemAsEaten))!, targets)).toEqual([]);
+  });
+
+  it('allows a swap that keeps every met target, or only fixes missed ones', () => {
+    const before = [dish(1, 1500, 10), dish(2, 500, 10), dish(3, 500, 10)];
+    expect(missesNewTarget(before, [dish(4, 500, 12), dish(2, 500, 10), dish(3, 500, 10)], targets)).toBe(false);
+    // Still over on sodium (missed before as well): not a new miss.
+    expect(missesNewTarget(before, [dish(4, 1400, 10), dish(2, 500, 10), dish(3, 500, 10)], targets)).toBe(false);
+    expect(missesNewTarget(before, before, undefined)).toBe(false);
+  });
+
+  it('counts fibre that becomes unknown as missed', () => {
+    const before = [dish(1, 500, 10), dish(2, 500, 10), dish(3, 500, 10)];
+    expect(missesNewTarget(before, [dish(4, 500, null), dish(2, 500, 10), dish(3, 500, 10)], targets)).toBe(true);
+  });
+
+  it('never leaves a day missing a target that the plan without step 7 meets', () => {
+    const goals = Object.fromEntries(ESTIMATED_MICRONUTRIENTS.map((key) => [key, 100]));
+    const nutritionTargets = {
+      proteinG: { min: 40, max: 150 }, fatG: { min: 20, max: 110 }, carbohydrateG: { min: 60, max: 300 },
+      saturatedFatMaxG: 30, sodiumMaxMg: 2600, fiberMinG: 25,
+    };
+    const key = (o: { nutrient: string; direction: string }) => `${o.nutrient}:${o.direction}`;
+    for (let seed0 = 1; seed0 <= 40; seed0 += 1) {
+      let seed = seed0;
+      const next = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+      let id = 0;
+      const slot = (kcal: number) => Array.from({ length: 40 }, (): RecipeSummary => {
+        id += 1;
+        const r: RecipeSummary = {
+          ...recipe(id, Math.round(kcal * (0.6 + 0.8 * next()))),
+          nutrition: {
+            calories: 0, proteinG: 5 + 40 * next(), fatG: 5 + 30 * next(), carbohydrateG: 10 + 80 * next(),
+            saturatedFatG: 2 + 10 * next(), sodiumMg: 100 + 900 * next(), fiberG: 1 + 12 * next(),
+            sugarG: null, cholesterolMg: null, source: 'foodcom_grams',
+          } as RecipeSummary['nutrition'],
+        };
+        if (next() >= 1 / 3) return r;
+        return {
+          ...r,
+          estimatedMicronutrients: {
+            source: 'usda_fdc_estimate',
+            perServing: Object.fromEntries(ESTIMATED_MICRONUTRIENTS.map((k) => [k, 100 * next()])) as Record<
+              EstimatedMicronutrient, number | null>,
+          },
+        };
+      });
+      const base = {
+        targetDailyCalories: 2000, days: 7, mealsPerDay: 3, nutritionTargets, servingOptions: SERVING_OPTIONS,
+        candidates: [slot(500), slot(800), slot(700)],
+      };
+      const plain = buildMealPlan(base);
+      const preferred = buildMealPlan({ ...base, micronutrientGoals: goals });
+      preferred.forEach((day, i) => {
+        const missed = (d: typeof day) => {
+          const n = sumNutrients(d.items.map(itemAsEaten))!;
+          return new Set(offTargets(n, nutritionTargets).map(key));
+        };
+        const was = missed(plain[i]);
+        const added = [...missed(day)].filter((k) => !was.has(k));
+        expect({ seed: seed0, day: i, added }).toEqual({ seed: seed0, day: i, added: [] });
+      });
+    }
   });
 });

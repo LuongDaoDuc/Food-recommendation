@@ -1079,5 +1079,645 @@
   "license": "CC BY 2.0",
   "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
   "pageUrl": "https://commons.wikimedia.org/wiki/File:Fresh_fruit_smoothie_preparation_with_assorted_fruits_on_a_table.jpg"
+ },
+ {
+  "slug": "sauce",
+  "phrases": [
+   "sauce",
+   "sauces"
+  ],
+  "file": "/dish-photos/sauce.jpg",
+  "title": "flat-lay-ginger-wasabi-soy-sauce-bowls-slate",
+  "author": "kayylane.kl",
+  "license": "CC BY 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+  "pageUrl": "https://www.flickr.com/photos/198620262@N03/53069135075",
+  "source": "flickr"
+ },
+ {
+  "slug": "tomato-sauce",
+  "phrases": [
+   "tomato sauce",
+   "spaghetti sauce",
+   "pasta sauce",
+   "marinara sauce",
+   "marinara"
+  ],
+  "file": "/dish-photos/tomato-sauce.jpg",
+  "title": "Tomato sauce cooking",
+  "author": "Bods",
+  "license": "CC BY-SA 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+  "pageUrl": "https://www.flickr.com/photos/54741099@N00/4957057514",
+  "source": "flickr"
+ },
+ {
+  "slug": "bbq-sauce",
+  "phrases": [
+   "barbecue sauce",
+   "bbq sauce",
+   "barbeque sauce"
+  ],
+  "file": "/dish-photos/bbq-sauce.jpg",
+  "title": "Apricot BBQ sauce (43129550532)",
+  "author": "Joey Doll",
+  "license": "CC BY 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Apricot_BBQ_sauce_(43129550532).jpg"
+ },
+ {
+  "slug": "salad",
+  "phrases": [
+   "salad",
+   "salads"
+  ],
+  "file": "/dish-photos/salad.jpg",
+  "title": "Fresh salad with arugula, cabbage and tomato in a glass bowl",
+  "author": "Horacio Cambeiro",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Fresh_salad_with_arugula,_cabbage_and_tomato_in_a_glass_bowl.jpg"
+ },
+ {
+  "slug": "casserole",
+  "phrases": [
+   "casserole",
+   "casseroles",
+   "bake",
+   "hotdish"
+  ],
+  "file": "/dish-photos/casserole.jpg",
+  "title": "Baked Ziti",
+  "author": "Lili from NY, United States",
+  "license": "CC BY 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Baked_Ziti.jpg"
+ },
+ {
+  "slug": "chicken",
+  "phrases": [
+   "chicken",
+   "chicken breasts",
+   "chicken breast",
+   "chicken thighs"
+  ],
+  "file": "/dish-photos/chicken.jpg",
+  "title": "Chicken and Zucchini dinner",
+  "author": "Infrogmation of New Orleans",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Chicken_and_Zucchini_dinner.jpg"
+ },
+ {
+  "slug": "pie",
+  "phrases": [
+   "pie",
+   "pies"
+  ],
+  "file": "/dish-photos/pie.jpg",
+  "title": "Creative shot apple pie",
+  "author": "Carissamia",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Creative_shot_apple_pie.jpg"
+ },
+ {
+  "slug": "dip",
+  "phrases": [
+   "dip",
+   "dips"
+  ],
+  "file": "/dish-photos/dip.jpg",
+  "title": "Kiwi Dip (cropped)",
+  "author": "Omelette flip",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Kiwi_Dip_(cropped).jpg"
+ },
+ {
+  "slug": "dressing",
+  "phrases": [
+   "dressing",
+   "salad dressing",
+   "vinaigrette"
+  ],
+  "file": "/dish-photos/dressing.jpg",
+  "title": "Salad Dressing-2 (23044326320)",
+  "author": "jules",
+  "license": "CC BY 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Salad_Dressing-2_(23044326320).jpg"
+ },
+ {
+  "slug": "bars",
+  "phrases": [
+   "bars",
+   "squares",
+   "bar"
+  ],
+  "file": "/dish-photos/bars.jpg",
+  "title": "Lemon bars",
+  "author": "Dracunculus",
+  "license": "Public domain",
+  "licenseUrl": "",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Lemon_bars.jpg"
+ },
+ {
+  "slug": "rice",
+  "phrases": [
+   "rice"
+  ],
+  "file": "/dish-photos/rice.jpg",
+  "title": "A bowl of rice",
+  "author": "Douglas Perkins",
+  "license": "CC0",
+  "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:A_bowl_of_rice.jpg"
+ },
+ {
+  "slug": "potatoes",
+  "phrases": [
+   "potatoes"
+  ],
+  "file": "/dish-photos/potatoes.jpg",
+  "title": "Roasted potatoes, carrots and sweet potatoes, home cooking in Brisbane, 2020",
+  "author": "Kgbo",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Roasted_potatoes,_carrots_and_sweet_potatoes,_home_cooking_in_Brisbane,_2020.jpg"
+ },
+ {
+  "slug": "sweet-potatoes",
+  "phrases": [
+   "sweet potatoes",
+   "yams"
+  ],
+  "file": "/dish-photos/sweet-potatoes.jpg",
+  "title": "Baking Sweet Potato Slices",
+  "author": "Alabama Extension",
+  "license": "CC0",
+  "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Baking_Sweet_Potato_Slices.jpg"
+ },
+ {
+  "slug": "pasta",
+  "phrases": [
+   "pasta"
+  ],
+  "file": "/dish-photos/pasta.jpg",
+  "title": "White Sauce Pasta served in an Aluminium foil container",
+  "author": "Dassurojitsd",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:White_Sauce_Pasta_served_in_an_Aluminium_foil_container.jpg"
+ },
+ {
+  "slug": "salsa",
+  "phrases": [
+   "salsa"
+  ],
+  "file": "/dish-photos/salsa.jpg",
+  "title": "Nachos and salsa at Amarillo Tikkurila",
+  "author": "JIP",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Nachos_and_salsa_at_Amarillo_Tikkurila.jpg"
+ },
+ {
+  "slug": "pudding",
+  "phrases": [
+   "pudding",
+   "puddings"
+  ],
+  "file": "/dish-photos/pudding.jpg",
+  "title": "Pudding With Raspberries and Whipped Cream",
+  "author": "Ilikefood at English Wikipedia",
+  "license": "Public domain",
+  "licenseUrl": "",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Pudding_With_Raspberries_and_Whipped_Cream.jpg"
+ },
+ {
+  "slug": "rolls",
+  "phrases": [
+   "rolls",
+   "buns",
+   "dinner rolls"
+  ],
+  "file": "/dish-photos/rolls.jpg",
+  "title": "Dinner rolls made from English Wikibooks recipe",
+  "author": "MarkTraceur",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Dinner_rolls_made_from_English_Wikibooks_recipe.jpg"
+ },
+ {
+  "slug": "green-beans",
+  "phrases": [
+   "green beans",
+   "string beans"
+  ],
+  "file": "/dish-photos/green-beans.jpg",
+  "title": "Green beans with olive vegetable",
+  "author": "Jpatokal",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Green_beans_with_olive_vegetable.jpg"
+ },
+ {
+  "slug": "spread",
+  "phrases": [
+   "spread"
+  ],
+  "file": "/dish-photos/spread.jpg",
+  "title": "Bread mit Spread (2786130364)",
+  "author": "Daniel R. Blume from Toledo, Ohio, USA",
+  "license": "CC BY-SA 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Bread_mit_Spread_(2786130364).jpg"
+ },
+ {
+  "slug": "frosting",
+  "phrases": [
+   "frosting",
+   "icing"
+  ],
+  "file": "/dish-photos/frosting.jpg",
+  "title": "Lemon bundt cake (2), January 2010",
+  "author": "Stacy",
+  "license": "CC BY 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Lemon_bundt_cake_(2),_January_2010.jpg"
+ },
+ {
+  "slug": "punch",
+  "phrases": [
+   "punch"
+  ],
+  "file": "/dish-photos/punch.jpg",
+  "title": "Internes Fest mit Maibowle im WikiMUC",
+  "author": "Amrei-Marie",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Internes_Fest_mit_Maibowle_im_WikiMUC.jpg"
+ },
+ {
+  "slug": "tart",
+  "phrases": [
+   "tart",
+   "tarts"
+  ],
+  "file": "/dish-photos/tart.jpg",
+  "title": "Blueberry Strawberry Fruit Tart 1 2016-05-23",
+  "author": "F ASTILY",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Blueberry_Strawberry_Fruit_Tart_1_2016-05-23.jpg"
+ },
+ {
+  "slug": "stuffing",
+  "phrases": [
+   "stuffing"
+  ],
+  "file": "/dish-photos/stuffing.jpg",
+  "title": "Stove Top stuffing - November 2023 - Sarah Stierch",
+  "author": "Missvain",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Stove_Top_stuffing_-_November_2023_-_Sarah_Stierch.jpg"
+ },
+ {
+  "slug": "mushrooms",
+  "phrases": [
+   "mushrooms"
+  ],
+  "file": "/dish-photos/mushrooms.jpg",
+  "title": "Sautéed mushrooms, served in puff pastry with a garlic & mozzarella cheese sauce",
+  "author": "AnemoneProjectors ( talk ) ( Flickr )",
+  "license": "CC BY-SA 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Saut%C3%A9ed_mushrooms,_served_in_puff_pastry_with_a_garlic_%26_mozzarella_cheese_sauce.jpg"
+ },
+ {
+  "slug": "shrimp",
+  "phrases": [
+   "shrimp",
+   "prawns"
+  ],
+  "file": "/dish-photos/shrimp.jpg",
+  "title": "A dish of shrimp (8684983790)",
+  "author": "Takashi Hososhima from Tokyo, Japan",
+  "license": "CC BY-SA 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:A_dish_of_shrimp_(8684983790).jpg"
+ },
+ {
+  "slug": "salmon",
+  "phrases": [
+   "salmon"
+  ],
+  "file": "/dish-photos/salmon.jpg",
+  "title": "Grilled plated salmon fillet",
+  "author": "DanaTentis",
+  "license": "CC0",
+  "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Grilled_plated_salmon_fillet.jpg"
+ },
+ {
+  "slug": "fish",
+  "phrases": [
+   "fish",
+   "tilapia",
+   "halibut",
+   "cod"
+  ],
+  "file": "/dish-photos/fish.jpg",
+  "title": "Kokkikartano fish fillet at the office",
+  "author": "JIP",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Kokkikartano_fish_fillet_at_the_office.jpg"
+ },
+ {
+  "slug": "vegetables",
+  "phrases": [
+   "vegetables",
+   "veggies"
+  ],
+  "file": "/dish-photos/vegetables.jpg",
+  "title": "Roasted Vegetables (2897937502)",
+  "author": "Mack Male from Edmonton, AB, Canada",
+  "license": "CC BY-SA 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Roasted_Vegetables_(2897937502).jpg"
+ },
+ {
+  "slug": "eggs",
+  "phrases": [
+   "eggs",
+   "scrambled eggs"
+  ],
+  "file": "/dish-photos/eggs.jpg",
+  "title": "Scrambled eggs on toast - Joe's Cafe 2024-04-14",
+  "author": "Andy Li",
+  "license": "CC0",
+  "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Scrambled_eggs_on_toast_-_Joe%27s_Cafe_2024-04-14.jpg"
+ },
+ {
+  "slug": "deviled-eggs",
+  "phrases": [
+   "deviled eggs"
+  ],
+  "file": "/dish-photos/deviled-eggs.jpg",
+  "title": "Deviled eggs closeup",
+  "author": "Michele Ursino",
+  "license": "CC BY-SA 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Deviled_eggs_closeup.jpg"
+ },
+ {
+  "slug": "roast",
+  "phrases": [
+   "roast",
+   "beef roast",
+   "prime rib"
+  ],
+  "file": "/dish-photos/roast.jpg",
+  "title": "Roast beef Sunday roast at The Stag, Little Easton, Essex, England",
+  "author": "Acabashi",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Roast_beef_Sunday_roast_at_The_Stag,_Little_Easton,_Essex,_England.jpg"
+ },
+ {
+  "slug": "pork-tenderloin",
+  "phrases": [
+   "pork tenderloin",
+   "tenderloin"
+  ],
+  "file": "/dish-photos/pork-tenderloin.jpg",
+  "title": "Pork Tenderloin on cutting board",
+  "author": "Taylorderek",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Pork_Tenderloin_on_cutting_board.jpg"
+ },
+ {
+  "slug": "gratin",
+  "phrases": [
+   "gratin",
+   "au gratin",
+   "scalloped potatoes"
+  ],
+  "file": "/dish-photos/gratin.jpg",
+  "title": "Potato gratin on stove",
+  "author": "Dreamyshade",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Potato_gratin_on_stove.jpg"
+ },
+ {
+  "slug": "crisp",
+  "phrases": [
+   "crisp",
+   "crumble"
+  ],
+  "file": "/dish-photos/crisp.jpg",
+  "title": "Apple Crisp Closeup",
+  "author": "Douglas Perkins",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Apple_Crisp_Closeup.jpg"
+ },
+ {
+  "slug": "jam",
+  "phrases": [
+   "jam",
+   "jelly",
+   "preserves",
+   "marmalade"
+  ],
+  "file": "/dish-photos/jam.jpg",
+  "title": "Lemon jam jar and tamarillo jam (dutch eggplant jams) jars in Sultan Thaha Airport",
+  "author": "Firzafp",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Lemon_jam_jar_and_tamarillo_jam_(dutch_eggplant_jams)_jars_in_Sultan_Thaha_Airport.jpg"
+ },
+ {
+  "slug": "tea",
+  "phrases": [
+   "tea",
+   "iced tea"
+  ],
+  "file": "/dish-photos/tea.jpg",
+  "title": "Ice Tea (2571858493)",
+  "author": "MzScarlett / A.K.A. Michelle from Missouri",
+  "license": "CC BY 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Ice_Tea_(2571858493).jpg"
+ },
+ {
+  "slug": "stroganoff",
+  "phrases": [
+   "stroganoff"
+  ],
+  "file": "/dish-photos/stroganoff.jpg",
+  "title": "Beef stroganoff with pasta",
+  "author": "benketaro",
+  "license": "CC BY 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Beef_stroganoff_with_pasta.jpg"
+ },
+ {
+  "slug": "sloppy-joes",
+  "phrases": [
+   "sloppy joes",
+   "sloppy joe"
+  ],
+  "file": "/dish-photos/sloppy-joes.jpg",
+  "title": "Sloppy Joe \"homemade\"",
+  "author": "Buck Blues",
+  "license": "CC BY 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Sloppy_Joe_%22homemade%22.jpg"
+ },
+ {
+  "slug": "souffle",
+  "phrases": [
+   "souffle",
+   "souffles"
+  ],
+  "file": "/dish-photos/souffle.jpg",
+  "title": "Mini Souffles",
+  "author": "Luis Tamayo",
+  "license": "CC BY-SA 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Mini_Souffles.jpg"
+ },
+ {
+  "slug": "fudge-candy",
+  "phrases": [
+   "candy",
+   "truffles",
+   "toffee",
+   "brittle"
+  ],
+  "file": "/dish-photos/fudge-candy.jpg",
+  "title": "Homemade raw vegan candies",
+  "author": "Vassia Atanassova - Spiritia",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Homemade_raw_vegan_candies.jpg"
+ },
+ {
+  "slug": "category-main-dish",
+  "phrases": [],
+  "category": "main_dish",
+  "file": "/dish-photos/category-main-dish.jpg",
+  "title": "Dinner meal MyPlate 20210810-FNS-UNC-0016",
+  "author": "U.S. Department of Agriculture",
+  "license": "Public domain",
+  "licenseUrl": "",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Dinner_meal_MyPlate_20210810-FNS-UNC-0016.jpg"
+ },
+ {
+  "slug": "category-dessert",
+  "phrases": [],
+  "category": "dessert",
+  "file": "/dish-photos/category-dessert.jpg",
+  "title": "Piece of chocolate cake on a white plate decorated with chocolate sauce",
+  "author": "Daria Yakovleva Minor edits made by Subsidiary account",
+  "license": "CC0",
+  "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Piece_of_chocolate_cake_on_a_white_plate_decorated_with_chocolate_sauce.jpg"
+ },
+ {
+  "slug": "category-condiment",
+  "phrases": [],
+  "category": "condiment",
+  "file": "/dish-photos/category-condiment.jpg",
+  "title": "Jelly Jars - Tanglewood Gardens - Nova Scotia, Canada",
+  "author": "Dennis G. Jarvis",
+  "license": "CC BY-SA 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Jelly_Jars_-_Tanglewood_Gardens_-_Nova_Scotia,_Canada.jpg"
+ },
+ {
+  "slug": "category-appetizer",
+  "phrases": [],
+  "category": "appetizer",
+  "file": "/dish-photos/category-appetizer.jpg",
+  "title": "Mixed-Platter-And-Dip",
+  "author": "Kham Tran - www.khamtran.com",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Mixed-Platter-And-Dip.jpg"
+ },
+ {
+  "slug": "category-beverage",
+  "phrases": [],
+  "category": "beverage",
+  "file": "/dish-photos/category-beverage.jpg",
+  "title": "Juice smoothie compote 20250430 073919",
+  "author": "Ka23 13",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Juice_smoothie_compote_20250430_073919.jpg"
+ },
+ {
+  "slug": "category-soup",
+  "phrases": [],
+  "category": "soup",
+  "file": "/dish-photos/category-soup.jpg",
+  "title": "Traditional Vegetable Soup from Argentina",
+  "author": "Horacio Cambeiro",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Traditional_Vegetable_Soup_from_Argentina.jpg"
+ },
+ {
+  "slug": "category-side-dish",
+  "phrases": [],
+  "category": "side_dish",
+  "file": "/dish-photos/category-side-dish.jpg",
+  "title": "Sunday roast vegetable side dish Cock Inn Henham Essex England focus 01",
+  "author": "Acabashi",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Sunday_roast_vegetable_side_dish_Cock_Inn_Henham_Essex_England_focus_01.jpg"
+ },
+ {
+  "slug": "category-breakfast",
+  "phrases": [],
+  "category": "breakfast",
+  "file": "/dish-photos/category-breakfast.jpg",
+  "title": "NY breakfast 02",
+  "author": "Kritzolina",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:NY_breakfast_02.jpg"
+ },
+ {
+  "slug": "category-salad",
+  "phrases": [],
+  "category": "salad",
+  "file": "/dish-photos/category-salad.jpg",
+  "title": "Mixed salad with peas, tomato, spinach and corn",
+  "author": "Lauren Stephan",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Mixed_salad_with_peas,_tomato,_spinach_and_corn.jpg"
+ },
+ {
+  "slug": "category-bread",
+  "phrases": [],
+  "category": "bread",
+  "file": "/dish-photos/category-bread.jpg",
+  "title": "Fresh made bread 06",
+  "author": "FranHogan",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Fresh_made_bread_06.jpg"
  }
 ]

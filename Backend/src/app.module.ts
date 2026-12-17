@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { join } from 'node:path';
+import { TranslationModule } from './translation/translation.module';
 import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
 import { validateEnvironment } from './config/environment.validation';
@@ -34,6 +35,7 @@ const isLocalDevelopment =
     RecommendationsModule,
     MealPlansModule,
     AdminModule,
+    TranslationModule,
   ],
 })
 export class AppModule {}

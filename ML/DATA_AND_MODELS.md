@@ -142,10 +142,12 @@ Writes `recipe_photo_fallbacks.sqlite`. Two kinds of stand-in photo:
 
 - `same_name`: the Food.com photo of another recipe with the same name. The
   copyright of Food.com photos is unclear.
-- `dish_type`: openly licensed Wikimedia Commons photos, already in
-  `Frontend\public\dish-photos\` with their author and licence in
-  `ML\src\preprocessing\dish_photos.json`. These are hidden by default
-  (`ML_DISH_TYPE_PHOTOS=1` shows them).
+- `dish_type`: openly licensed photos (Wikimedia Commons; from ch.90 also
+  Openverse, mostly Flickr), already in `Frontend\public\dish-photos\` with
+  their author and licence in `ML\src\preprocessing\dish_photos.json`: first
+  the kind of dish named by the end of the recipe name, else (ch.90) the photo
+  of the recipe's category, so every recipe without a photo gets one. Shown
+  by default from ch.90 (`ML_DISH_TYPE_PHOTOS=0` hides them, as in ch.84-89).
 
 The app labels both kinds as illustrations.
 

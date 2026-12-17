@@ -44,7 +44,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /(i18n|admin-outbox|devices|session|password|layout-audit)\.spec\.ts/ },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /(i18n|admin-outbox|devices|session|password|language|methods|layout-audit)\.spec\.ts/ },
     // Runs after the main project: each anonymous page load calls /auth/refresh,
     // and the Backend allows 30 refreshes/min per IP (PostgreSQL since ch.47). Run before the
     // journey, these calls used up the window of the three-tab test (one 429).
@@ -86,7 +86,7 @@ export default defineConfig({
       name: 'chromium-layout',
       use: { ...devices['Desktop Chrome'] },
       testMatch: /layout-audit\.spec\.ts/,
-      dependencies: ['chromium-password'],
+      dependencies: ['chromium-methods'],
     },
     // Ch.80-81 password rules, Show/Hide, duplicate registration; needs no ML.
     // Alone: UI_NO_ML=1 UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-password --no-deps
@@ -95,6 +95,21 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       testMatch: /password\.spec\.ts/,
       dependencies: ['chromium-session'],
+    },
+    // Ch.95 English/Vietnamese switch; creates no account, needs no ML.
+    // Alone: UI_NO_ML=1 npx playwright test --project=chromium-language --no-deps
+    {
+      name: 'chromium-language',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /language\.spec\.ts/,
+      dependencies: ['chromium-password'],
+    },
+    // Ch.97, alone: UI_NO_ML=1 UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-methods --no-deps
+    {
+      name: 'chromium-methods',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /methods\.spec\.ts/,
+      dependencies: ['chromium-language'],
     },
   ],
   webServer: [
@@ -114,7 +129,8 @@ export default defineConfig({
       command: `npm run build && node dist/main.js > "${BACKEND_LOG}"`,
       cwd: join(ROOT, 'Backend'),
       // Only for this process; .env is not touched.
-      env: { PORT: '3100', NODE_ENV: 'development', EMAIL_DELIVERY: 'dev-log' },
+      // TRANSLATION=0 (ch.117): tests never call DeepL (it spends the monthly characters); the UI test routes the API.
+      env: { PORT: '3100', NODE_ENV: 'development', EMAIL_DELIVERY: 'dev-log', TRANSLATION: '0' },
       url: 'http://127.0.0.1:3100/api/v1/health',
       timeout: 180_000,
       reuseExistingServer: true,

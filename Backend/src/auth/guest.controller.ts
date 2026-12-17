@@ -41,7 +41,7 @@ export class GuestController {
   @UseGuards(RateLimitGuard)
   // People on one Wi-Fi share an address (L9, ch.84); ML work has its own limits (ML_RATE_LIMITS).
   @RateLimit({ name: 'guest.create', limit: 30, windowMs: HOUR })
-  @ApiOperation({ summary: 'Start a 7-day guest trial (no account)' })
+  @ApiOperation({ summary: 'Start a 3-day guest trial (no account)' })
   @ApiCreatedResponse({ type: GuestSessionCreatedDto })
   @ApiTooManyRequestsResponse({ description: 'At most 5 guest sessions per hour from one address.' })
   async create(): Promise<GuestSessionCreatedDto> {
@@ -54,7 +54,7 @@ export class GuestController {
   @ApiHeader({ name: GUEST_TOKEN_HEADER, required: true })
   @ApiOperation({ summary: 'Remaining trial time and number of saved meal plans' })
   @ApiOkResponse({ type: GuestSessionSummaryDto })
-  @ApiForbiddenResponse({ description: 'guest_expired: the 7-day trial has ended.' })
+  @ApiForbiddenResponse({ description: 'guest_expired: the 3-day trial has ended.' })
   summary(@CurrentGuest() guest: AuthenticatedGuest): Promise<GuestSessionSummaryDto> {
     return this.guests.summary(guest.id);
   }

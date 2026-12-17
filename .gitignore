@@ -71,6 +71,8 @@ ML/data/datasets/**
 # Processed data (CSV, data_cache.pkl ~900 MB, TF-IDF matrix .npz, backups)
 ML/data/processed/**
 !ML/data/processed/README.md
+ML/data/usda_fdc/**
+!ML/data/usda_fdc/README.md
 # Trained models
 ML/models/*.joblib
 ML/models/*.pkl

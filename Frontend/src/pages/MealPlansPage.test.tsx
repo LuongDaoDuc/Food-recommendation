@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
@@ -10,15 +10,19 @@ vi.mock('../auth/AuthProvider', () => ({ useAuth: () => session }));
 const profile = vi.hoisted(() => ({ getHealth: vi.fn(), calculate: vi.fn() }));
 const api = vi.hoisted(() => ({
   list: vi.fn(), remove: vi.fn(), get: vi.fn(), replaceItem: vi.fn(), setServings: vi.fn(), create: vi.fn(),
-  photos: async () => ({ items: [] }),
+  replaceSideFood: vi.fn(), photos: async () => ({ items: [] }),
 }));
+const recipes = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('../api/endpoints', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/endpoints')>()),
   mealPlanApi: api,
   profileApi: profile,
+  recipeApi: recipes,
 }));
 import { ERROR_TEXT } from '../errors';
-import { DayCard, MealPlanDetailPage, MealPlansPage } from './MealPlansPage';
+import { DayCard, MealPlanDetailPage, MealPlansPage, RatingsNote, topSources } from './MealPlansPage';
+import { ADJUSTED_PORTIONS_WARNING } from '../planExport';
+import { sideFoodPhoto } from '../sideFoodPhotos';
 
 const metrics = {
   bmi: 22.1, bmiCategory: 'Normal', bodyFatPercentage: 27.5, bodyFatCategory: 'Average', bmrKcal: 1297, tdeeKcal: 2011,
@@ -130,7 +134,7 @@ describe('MealPlansPage pages (#5)', () => {
 
 describe('"All meal plans" link (ch.67)', () => {
   const detail = {
-    id: 'plan-21', startDate: '2026-12-01', days: 1, mealsPerDay: 3, targetDailyCalories: 2000, goal: 'maintain',
+    id: 'plan-21', startDate: '2026-12-01', days: 1, mealsPerDay: 3, targetDailyCalories: 2000, goal: 'maintain', strategy: 'slot-greedy+macro+portions',
     nutritionTargets: null, swapAvailable: true, notes: [], noteCodes: [], dayPlans: [],
   } as unknown as MealPlan;
 
@@ -177,8 +181,10 @@ describe('"All meal plans" link (ch.67)', () => {
   it('lists the plan facts without "·"', async () => {
     renderAt('/meal-plans/plan-21');
     const facts = (await screen.findByText(/1 day × 3 meals/)).closest('p')!;
-    expect(facts.textContent).toMatch(/target 2000 kcal\/day/);
+    expect(facts.textContent).toBe('1 day × 3 meals Maintain weight');
     expect(facts.textContent).not.toContain('·');
+    // Ch.119: the daily target is the big number beside the title.
+    expect(document.querySelector('.plan-kcal')!.textContent).toBe('2,000kcal a day, within ±5%');
   });
 });
 
@@ -258,7 +264,7 @@ describe('New meal plan: details and daily needs (ch.84)', () => {
     session.role = 'guest';
     show();
     expect(await basis()).toContain('160 cm, 55 kg');
-    const weight = screen.getByLabelText('Weight (kg)');
+    const weight = screen.getByLabelText('Weight (kg, 30–300)');
     fireEvent.change(weight, { target: { value: '5' } });
     expect(screen.queryByText('Your details and daily needs')).toBeNull();
     expect(screen.getByText('Enter valid body metrics to see your daily needs.')).toBeTruthy();
@@ -272,6 +278,24 @@ describe('New meal plan: details and daily needs (ch.84)', () => {
       days: 3, mealsPerDay: 3, health: { ...person, heightCm: 160 }, preferences: {},
     }));
     expect(profile.getHealth).not.toHaveBeenCalled();
+  });
+
+  it('lets a guest plan at most 3 days and an account up to 7 (ch.93)', async () => {
+    session.role = 'guest';
+    show();
+    const guestDays = screen.getByLabelText(/^Number of days/) as HTMLInputElement;
+    expect(guestDays.max).toBe('3');
+    expect(screen.getByText('Up to 3 days in the trial, 7 with an account.')).toBeTruthy();
+    fireEvent.change(guestDays, { target: { value: '4' } });
+    expect(guestDays.validity.rangeOverflow).toBe(true);
+    fireEvent.click(button());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.create).not.toHaveBeenCalled();
+    cleanup();
+
+    session.role = 'user';
+    show();
+    expect((screen.getByLabelText('Number of days') as HTMLInputElement).max).toBe('7');
   });
 
   it('shows why a guest’s details cannot be used before a plan is made', async () => {
@@ -294,7 +318,7 @@ describe('New meal plan: details and daily needs (ch.84)', () => {
 
     // New details: the old errors are gone.
     profile.calculate.mockResolvedValue(metrics);
-    fireEvent.change(screen.getByLabelText('Weight (kg)'), { target: { value: '60' } });
+    fireEvent.change(screen.getByLabelText('Weight (kg, 30–300)'), { target: { value: '60' } });
     expect(await basis()).toContain('60 kg');
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -303,7 +327,7 @@ describe('New meal plan: details and daily needs (ch.84)', () => {
 describe('MealPlanDetailPage when the plan changed elsewhere (#6)', () => {
   /** The same plan after another tab replaced Stew with Curry. */
   const withDish = (recipeId: number, recipeName: string): MealPlan => ({
-    id: 'p1', startDate: '2026-12-01', days: 1, mealsPerDay: 3, targetDailyCalories: 2000, goal: 'custom',
+    id: 'p1', startDate: '2026-12-01', days: 1, mealsPerDay: 3, targetDailyCalories: 2000, goal: 'custom', strategy: 'slot-greedy+macro+portions',
     nutritionTargets: null, swapAvailable: true, notes: [], noteCodes: [],
     dayPlans: [{ ...day, items: [day.items[0], { ...day.items[1], recipeId, recipeName }] }],
   } as unknown as MealPlan);
@@ -327,13 +351,13 @@ describe('MealPlanDetailPage when the plan changed elsewhere (#6)', () => {
     fireEvent.change(await screen.findByLabelText('Servings: Stew'), { target: { value: '2' } });
     expect(await screen.findByLabelText('Servings: Curry')).toBeTruthy();
     expect(screen.getByText(ERROR_TEXT.meal_plan_changed)).toBeTruthy();
-    expect(api.setServings).toHaveBeenCalledWith('p1', 'b', 2, 2);
+    expect(api.setServings).toHaveBeenCalledWith('p1', 'b', 2, 2, true);
   });
 
   it('shows the new dish when a swap is refused with 409', async () => {
     api.replaceItem.mockRejectedValue(changed());
     await screen.findByText('Stew');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Swap dish' })[1]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Swap dish: / })[1]);
     expect(await screen.findByText('Curry')).toBeTruthy();
     expect(screen.getByText(ERROR_TEXT.meal_plan_changed)).toBeTruthy();
   });
@@ -341,10 +365,10 @@ describe('MealPlanDetailPage when the plan changed elsewhere (#6)', () => {
   it('says which dish to swap, and after a 409 the next swap is for the new dish', async () => {
     api.replaceItem.mockRejectedValue(changed());
     await screen.findByText('Stew');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Swap dish' })[1]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Swap dish: / })[1]);
     await screen.findByText('Curry');
     expect(api.replaceItem).toHaveBeenLastCalledWith('p1', 'b', 2);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Swap dish' })[1]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Swap dish: / })[1]);
     await vi.waitFor(() => expect(api.replaceItem).toHaveBeenCalledTimes(2));
     expect(api.replaceItem).toHaveBeenLastCalledWith('p1', 'b', 3);
   });
@@ -352,9 +376,111 @@ describe('MealPlanDetailPage when the plan changed elsewhere (#6)', () => {
   it('does not reload the plan after other errors', async () => {
     api.replaceItem.mockRejectedValue(new ApiError(422, 'no_alternative_recipe', 'x'));
     await screen.findByText('Stew');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Swap dish' })[1]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Swap dish: / })[1]);
     expect(await screen.findByText(ERROR_TEXT.no_alternative_recipe)).toBeTruthy();
     expect(api.get).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MealPlanDetailPage adjusts other dishes (ch.94, warning per day from ch.108)', () => {
+  const planWith = (servings: [number, number], suggested: [number, number] | null = [1.5, 1]): MealPlan => ({
+    id: 'p1', startDate: '2026-12-01', days: 1, mealsPerDay: 2, targetDailyCalories: 2000, goal: 'maintain',
+    strategy: 'slot-greedy', nutritionTargets: null, swapAvailable: true, notes: [], noteCodes: [],
+    dayPlans: [{
+      ...day,
+      items: [0, 1].map((i) => ({
+        ...day.items[i], servings: servings[i], ...(suggested ? { suggestedServings: suggested[i] } : {}),
+      })),
+    }],
+  } as unknown as MealPlan);
+  const show = (plan: MealPlan) => {
+    api.get.mockReset().mockResolvedValue(plan);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/meal-plans/p1']}>
+          <Routes><Route path="/meal-plans/:id" element={<MealPlanDetailPage />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+
+  beforeEach(() => {
+    api.setServings.mockReset().mockResolvedValue(planWith([2, 0.75]));
+  });
+
+  it('offers quarter servings and, inside the day, says which dishes differ from the suggestion, with the warning', async () => {
+    show(planWith([1.5, 1]));
+    const select = await screen.findByLabelText('Servings: Oats') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2']);
+    expect(screen.queryByText(ADJUSTED_PORTIONS_WARNING)).toBeNull();
+    fireEvent.change(select, { target: { value: '2' } });
+    const note = await screen.findByText(/changed from the suggestion:/);
+    expect(note.textContent).toBe('Servings changed from the suggestion: Breakfast Oats 1.5 → 2 servings; Lunch Stew 1 → 0.75 servings.');
+    expect(note.closest('article.day')).toBeTruthy();
+    expect(screen.getByText(ADJUSTED_PORTIONS_WARNING)).toBeTruthy();
+    expect(api.setServings).toHaveBeenCalledWith('p1', 'a', 2, 1, true);
+  });
+
+  it('keeps the warning after a reload and drops it once the servings are back to the suggestion', async () => {
+    api.setServings.mockResolvedValue(planWith([1.5, 1]));
+    show(planWith([2, 1]));
+    expect(await screen.findByText(ADJUSTED_PORTIONS_WARNING)).toBeTruthy();
+    const box = screen.getByRole('checkbox', { name: /adjust the other dishes/ });
+    fireEvent.click(box);
+    fireEvent.change(screen.getByLabelText('Servings: Oats'), { target: { value: '1.5' } });
+    await vi.waitFor(() => expect(api.setServings).toHaveBeenCalledWith('p1', 'a', 1.5, 1, false));
+    await vi.waitFor(() => expect(screen.queryByText(ADJUSTED_PORTIONS_WARNING)).toBeNull());
+  });
+
+  it('shows no warning without suggested servings (plans read from an older Backend)', async () => {
+    show(planWith([2, 0.75], null));
+    await screen.findByLabelText('Servings: Oats');
+    expect(screen.queryByText(ADJUSTED_PORTIONS_WARNING)).toBeNull();
+  });
+});
+
+describe('MealPlanDetailPage export (ch.94)', () => {
+  it('lets a Guest download the plan as Excel and as text', async () => {
+    session.role = 'guest';
+    api.get.mockReset().mockResolvedValue({
+      id: 'p1', startDate: '2026-12-01', days: 1, mealsPerDay: 2, targetDailyCalories: 2000, goal: 'maintain',
+      strategy: 'slot-greedy', nutritionTargets: null, swapAvailable: true, notes: [], noteCodes: [], dayPlans: [day],
+    } as unknown as MealPlan);
+    const blobs: Blob[] = [];
+    const names: string[] = [];
+    const created = vi.fn((blob: Blob) => { blobs.push(blob); return 'blob:x'; });
+    Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      names.push(this.download);
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/meal-plans/p1']}>
+          <Routes><Route path="/meal-plans/:id" element={<MealPlanDetailPage />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    // ch.114: the recipe details are loaded first (one failed: the file says so).
+    recipes.get.mockReset().mockImplementation(async (id: number) => {
+      if (id === 2) throw new Error('offline');
+      return { id, ingredients: ['oats'], ingredientLines: null, steps: ['stir the oats'], servings: 1 };
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Download Excel (.xlsx)' }));
+    await waitFor(() => expect(names).toHaveLength(1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Download text (.txt)' }));
+    await waitFor(() => expect(names).toEqual(['meal-plan-2026-12-01.xlsx', 'meal-plan-2026-12-01.txt']));
+    // A loaded recipe is cached for the second file; the one that failed is tried again.
+    expect(recipes.get.mock.calls.map(([id]) => id).sort()).toEqual([1, 2, 2]);
+    expect(blobs[0].type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    const zip = new Uint8Array(await blobs[0].arrayBuffer());
+    expect([...zip.subarray(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    const text = await blobs[1].text();
+    expect(text).toContain('Breakfast: Oats, 1.5 servings, 450 kcal');
+    expect(text).toContain('    Steps:\r\n      1. stir the oats');
+    expect(text).toContain('The ingredients and steps of this dish could not be loaded.');
+    click.mockRestore();
   });
 });
 
@@ -367,7 +493,7 @@ describe('MealPlanDetailPage for a plan without saved restrictions (ch.70)', () 
   async function open(swapAvailable: boolean) {
     api.setServings.mockReset().mockReturnValue(new Promise(() => {}));
     api.get.mockReset().mockResolvedValue({
-      id: 'p1', startDate: '2026-12-01', days: 1, mealsPerDay: 3, targetDailyCalories: 2000, goal: 'custom',
+      id: 'p1', startDate: '2026-12-01', days: 1, mealsPerDay: 3, targetDailyCalories: 2000, goal: 'custom', strategy: 'slot-greedy+macro+portions',
       nutritionTargets: null, swapAvailable, notes: [], noteCodes: [], dayPlans: [{ ...day, nutrition }],
     });
     render(
@@ -382,17 +508,17 @@ describe('MealPlanDetailPage for a plan without saved restrictions (ch.70)', () 
 
   it('offers no swap, says why, links to a new plan and still changes servings', async () => {
     await open(false);
-    expect(screen.queryByRole('button', { name: 'Swap dish' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Swap dish: / })).toBeNull();
     expect(screen.getByText(/Dishes in this plan can’t be swapped/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'create a new meal plan' }).getAttribute('href')).toBe('/meal-plans');
     expect(screen.getByText(/Not all targets met/).textContent).not.toContain('Swap a dish');
     fireEvent.change(screen.getByLabelText('Servings: Stew'), { target: { value: '2' } });
-    await vi.waitFor(() => expect(api.setServings).toHaveBeenCalledWith('p1', 'b', 2, 2));
+    await vi.waitFor(() => expect(api.setServings).toHaveBeenCalledWith('p1', 'b', 2, 2, true));
   });
 
   it('offers swaps and no warning for other plans', async () => {
     await open(true);
-    expect(screen.getAllByRole('button', { name: 'Swap dish' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Swap dish: / })).toHaveLength(2);
     expect(screen.queryByText(/can’t be swapped/)).toBeNull();
     expect(screen.getByText(/Not all targets met/).textContent).toContain('Swap a dish or change servings.');
   });
@@ -422,8 +548,8 @@ describe('DayCard target results (ch.78)', () => {
   it('does not mark protein between its range and its upper limit (F1)', () => {
     show({ proteinG: 130 });
     expect(offRows()).toEqual([]);
-    expect(row('Protein').textContent).toContain('target 60–100 g, up to 175 g is fine');
-    expect(screen.getByText('✓ all targets met')).toBeTruthy();
+    expect(row('Protein').textContent).toContain('Target 60–100 g, up to 175 g is fine');
+    expect(screen.getByText('All targets met')).toBeTruthy();
   });
 
   it('marks protein past the upper limit', () => {
@@ -435,7 +561,7 @@ describe('DayCard target results (ch.78)', () => {
   it('shows saturated fat and names it when only it is too high (F2)', () => {
     show({ saturatedFatG: 28, withinTargets: false, offTargets: [{ nutrient: 'saturatedFat', direction: 'above' }] });
     expect(offRows()).toEqual(['Saturated fat 28 g']);
-    expect(row('Saturated fat').textContent).toContain('limit 20 g, above');
+    expect(row('Saturated fat').textContent).toContain('Limit 20 g, above');
     expect(screen.getByText(/Not all targets met: saturated fat too high\. Swap a dish/)).toBeTruthy();
   });
 
@@ -444,13 +570,13 @@ describe('DayCard target results (ch.78)', () => {
     [1500, -25, 'calories too low'],
   ])('does not say all targets are met at %i of 2000 kcal (F3)', (totalCalories, deviationPct, text) => {
     show({}, { totalCalories, deviationPct, withinTolerance: false });
-    expect(screen.queryByText('✓ all targets met')).toBeNull();
+    expect(screen.queryByText('All targets met')).toBeNull();
     expect(screen.getByText(new RegExp(`Not all targets met: ${text}\\.`))).toBeTruthy();
   });
 
   it('explains a rounded amount that equals the limit it is past', () => {
     show({ fatG: 70, withinTargets: false, offTargets: [{ nutrient: 'fat', direction: 'above' }] });
-    expect(row('Fat').textContent).toContain('target 40–70 g, just above');
+    expect(row('Fat').textContent).toContain('Target 40–70 g, just above');
   });
 
   it('says why there are no totals when a dish has incomplete data (B2)', () => {
@@ -470,7 +596,7 @@ describe('DayCard target results (ch.78)', () => {
 describe('MealPlanDetailPage errors of two kinds of change (F4, ch.78)', () => {
   const noDish = () => new ApiError(422, 'no_alternative_recipe', 'x');
   const detail = {
-    id: 'p1', startDate: '2026-12-01', days: 1, mealsPerDay: 3, targetDailyCalories: 2000, goal: 'custom',
+    id: 'p1', startDate: '2026-12-01', days: 1, mealsPerDay: 3, targetDailyCalories: 2000, goal: 'custom', strategy: 'slot-greedy+macro+portions',
     nutritionTargets: null, swapAvailable: true, notes: [], noteCodes: [], dayPlans: [day],
   } as unknown as MealPlan;
 
@@ -486,7 +612,7 @@ describe('MealPlanDetailPage errors of two kinds of change (F4, ch.78)', () => {
     );
     await screen.findByText('Stew');
   });
-  const swap = () => fireEvent.click(screen.getAllByRole('button', { name: 'Swap dish' })[1]);
+  const swap = () => fireEvent.click(screen.getAllByRole('button', { name: /^Swap dish: / })[1]);
   const serve = (value: string) => fireEvent.change(screen.getByLabelText('Servings: Stew'), { target: { value } });
   const idle = () => vi.waitFor(() =>
     expect((screen.getByLabelText('Servings: Stew') as HTMLSelectElement).disabled).toBe(false));
@@ -514,5 +640,201 @@ describe('MealPlanDetailPage errors of two kinds of change (F4, ch.78)', () => {
     swap();
     await screen.findByText(ERROR_TEXT.no_alternative_recipe);
     expect(screen.queryByText(ERROR_TEXT.ml_unavailable)).toBeNull();
+  });
+});
+
+describe('RatingsNote (ch.93)', () => {
+  const note = (strategy: string) => {
+    render(<MemoryRouter><RatingsNote strategy={strategy} /></MemoryRouter>);
+    return document.querySelector('[data-ratings-note]')!.textContent!;
+  };
+
+  it('says a plan made with 4-5 star ratings is personalised', () => {
+    expect(note('slot-greedy+liked+macro+portions')).toMatch(/^Personalised: this plan favours recipes similar/);
+  });
+
+  it('tells an account without high ratings how to personalise plans, with a link to recipes', () => {
+    expect(note('slot-greedy+macro+portions')).toMatch(/^Not personalised yet: rate recipes/);
+    expect(screen.getByRole('link', { name: 'Find recipes' }).getAttribute('href')).toBe('/recipes');
+  });
+});
+
+describe('DayCard side foods (ch.111)', () => {
+  const side = {
+    key: 'milk_skim', fdcId: 171269, name: 'Skim milk, vitamin D added', portion: '1 cup', portions: 2, grams: 490,
+    calories: 166, proteinG: 16.6, fatG: 0.5, carbohydrateG: 24.3, saturatedFatG: 0.3, sodiumMg: 206, fiberG: 0, sugarG: 24.6,
+    alternatives: [{ key: 'soymilk', fdcId: 172456, name: 'Soy milk, calcium and vitamin D added', portion: '1 cup',
+      portions: 1.5, grams: 364.5, calories: 156 }],
+  };
+
+  it('lists the side foods with their amounts, calories and alternatives, and says they are counted', () => {
+    const withSides = { ...day, sideFoods: [side] };
+    render(<MemoryRouter><DayCard plan={{ ...plan, sideFoodShare: 0.1 } as MealPlan} day={withSides} replacing={null}
+      onReplace={() => {}} onServings={() => {}} /></MemoryRouter>);
+    const row = document.querySelector('[data-side-food="milk_skim"]')!;
+    expect(row.textContent).toContain('Side food');
+    expect(row.textContent).toContain('Skim milk, vitamin D added');
+    expect(row.textContent).toContain('2 × 1 cup');
+    expect(row.textContent).toContain('166 kcal');
+    // ch.115: one alternative per line, "Name: amount, kcal"; no "·" between name and amount
+    const alternatives = row.querySelector('[data-side-alternatives]')!;
+    expect(alternatives.querySelector('span')!.textContent).toBe('Or instead:');
+    expect([...alternatives.querySelectorAll('li')].map((li) => li.textContent))
+      .toEqual(['Soy milk, calcium and vitamin D added: 1.5 × 1 cup, 156 kcal']);
+    expect(row.querySelector('.side-food-amount')!.textContent).toBe('2 × 1 cup');
+    expect(row.textContent).not.toContain('·');
+    expect(document.querySelector('.side-food-note')!.textContent).toContain('about 10% of the day’s calories');
+    // ch.113d: vitamin K reminder for people taking warfarin (MedlinePlus)
+    expect(document.querySelector('.side-food-note')!.textContent).toContain('If you take warfarin');
+    // Side foods have no swap or servings control.
+    expect(row.querySelector('button, select')).toBeNull();
+  });
+
+  it('says when an alternative also needs more of the other side food (ch.112)', () => {
+    const adjusted = {
+      ...side,
+      alternatives: [{ key: 'uv_mushrooms', fdcId: 1, name: 'Mushrooms exposed to UV light', portion: '1 cup whole',
+        portions: 1, grams: 86, calories: 19,
+        adjust: { key: 'almonds', name: 'Almonds', portion: '1 oz (23 almonds)', portions: 2, grams: 56.7, calories: 328 } }],
+    };
+    render(<MemoryRouter><DayCard plan={{ ...plan, sideFoodShare: 0.1 } as MealPlan} day={{ ...day, sideFoods: [adjusted] }}
+      replacing={null} onReplace={() => {}} onServings={() => {}} /></MemoryRouter>);
+    expect(document.querySelector('[data-side-alternatives] li')!.textContent).toBe(
+      'Mushrooms exposed to UV light: 1 × 1 cup whole, 19 kcal, with Almonds raised to 2 × 1 oz (23 almonds)',
+    );
+  });
+
+  it('has a photo labelled as an illustration, with its credit (ch.114)', () => {
+    render(<MemoryRouter><DayCard plan={{ ...plan, sideFoodShare: 0.1 } as MealPlan} day={{ ...day, sideFoods: [side] }}
+      replacing={null} onReplace={() => {}} onServings={() => {}} /></MemoryRouter>);
+    const row = document.querySelector('[data-side-food="milk_skim"]')!;
+    const thumb = row.querySelector('[data-side-photo="milk_skim"]');
+    if (sideFoodPhoto('milk_skim')) {
+      expect(thumb!.querySelector('img')!.getAttribute('src')).toMatch(/^\/side-food-photos\/.+\.jpg$/);
+      expect(thumb!.textContent).toBe('Illustration');
+      expect(document.querySelector('[data-side-photo-credits]')!.textContent).toContain('From Wikimedia Commons, cropped and resized.');
+    } else {
+      expect(row.querySelector('.no-photo')!.textContent).toBe('No photo');
+    }
+  });
+
+  it('swaps a side food on request and shows when it is being swapped (ch.114)', () => {
+    const onReplaceSide = vi.fn();
+    const withTwo = { ...day, sideFoods: [side, { ...side, key: 'banana', name: 'Banana', alternatives: [] }] };
+    const { rerender } = render(<MemoryRouter><DayCard plan={{ ...plan, sideFoodShare: 0.1 } as MealPlan} day={withTwo}
+      replacing={null} onReplace={() => {}} onReplaceSide={onReplaceSide} onServings={() => {}} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Swap side food: Banana' }));
+    expect(onReplaceSide).toHaveBeenCalledWith('banana');
+    rerender(<MemoryRouter><DayCard plan={{ ...plan, sideFoodShare: 0.1 } as MealPlan} day={withTwo}
+      replacing="side:0:banana" onReplace={() => {}} onReplaceSide={onReplaceSide} onServings={() => {}} /></MemoryRouter>);
+    const busy = document.querySelector('[data-swap-side="banana"]') as HTMLButtonElement;
+    expect(busy.textContent).toBe('Swapping…');
+    expect(busy.disabled).toBe(true);
+    expect((document.querySelector('[data-swap-side="milk_skim"]') as HTMLButtonElement).disabled).toBe(true);
+    // Not on plans that cannot be changed.
+    rerender(<MemoryRouter><DayCard plan={{ ...plan, swapAvailable: false, sideFoodShare: 0.1 } as MealPlan} day={withTwo}
+      replacing={null} onReplace={() => {}} onReplaceSide={onReplaceSide} onServings={() => {}} /></MemoryRouter>);
+    expect(document.querySelector('[data-swap-side]')).toBeNull();
+  });
+
+  it('shows nothing for plans without side foods', () => {
+    render(<MemoryRouter><DayCard plan={plan} day={day} replacing={null} onReplace={() => {}} onServings={() => {}} /></MemoryRouter>);
+    expect(document.querySelector('[data-side-food]')).toBeNull();
+    expect(document.querySelector('.side-food-note')).toBeNull();
+  });
+});
+
+describe('Meal plan page D+ (ch.119)', () => {
+  const nutrition: DayNutrition = {
+    proteinG: 90, fatG: 60, saturatedFatG: 15, carbohydrateG: 250, sodiumMg: 1500,
+    proteinPct: 19, fatPct: 29, carbohydratePct: 52, withinTargets: true, offTargets: [],
+  };
+  const withNutrition = (d: MealPlanDay): MealPlanDay => ({
+    ...d,
+    nutrition,
+    items: d.items.map((item, i) => ({
+      ...item, nutrition: { proteinG: 20 + 10 * i, fatG: 10, saturatedFatG: 3, carbohydrateG: 50, sodiumMg: 400 + 100 * i },
+    })),
+  });
+  const twoDays = (): MealPlan => ({
+    id: 'p1', startDate: '2026-12-01', days: 2, mealsPerDay: 2, targetDailyCalories: 2000, goal: 'maintain',
+    strategy: 'slot-greedy+macro+portions', swapAvailable: true, notes: [], noteCodes: [],
+    nutritionTargets: {
+      proteinG: { min: 60, max: 100 }, proteinUpperLimitG: 175, fatG: { min: 40, max: 70 },
+      carbohydrateG: { min: 200, max: 300 }, saturatedFatMaxG: 20, sodiumMaxMg: 2000,
+    },
+    dayPlans: [
+      withNutrition(day),
+      { ...withNutrition(day), dayIndex: 1, date: '2026-12-02', totalCalories: 2300, deviationPct: 15, withinTolerance: false,
+        items: withNutrition(day).items.map((item) => ({ ...item, id: `${item.id}2`, recipeId: item.recipeId + 10, recipeName: `${item.recipeName} two` })) },
+    ],
+  } as unknown as MealPlan);
+  function open(p: MealPlan) {
+    api.get.mockReset().mockResolvedValue(p);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/meal-plans/p1']}>
+          <Routes><Route path="/meal-plans/:id" element={<MealPlanDetailPage />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+  const panel = (i: number) => document.getElementById(`day-panel-${i}`)!;
+
+  it('shows one day at a time, with each tab giving the day’s result', async () => {
+    open(twoDays());
+    const tabs = await screen.findAllByRole('tab');
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      'Day 11,950 kcalEvery target met',
+      'Day 22,300 kcalOff target: calories too high',
+    ]);
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+    expect(panel(0).hidden).toBe(false);
+    expect(panel(1).hidden).toBe(true);
+    fireEvent.click(tabs[1]);
+    expect(panel(0).hidden).toBe(true);
+    expect(panel(1).hidden).toBe(false);
+    // Arrow keys move along the tabs and wrap round.
+    fireEvent.keyDown(tabs[1], { key: 'ArrowRight' });
+    expect(panel(0).hidden).toBe(false);
+    expect(document.activeElement).toBe(tabs[0]);
+  });
+
+  it('has no tabs for a one-day plan', async () => {
+    const p = twoDays();
+    open({ ...p, days: 1, dayPlans: [p.dayPlans[0]] });
+    await screen.findByRole('link', { name: 'Oats' });
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(panel(0).hidden).toBe(false);
+  });
+
+  it('lists the dishes and side foods that give most of a nutrient, as eaten', () => {
+    const d = withNutrition(day);
+    const side = { key: 'yogurt', name: 'Yogurt', proteinG: 25, fatG: 1, saturatedFatG: 0.5, carbohydrateG: 9, sodiumMg: 90 };
+    const top = topSources({ ...d, sideFoods: [side as never] }, (n) => n.proteinG, 'g', (item) => item.recipeName);
+    expect(top).toEqual([
+      { name: 'Stew', lang: 'en', amount: '30 g' },
+      { name: 'Yogurt', lang: 'en', amount: '25 g' },
+      { name: 'Oats', lang: 'en', amount: '20 g' },
+    ]);
+    // A dish without complete data is left out rather than counted as 0.
+    const partial = { ...d, items: [d.items[0], { ...d.items[1], nutrition: null }] };
+    expect(topSources(partial, (n) => n.sodiumMg, 'mg', (item) => item.recipeName).map((s) => s.name)).toEqual(['Oats']);
+  });
+
+  it('says what a swap did to the day, then clears it on the next change', async () => {
+    const p = twoDays();
+    open(p);
+    await screen.findAllByRole('tab');
+    const swapped = structuredClone(p);
+    swapped.dayPlans[0].items[1] = { ...swapped.dayPlans[0].items[1], recipeId: 9, recipeName: 'Lentil curry' };
+    swapped.dayPlans[0].totalCalories = 2010;
+    api.replaceItem.mockReset().mockResolvedValue(swapped);
+    fireEvent.click(screen.getByRole('button', { name: 'Swap dish: Stew' }));
+    const note = await screen.findByRole('status');
+    expect(note.textContent).toBe('Day 1: Stew replaced by Lentil curry. Day total 1,950 kcal → 2,010 kcal. Every target met.');
+    api.setServings.mockReset().mockReturnValue(new Promise(() => {}));
+    fireEvent.change(screen.getByLabelText('Servings: Oats'), { target: { value: '2' } });
+    await waitFor(() => expect(document.querySelector('[data-change-note]')).toBeNull());
   });
 });

@@ -65,9 +65,16 @@ export class MlClientService {
   }
 
   /** Up to 200 summaries in one call (unknown IDs are skipped by the ML service). */
-  async recipesByIds(recipeIds: number[]): Promise<RecipeSummary[]> {
+  async recipesByIds(
+    recipeIds: number[],
+    options: { includeMicronutrients?: boolean } = {},
+  ): Promise<RecipeSummary[]> {
     if (recipeIds.length === 0) return [];
-    return this.post('/recipes/batch', { recipeIds: recipeIds.slice(0, 200) });
+    return this.post('/recipes/batch', {
+      recipeIds: recipeIds.slice(0, 200),
+      // ch.102: estimatedMicronutrients on every summary (null = no trusted estimate).
+      ...(options.includeMicronutrients ? { includeMicronutrients: true } : {}),
+    });
   }
 
   async similarRecipes(

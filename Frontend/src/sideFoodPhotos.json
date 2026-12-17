@@ -1,0 +1,620 @@
+{
+ "photos": {
+  "almond-milk": {
+   "file": "/side-food-photos/almond-milk.jpg",
+   "title": "004-almondmilk",
+   "author": "Kjokkenutstyr",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:004-almondmilk.jpg"
+  },
+  "almonds": {
+   "file": "/side-food-photos/almonds.jpg",
+   "title": "Almond with two kernels",
+   "author": "Ivar Leidus",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Almond_with_two_kernels.jpg"
+  },
+  "amaranth-leaves": {
+   "file": "/side-food-photos/amaranth-leaves.jpg",
+   "title": "Starr-121108-0718-Amaranthus tricolor-leaves-Pali o Waipio-Maui (24565322944)",
+   "author": "Forest and Kim Starr",
+   "license": "CC BY 3.0 us",
+   "licenseUrl": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Starr-121108-0718-Amaranthus_tricolor-leaves-Pali_o_Waipio-Maui_(24565322944).jpg"
+  },
+  "apple": {
+   "file": "/side-food-photos/apple.jpg",
+   "title": "Red Apple",
+   "author": "Abhijit Tembhekar from Mumbai, India",
+   "license": "CC BY 2.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Red_Apple.jpg"
+  },
+  "avocado": {
+   "file": "/side-food-photos/avocado.jpg",
+   "title": "Avocado Hass - single and halved",
+   "author": "Ivar Leidus",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Avocado_Hass_-_single_and_halved.jpg"
+  },
+  "butternut-squash": {
+   "file": "/side-food-photos/butternut-squash.jpg",
+   "title": "Roasted Butternut Squash (140490429)",
+   "author": "J Doll",
+   "license": "CC BY 3.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Roasted_Butternut_Squash_(140490429).jpeg"
+  },
+  "banana": {
+   "file": "/side-food-photos/banana.jpg",
+   "title": "Bananas on black background 02",
+   "author": "Krzysztof Golik",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Bananas_on_black_background_02.jpg"
+  },
+  "blueberries": {
+   "file": "/side-food-photos/blueberries.jpg",
+   "title": "Dish of blueberries",
+   "author": "Petar Milošević",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Dish_of_blueberries.jpg"
+  },
+  "broccoli": {
+   "file": "/side-food-photos/broccoli.jpg",
+   "title": "Broccoli florets on ice",
+   "author": "Jeffery Martin",
+   "license": "CC0",
+   "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Broccoli_florets_on_ice.jpg"
+  },
+  "peas-and-carrots": {
+   "file": "/side-food-photos/peas-and-carrots.jpg",
+   "title": "2020-04-12 19 15 28 Peas and sliced carrots on a hot pan in the Franklin Farm section of Oak Hill, Fairfax County, Virginia",
+   "author": "Famartin",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:2020-04-12_19_15_28_Peas_and_sliced_carrots_on_a_hot_pan_in_the_Franklin_Farm_section_of_Oak_Hill,_Fairfax_County,_Virginia.jpg"
+  },
+  "spinach": {
+   "file": "/side-food-photos/spinach.jpg",
+   "title": "Boiled spinach",
+   "author": "Laurent Nguyen",
+   "license": "CC BY-SA 3.0",
+   "licenseUrl": "http://creativecommons.org/licenses/by-sa/3.0/",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Boiled_spinach.jpg"
+  },
+  "turnip-greens": {
+   "file": "/side-food-photos/turnip-greens.jpg",
+   "title": "Turnip-ja202211-4",
+   "author": "Miya",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Turnip-ja202211-4.jpg"
+  },
+  "cantaloupe": {
+   "file": "/side-food-photos/cantaloupe.jpg",
+   "title": "Cantaloupe",
+   "author": "Renee Comet (Photographer)",
+   "license": "Public domain",
+   "licenseUrl": "",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Cantaloupe.jpg"
+  },
+  "carrot-sticks": {
+   "file": "/side-food-photos/carrot-sticks.jpg",
+   "title": "Carrots at Ljubljana Central Market",
+   "author": "domdomegg",
+   "license": "CC BY 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Carrots_at_Ljubljana_Central_Market.JPG"
+  },
+  "cashews": {
+   "file": "/side-food-photos/cashews.jpg",
+   "title": "Cashew nuts in West Bengal of India",
+   "author": "Billjones94",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Cashew_nuts_in_West_Bengal_of_India.jpg"
+  },
+  "cowpeas": {
+   "file": "/side-food-photos/cowpeas.jpg",
+   "title": "Nigeria Porridge Cowpea(Beans)",
+   "author": "Vickyblue77",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Nigeria_Porridge_Cowpea(Beans).jpg"
+  },
+  "chia-seeds": {
+   "file": "/side-food-photos/chia-seeds.jpg",
+   "title": "Chia Seed",
+   "author": "Jubair Bin Iqbal",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Chia_Seed.jpg"
+  },
+  "salmon-fillet": {
+   "file": "/side-food-photos/salmon-fillet.jpg",
+   "title": "DFC 1189 Pan-seared salmon fillet served with creamy mashed potatoes a lime wedge and a side of sauce",
+   "author": "PattayaPatrol",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:DFC_1189_Pan-seared_salmon_fillet_served_with_creamy_mashed_potatoes_a_lime_wedge_and_a_side_of_sauce.jpg"
+  },
+  "herring": {
+   "file": "/side-food-photos/herring.jpg",
+   "title": "Fried herring with mashed potatoes on a plate in a restaurant in Torekov, Scania, Sweden - July 2016",
+   "author": "Rickard Törnblad",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Fried_herring_with_mashed_potatoes_on_a_plate_in_a_restaurant_in_Torekov,_Scania,_Sweden_-_July_2016.jpg"
+  },
+  "collard-greens": {
+   "file": "/side-food-photos/collard-greens.jpg",
+   "title": "Collard greens on a stovetop",
+   "author": "Nolabob",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Collard_greens_on_a_stovetop.jpg"
+  },
+  "conch": {
+   "file": "/side-food-photos/conch.jpg",
+   "title": "Conch salad 2022 3",
+   "author": "Hannah On The Go",
+   "license": "CC BY 3.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Conch_salad_2022_3.jpg"
+  },
+  "cottage-cheese": {
+   "file": "/side-food-photos/cottage-cheese.jpg",
+   "title": "Cottagecheese200px",
+   "author": "F ASTILY (T ALK )",
+   "license": "CC BY-SA 3.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Cottagecheese200px.jpg"
+  },
+  "cranberry-juice": {
+   "file": "/side-food-photos/cranberry-juice.jpg",
+   "title": "2019-07-20 08 20 26 A serving of cranberry juice in a plastic cup at the Marriott Residence Inn on Katy Mills Parkway in Katy, Fort Bend County, Texas",
+   "author": "Famartin",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:2019-07-20_08_20_26_A_serving_of_cranberry_juice_in_a_plastic_cup_at_the_Marriott_Residence_Inn_on_Katy_Mills_Parkway_in_Katy,_Fort_Bend_County,_Texas.jpg"
+  },
+  "dried-apricots": {
+   "file": "/side-food-photos/dried-apricots.jpg",
+   "title": "Ab food 04",
+   "author": "Andrey Butko",
+   "license": "CC BY-SA 3.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Ab_food_04.jpg"
+  },
+  "dried-figs": {
+   "file": "/side-food-photos/dried-figs.jpg",
+   "title": "Dried Figs (1)",
+   "author": "Chefallen",
+   "license": "CC BY-SA 3.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Dried_Figs_(1).jpg"
+  },
+  "edamame": {
+   "file": "/side-food-photos/edamame.jpg",
+   "title": "Edamame by jark",
+   "author": "jark",
+   "license": "CC BY-SA 2.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Edamame_by_jark.jpg"
+  },
+  "boiled-egg": {
+   "file": "/side-food-photos/boiled-egg.jpg",
+   "title": "Boiled Egg - Crossection",
+   "author": "Ramesh NG",
+   "license": "CC BY-SA 2.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Boiled_Egg_-_Crossection.jpg"
+  },
+  "grapes": {
+   "file": "/side-food-photos/grapes.jpg",
+   "title": "Green Grape 3",
+   "author": "Martin Kozák",
+   "license": "Public domain",
+   "licenseUrl": "",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Green_Grape_3.jpg"
+  },
+  "yogurt": {
+   "file": "/side-food-photos/yogurt.jpg",
+   "title": "Plain Yogurt",
+   "author": "Alabama Extension",
+   "license": "CC0",
+   "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Plain_Yogurt.jpg"
+  },
+  "guava": {
+   "file": "/side-food-photos/guava.jpg",
+   "title": "Guava ID",
+   "author": "Sakurai Midori",
+   "license": "CC BY-SA 3.0",
+   "licenseUrl": "http://creativecommons.org/licenses/by-sa/3.0/",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Guava_ID.jpg"
+  },
+  "hazelnuts": {
+   "file": "/side-food-photos/hazelnuts.jpg",
+   "title": "Hazelnuts (Corylus avellana)",
+   "author": "Ivar Leidus",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Hazelnuts_(Corylus_avellana).jpg"
+  },
+  "hummus": {
+   "file": "/side-food-photos/hummus.jpg",
+   "title": "Hummus from The Nile",
+   "author": "Paul Goyette",
+   "license": "CC BY-SA 2.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Hummus_from_The_Nile.jpg"
+  },
+  "kiwifruit": {
+   "file": "/side-food-photos/kiwifruit.jpg",
+   "title": "Kiwifruit cross section",
+   "author": "Ivar Leidus",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Kiwifruit_cross_section.jpg"
+  },
+  "lambsquarters": {
+   "file": "/side-food-photos/lambsquarters.jpg",
+   "title": "Chenopodium album ssp. pedunculare 2447",
+   "author": "T. Voekler",
+   "license": "CC BY-SA 3.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Chenopodium_album_ssp._pedunculare_2447.jpg"
+  },
+  "milk": {
+   "file": "/side-food-photos/milk.jpg",
+   "title": "A Cup of Cow Milk",
+   "author": "Peachyeung316",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:A_Cup_of_Cow_Milk.jpg"
+  },
+  "mackerel": {
+   "file": "/side-food-photos/mackerel.jpg",
+   "title": "20250817 can mackerel fillets",
+   "author": "Abraham",
+   "license": "CC0",
+   "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:20250817_can_mackerel_fillets.jpg"
+  },
+  "mango": {
+   "file": "/side-food-photos/mango.jpg",
+   "title": "Mangos - single and halved",
+   "author": "Ivar Leidus",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Mangos_-_single_and_halved.jpg"
+  },
+  "mozzarella": {
+   "file": "/side-food-photos/mozzarella.jpg",
+   "title": "Mozzarella di bufala3",
+   "author": "Popo le Chien",
+   "license": "CC BY-SA 3.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Mozzarella_di_bufala3.jpg"
+  },
+  "orange": {
+   "file": "/side-food-photos/orange.jpg",
+   "title": "Oranges - whole-halved-segment",
+   "author": "Ivar Leidus",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Oranges_-_whole-halved-segment.jpg"
+  },
+  "orange-juice": {
+   "file": "/side-food-photos/orange-juice.jpg",
+   "title": "Fresh orange juice - The Lido Restaurant, Worthing 2026-08-28",
+   "author": "Andy Li",
+   "license": "CC0",
+   "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Fresh_orange_juice_-_The_Lido_Restaurant,_Worthing_2026-08-28.jpg"
+  },
+  "rockfish": {
+   "file": "/side-food-photos/rockfish.jpg",
+   "title": "Soi yakizakana",
+   "author": "サフィル",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Soi_yakizakana.JPG"
+  },
+  "papaya": {
+   "file": "/side-food-photos/papaya.jpg",
+   "title": "Papaya - longitudinal section",
+   "author": "Ivar Leidus",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Papaya_-_longitudinal_section.jpg"
+  },
+  "peach": {
+   "file": "/side-food-photos/peach.jpg",
+   "title": "Autumn Red peaches",
+   "author": "Jack Dykinga, USDA",
+   "license": "Public domain",
+   "licenseUrl": "",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Autumn_Red_peaches.jpg"
+  },
+  "peanuts": {
+   "file": "/side-food-photos/peanuts.jpg",
+   "title": "Peanuts (Arachis hypogaea) - in shell, shell cracked open, shelled, peeled",
+   "author": "Ivar Leidus",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Peanuts_(Arachis_hypogaea)_-_in_shell,_shell_cracked_open,_shelled,_peeled.jpg"
+  },
+  "pear": {
+   "file": "/side-food-photos/pear.jpg",
+   "title": "D'anjou pear",
+   "author": "Rhododendrites",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:D%27anjou_pear.jpg"
+  },
+  "pineapple": {
+   "file": "/side-food-photos/pineapple.jpg",
+   "title": "Sliced Pineapple",
+   "author": "Don miraj",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Sliced_Pineapple.jpg"
+  },
+  "portobello": {
+   "file": "/side-food-photos/portobello.jpg",
+   "title": "2016-01 Agaricus bisporus 07",
+   "author": "0x010C",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:2016-01_Agaricus_bisporus_07.jpg"
+  },
+  "prunes": {
+   "file": "/side-food-photos/prunes.jpg",
+   "title": "Rosales - Dried Prunus domestica d",
+   "author": "Emőke Dénes",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Rosales_-_Dried_Prunus_domestica_d.jpg"
+  },
+  "pumpkin-seeds": {
+   "file": "/side-food-photos/pumpkin-seeds.jpg",
+   "title": "Pumpkin seed. img 012",
+   "author": "Dmitry Makeev",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Pumpkin_seed._img_012.jpg"
+  },
+  "red-pepper": {
+   "file": "/side-food-photos/red-pepper.jpg",
+   "title": "Red bell pepper",
+   "author": "AntanO",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Red_bell_pepper.jpg"
+  },
+  "sardines": {
+   "file": "/side-food-photos/sardines.jpg",
+   "title": "Canned sardines with lemon",
+   "author": "Pannet",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Canned_sardines_with_lemon.jpg"
+  },
+  "smoked-salmon": {
+   "file": "/side-food-photos/smoked-salmon.jpg",
+   "title": "Avocado & Smoked Salmon On Sourdough Toast - Amo 2026-02-04",
+   "author": "Andy Li",
+   "license": "CC0",
+   "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Avocado_%26_Smoked_Salmon_On_Sourdough_Toast_-_Amo_2026-02-04.jpg"
+  },
+  "soy-milk": {
+   "file": "/side-food-photos/soy-milk.jpg",
+   "title": "004-soymilk",
+   "author": "Kjokkenutstyr",
+   "license": "CC BY-SA 2.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:004-soymilk.jpg"
+  },
+  "strawberries": {
+   "file": "/side-food-photos/strawberries.jpg",
+   "title": "Still life with strawberries in a crystal bowl",
+   "author": "W.carter",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Still_life_with_strawberries_in_a_crystal_bowl.jpg"
+  },
+  "sturgeon": {
+   "file": "/side-food-photos/sturgeon.jpg",
+   "title": "Sturgeon raw steaks in Centrāltirgus, Riga, Latvia, May 2019",
+   "author": "MichalPL",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Sturgeon_raw_steaks_in_Centr%C4%81ltirgus,_Riga,_Latvia,_May_2019.jpg"
+  },
+  "sunflower-seeds": {
+   "file": "/side-food-photos/sunflower-seeds.jpg",
+   "title": "Guazi (sunflower seeds)",
+   "author": "Mx. Granger",
+   "license": "CC0",
+   "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Guazi_(sunflower_seeds).jpg"
+  },
+  "sweet-potato": {
+   "file": "/side-food-photos/sweet-potato.jpg",
+   "title": "Baking Sweet Potato Slices",
+   "author": "Alabama Extension",
+   "license": "CC0",
+   "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Baking_Sweet_Potato_Slices.jpg"
+  },
+  "swiss-chard": {
+   "file": "/side-food-photos/swiss-chard.jpg",
+   "title": "Rainbow chard for sale at the Campbell farmers market",
+   "author": "Grendelkhan",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Rainbow_chard_for_sale_at_the_Campbell_farmers_market.jpg"
+  },
+  "tilapia": {
+   "file": "/side-food-photos/tilapia.jpg",
+   "title": "Fried Tilapia, Jul 2024",
+   "author": "Ralff Nestor Nacor",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Fried_Tilapia,_Jul_2024.jpg"
+  },
+  "tofu": {
+   "file": "/side-food-photos/tofu.jpg",
+   "title": "Double-color tofu dried shred",
+   "author": "Fumikas Sagisavas",
+   "license": "CC0",
+   "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Double-color_tofu_dried_shred.jpg"
+  },
+  "tomato": {
+   "file": "/side-food-photos/tomato.jpg",
+   "title": "Tomato je",
+   "author": "Softeis",
+   "license": "CC BY-SA 3.0",
+   "licenseUrl": "http://creativecommons.org/licenses/by-sa/3.0/",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Tomato_je.jpg"
+  },
+  "trout": {
+   "file": "/side-food-photos/trout.jpg",
+   "title": "Rainbow trout at restaurant Salve",
+   "author": "JIP",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Rainbow_trout_at_restaurant_Salve.jpg"
+  },
+  "tuna": {
+   "file": "/side-food-photos/tuna.jpg",
+   "title": "Lata de atún-Albo",
+   "author": "Tamorlan",
+   "license": "CC BY 3.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Lata_de_at%C3%BAn-Albo.jpg"
+  },
+  "mushrooms": {
+   "file": "/side-food-photos/mushrooms.jpg",
+   "title": "Corner shop mushrooms in Haringey, London, England",
+   "author": "Acabashi",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Corner_shop_mushrooms_in_Haringey,_London,_England.jpg"
+  },
+  "walnuts": {
+   "file": "/side-food-photos/walnuts.jpg",
+   "title": "Walnuts - whole and open with halved kernel",
+   "author": "Ivar Leidus",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Walnuts_-_whole_and_open_with_halved_kernel.jpg"
+  },
+  "watermelon": {
+   "file": "/side-food-photos/watermelon.jpg",
+   "title": "Sliced Watermelon",
+   "author": "Harsha K R",
+   "license": "CC BY-SA 2.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Sliced_Watermelon.jpg"
+  }
+ },
+ "foods": {
+  "almond_milk": "almond-milk",
+  "almonds": "almonds",
+  "amaranth_leaves_cooked": "amaranth-leaves",
+  "apple": "apple",
+  "atlantic_herring_cooked": "herring",
+  "atlantic_salmon_cooked": "salmon-fillet",
+  "avocado": "avocado",
+  "baked_butternut_squash": "butternut-squash",
+  "banana": "banana",
+  "blueberries": "blueberries",
+  "broccoli": "broccoli",
+  "canned_peas_and_carrots": "peas-and-carrots",
+  "canned_spinach": "spinach",
+  "canned_turnip_greens": "turnip-greens",
+  "cantaloupe": "cantaloupe",
+  "carrot": "carrot-sticks",
+  "cashews": "cashews",
+  "catjang_cowpeas_cooked": "cowpeas",
+  "chia_seeds": "chia-seeds",
+  "coho_salmon_cooked": "salmon-fillet",
+  "collard_greens_cooked": "collard-greens",
+  "conch_cooked": "conch",
+  "cottage_cheese": "cottage-cheese",
+  "cranberry_juice_unsweetened": "cranberry-juice",
+  "dried_apricots": "dried-apricots",
+  "dried_figs": "dried-figs",
+  "edamame": "edamame",
+  "egg": "boiled-egg",
+  "fresh_collard_greens_cooked": "collard-greens",
+  "fresh_turnip_greens_cooked": "turnip-greens",
+  "frozen_spinach_cooked": "spinach",
+  "grapes": "grapes",
+  "greek_yogurt": "yogurt",
+  "guava": "guava",
+  "hazelnuts": "hazelnuts",
+  "hummus": "hummus",
+  "kiwi": "kiwifruit",
+  "lambsquarters_cooked": "lambsquarters",
+  "low_sodium_milk": "milk",
+  "mackerel_canned": "mackerel",
+  "mango": "mango",
+  "milk_1pct": "milk",
+  "milk_2": "milk",
+  "milk_skim": "milk",
+  "mozzarella": "mozzarella",
+  "orange": "orange",
+  "orange_juice_ade": "orange-juice",
+  "orange_juice_d": "orange-juice",
+  "pacific_rockfish_cooked": "rockfish",
+  "papaya": "papaya",
+  "peach": "peach",
+  "peanuts": "peanuts",
+  "pear": "pear",
+  "pineapple": "pineapple",
+  "pink_salmon_cooked": "salmon-fillet",
+  "portabella_uv": "portobello",
+  "portabella_uv_grilled": "portobello",
+  "prunes": "prunes",
+  "pumpkin_seeds": "pumpkin-seeds",
+  "red_pepper": "red-pepper",
+  "sardines": "sardines",
+  "skim_milk_calcium_added": "milk",
+  "smoked_salmon": "smoked-salmon",
+  "sockeye_salmon_cooked": "salmon-fillet",
+  "soy_milk_enhanced": "soy-milk",
+  "soymilk": "soy-milk",
+  "spinach_cooked": "spinach",
+  "strawberries": "strawberries",
+  "sturgeon_cooked": "sturgeon",
+  "sunflower_seeds": "sunflower-seeds",
+  "sweet_potato": "sweet-potato",
+  "swiss_chard_cooked": "swiss-chard",
+  "tilapia": "tilapia",
+  "tofu": "tofu",
+  "tofu_nigari": "tofu",
+  "tomato": "tomato",
+  "trout": "trout",
+  "tuna_canned": "tuna",
+  "turnip_greens_and_turnips_cooked": "turnip-greens",
+  "turnip_greens_cooked": "turnip-greens",
+  "uv_mushrooms": "mushrooms",
+  "walnuts": "walnuts",
+  "watermelon": "watermelon",
+  "white_mushrooms_uv": "mushrooms",
+  "yogurt_d": "yogurt",
+  "yogurt_lowfat": "yogurt"
+ }
+}

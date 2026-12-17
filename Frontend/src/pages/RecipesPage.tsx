@@ -1,22 +1,25 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { RecipeDetail, RecipeIllustration, RecipeNutrition, RecipeSummary, recipeApi } from '../api/endpoints';
 import { useAuth } from '../auth/AuthProvider';
+import { locale, num, t } from '../i18n';
+import { IngredientItem, RecipeText, Shown, TranslationNote, useRecipeText } from '../recipeText';
 import { PageTitle } from '../pageTitle';
+import { EstimatedMicronutrients } from '../recipeMicronutrients';
 import { pageFrom } from '../paging';
 import { ErrorBox, kcal, label, servingsText } from '../ui';
 
 /** Food.com photo, loaded lazily; renders nothing without a URL or after a load error. */
-export function RecipePhoto({ url, className }: { url?: string | null; className: string }) {
+export function RecipePhoto({ url, className, eager = false }: { url?: string | null; className: string; eager?: boolean }) {
   const [failed, setFailed] = useState(false);
   // In a grid an empty frame keeps the titles of a row on one line.
   if (!url || failed) {
-    return className === 'recipe-thumb' ? <div className="recipe-thumb no-photo" aria-hidden="true">No photo</div> : null;
+    return className === 'recipe-thumb' ? <div className="recipe-thumb no-photo" aria-hidden="true">{t('No photo')}</div> : null;
   }
   return (
-    <img className={className} src={url} alt="" loading="lazy" decoding="async"
-      referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+    <img className={className} src={url} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async"
+      fetchPriority={eager ? 'high' : undefined} referrerPolicy="no-referrer" onError={() => setFailed(true)} />
   );
 }
 
@@ -29,9 +32,23 @@ function RecipeThumb({ recipe }: { recipe: RecipeSummary }) {
     <div className="thumb-frame">
       <img className="recipe-thumb" src={stand.url} alt="" loading="lazy" decoding="async"
         referrerPolicy="no-referrer" onError={() => setFailed(true)} />
-      <span className="thumb-label">Illustration</span>
+      <span className="thumb-label">{t('Illustration')}</span>
     </div>
   );
+}
+
+/** The site a dish-type photo was taken from, named after its page (Commons in ch.74, also Flickr from ch.90). */
+export function photoSite(pageUrl: string | null): string | null {
+  if (!pageUrl) return null;
+  let host: string;
+  try {
+    host = new URL(pageUrl).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (host === 'commons.wikimedia.org') return 'Wikimedia Commons';
+  if (host === 'flickr.com' || host.endsWith('.flickr.com')) return 'Flickr';
+  return host.replace(/^www\./, '');
 }
 
 /** A stand-in photo with what it shows, where it comes from and its licence. */
@@ -45,15 +62,20 @@ export function IllustrationFigure({ photo }: { photo: RecipeIllustration }) {
       <figcaption className="muted small">
         {photo.kind === 'same_name' ? (
           <>
-            Illustration, not a photo of this recipe. It is the Food.com photo of another recipe with the same
-            name: {photo.pageUrl ? <Link to={photo.pageUrl}>{photo.title}</Link> : photo.title}.
+            {t('Illustration, not a photo of this recipe. It is the Food.com photo of another recipe with the same name:')}{' '}
+            {photo.pageUrl ? <Link to={photo.pageUrl}>{photo.title}</Link> : photo.title}.
+          </>
+        ) : photo.kind === 'similar_name' ? (
+          <>
+            {t('Illustration, not a photo of this recipe. Ingredients may differ. It is the Food.com photo of another recipe with a similar name:')}{' '}
+            {photo.pageUrl ? <Link to={photo.pageUrl}>{photo.title}</Link> : photo.title}.
           </>
         ) : (
           <>
-            Illustration of this kind of dish, not a photo of this recipe; ingredients may differ. Photo:{' '}
-            {photo.pageUrl ? <a href={photo.pageUrl} rel="noreferrer">{photo.title}</a> : photo.title} by {photo.author},{' '}
-            {photo.licenseUrl ? <a href={photo.licenseUrl} rel="noreferrer license">{photo.license}</a> : photo.license},
-            via Wikimedia Commons, cropped and resized.
+            {t('Illustration of this kind of dish, not a photo of this recipe. Ingredients may differ. Photo:')}{' '}
+            {photo.pageUrl ? <a href={photo.pageUrl} rel="noreferrer">{photo.title}</a> : photo.title} {t('by')} {photo.author},{' '}
+            {photo.licenseUrl ? <a href={photo.licenseUrl} rel="noreferrer license">{photo.license}</a> : photo.license},{' '}
+            {photoSite(photo.pageUrl) ? `${t('via {site}', { site: photoSite(photo.pageUrl) ?? '' })}, ` : ''}{t('cropped and resized.')}
           </>
         )}
       </figcaption>
@@ -61,7 +83,7 @@ export function IllustrationFigure({ photo }: { photo: RecipeIllustration }) {
   );
 }
 
-const ratingsText = (count: number) => `${count} rating${count === 1 ? '' : 's'}`;
+const ratingsText = (count: number) => t(count === 1 ? '{n} rating' : '{n} ratings', { n: num(count) });
 
 /** Facts about a recipe as separate items; spacing, not "·", separates them. */
 function RecipeMeta({ recipe, yieldText }: { recipe: RecipeSummary; yieldText?: string | null }) {
@@ -69,7 +91,7 @@ function RecipeMeta({ recipe, yieldText }: { recipe: RecipeSummary; yieldText?: 
   return (
     <p className="meta">
       <span className="kcal">{kcal(recipe.calories)}</span>
-      <span>{recipe.minutes ?? '—'} min</span>
+      <span>{recipe.minutes ?? '—'} {t('min')}</span>
       {servings && <span>{servings}{yieldText ? ` (${yieldText})` : ''}</span>}
       <span>{label(recipe.category)}</span>
       <span>{ratingsText(recipe.ratingsCount)}</span>
@@ -82,15 +104,16 @@ export function RecipeCard({ recipe }: { recipe: RecipeSummary }) {
   return (
     <article className="recipe">
       <RecipeThumb recipe={recipe} />
-      <h3><Link to={`/recipes/${recipe.id}`}>{recipe.name}</Link></h3>
+      {/* Recipe text comes from Food.com in English (not translated yet): marked for screen readers. */}
+      <h2 lang="en"><Link to={`/recipes/${recipe.id}`}>{recipe.name}</Link></h2>
       <RecipeMeta recipe={recipe} />
-      {flags.length > 0 && <ul className="tags" aria-label="Diets">{flags.map((f) => <li key={f}>{f}</li>)}</ul>}
+      {flags.length > 0 && <ul className="tags" aria-label={t('Diets')}>{flags.map((f) => <li key={f}>{f}</li>)}</ul>}
     </article>
   );
 }
 
 export function RecipeGrid({ items }: { items: RecipeSummary[] }) {
-  if (items.length === 0) return <p className="muted">No recipes match. Try fewer filters or another word.</p>;
+  if (items.length === 0) return <p className="muted">{t('No recipes match. Try fewer filters or another word.')}</p>;
   return <div className="recipes">{items.map((r) => <RecipeCard key={r.id} recipe={r} />)}</div>;
 }
 
@@ -98,7 +121,8 @@ export const SEARCH_PAGE_SIZE = 20;
 /** Backend accepts offset up to 10 000. */
 const MAX_SEARCH_OFFSET = 10_000;
 const MAX_SEARCH_LENGTH = 80;
-const number = new Intl.NumberFormat('en-US');
+/** Numbers in the current language (1,234 or 1.234). */
+const number = { format: (x: number) => x.toLocaleString(locale()) };
 
 export function RecipesPage() {
   // The search is in the address, so Back from a recipe returns to the same results (L14).
@@ -125,29 +149,32 @@ export function RecipesPage() {
   const hasNext = !!data && offset + data.items.length < data.total && offset + SEARCH_PAGE_SIZE <= MAX_SEARCH_OFFSET;
   return (
     <section>
-      <PageTitle>Find recipes</PageTitle>
+      <PageTitle>{t('Find recipes')}</PageTitle>
       <form className="row" role="search" onSubmit={submit}>
-        <input aria-label="Recipe name or ingredient" placeholder="Recipe name or ingredient, e.g. chicken"
+        <input aria-label={t('Recipe name or ingredient')} placeholder={t('Recipe name or ingredient, e.g. chicken')}
           minLength={2} maxLength={MAX_SEARCH_LENGTH} value={text} onChange={(e) => setText(e.target.value)} />
-        <button type="submit" className="primary">Search</button>
+        <button type="submit" className="primary">{t('Search')}</button>
       </form>
-      {!q && <p className="muted">Search over 500,000 Food.com recipes. The most-rated matches come first.</p>}
-      {search.isFetching && <p className="muted">Searching…</p>}
+      {!q && <p className="muted">{t('Search over 500,000 Food.com recipes. The most-rated matches come first.')}</p>}
+      {search.isFetching && <p className="muted">{t('Searching…')}</p>}
       <ErrorBox error={search.error} />
       {data && data.items.length > 0 && (
         <p className="muted" aria-live="polite">
-          Results {number.format(offset + 1)}–{number.format(offset + data.items.length)} of {number.format(data.total)} recipes
-          (most-rated first)
+          {t('Results {from}–{to} of {total} recipes (most-rated first)', {
+            from: number.format(offset + 1), to: number.format(offset + data.items.length), total: number.format(data.total),
+          })}
         </p>
       )}
       {data && <RecipeGrid items={data.items} />}
       {data && (offset > 0 || hasNext) && (
-        <nav className="row pager" aria-label="Result pages">
+        <nav className="row pager" aria-label={t('Result pages')}>
           <button type="button" disabled={offset === 0 || search.isFetching}
-            onClick={() => go(Math.max(0, offset - SEARCH_PAGE_SIZE))}>Previous</button>
-          <span className="muted">Page {number.format(offset / SEARCH_PAGE_SIZE + 1)} / {number.format(Math.ceil(data.total / SEARCH_PAGE_SIZE))}</span>
+            onClick={() => go(Math.max(0, offset - SEARCH_PAGE_SIZE))}>{t('Previous')}</button>
+          <span className="muted">{t('Page {page} / {pages}', {
+            page: number.format(offset / SEARCH_PAGE_SIZE + 1), pages: number.format(Math.ceil(data.total / SEARCH_PAGE_SIZE)),
+          })}</span>
           <button type="button" disabled={!hasNext || search.isFetching}
-            onClick={() => go(offset + SEARCH_PAGE_SIZE)}>Next</button>
+            onClick={() => go(offset + SEARCH_PAGE_SIZE)}>{t('Next')}</button>
         </nav>
       )}
     </section>
@@ -180,15 +207,15 @@ export function NutritionTable({ recipe }: { recipe: RecipeDetail }) {
     <>
       <table className="nutrition">
         <thead>
-          <tr><th scope="col">Nutrient</th><th scope="col">Amount</th><th scope="col">% Daily Value</th></tr>
+          <tr><th scope="col">{t('Nutrient')}</th><th scope="col">{t('Amount')}</th><th scope="col">{t('% Daily Value')}</th></tr>
         </thead>
         <tbody>
-          <tr><th scope="row">Energy</th><td>{kcal(recipe.calories)}</td><td>—</td></tr>
+          <tr><th scope="row">{t('Energy')}</th><td>{kcal(recipe.calories)}</td><td>—</td></tr>
           {NUTRITION_ROWS.map((row) => {
             const pdv = row.pdv ? recipe.nutritionPdv[row.pdv] : null;
             return (
               <tr key={row.key} className={row.sub ? 'sub' : undefined}>
-                <th scope="row">{row.label}</th>
+                <th scope="row">{t(row.label)}</th>
                 <td>{n ? row.amount(n) : '—'}</td>
                 <td>{percent(pdv)}</td>
               </tr>
@@ -199,19 +226,15 @@ export function NutritionTable({ recipe }: { recipe: RecipeDetail }) {
       {n?.source === 'foodcom_grams' ? (
         <p className="muted small" data-nutrition-source="foodcom_grams"
           data-pdv-source={recipe.catalogue === 'foodcom_kaggle' ? 'calculated' : 'foodcom'}>
-          Grams per serving as published by Food.com.{' '}
+          {t('Grams per serving as published by Food.com.')}{' '}
           {recipe.catalogue === 'foodcom_kaggle'
-            ? 'The % Daily Value column is calculated from these grams, rounded, using the pre-2016 US FDA values: '
-              + 'protein 50 g, carbohydrate 300 g, fat 65 g, saturated fat 20 g, sodium 2,400 mg. The FDA had no '
-              + 'value for sugar; sugar 25.28 g is estimated by comparing two Food.com datasets.'
-            : 'The % Daily Value column is also from Food.com, rounded.'}{' '}
-          There are no nutrition figures per ingredient.
+            ? t('The % Daily Value column is calculated from these grams, rounded, using the pre-2016 US FDA values: protein 50 g, carbohydrate 300 g, fat 65 g, saturated fat 20 g, sodium 2,400 mg. The FDA had no value for sugar. Sugar 25.28 g is estimated by comparing two Food.com datasets.')
+            : t('The % Daily Value column is also from Food.com, rounded.')}{' '}
+          {t('There are no nutrition figures per ingredient.')}
         </p>
       ) : (
         <p className="muted small" data-nutrition-source="pdv_estimate">
-          This recipe has no published grams, so grams are converted from % Daily Value using the pre-2016 US FDA
-          values: protein 50 g, carbohydrate 300 g, fat 65 g, saturated fat 20 g, sodium 2,400 mg. No figures for
-          fibre, sugar (grams) or cholesterol, and none per ingredient.
+          {t('This recipe has no published grams, so grams are converted from % Daily Value using the pre-2016 US FDA values: protein 50 g, carbohydrate 300 g, fat 65 g, saturated fat 20 g, sodium 2,400 mg. No figures for fibre, sugar (grams) or cholesterol, and none per ingredient.')}
         </p>
       )}
     </>
@@ -225,9 +248,7 @@ export function ExtendedCatalogueNote({ missingLines = 0, hasLines = false }: {
   return (
     <>
       <p className="muted small" data-catalogue="foodcom_kaggle">
-        This recipe comes from a newer Food.com dataset (Kaggle). Its ingredient list may be incomplete, so the
-        system does not assign it to any diet (vegetarian, gluten-free, nut-free…). The meal category was predicted by
-        a model and may be wrong. Please read the steps carefully.
+        {t('This recipe comes from a newer Food.com dataset (Kaggle). Its ingredient list may be incomplete, so the system does not assign it to any diet (vegetarian, gluten-free, nut-free…). The meal category was predicted by a model and may be wrong. Please read the steps carefully.')}
       </p>
       <MissingLinesWarning missingLines={missingLines} hasLines={hasLines} />
     </>
@@ -238,12 +259,13 @@ export function MissingLinesWarning({ missingLines, hasLines }: { missingLines: 
   if (missingLines === 0) return null;
   return (
     <p className="warn small" data-missing-lines={missingLines}>
-      The original recipe has {missingLines} ingredient{missingLines === 1 ? '' : 's'} not named in this dataset,{' '}
+      {t(missingLines === 1
+        ? 'The original recipe has {n} ingredient not named in this dataset,'
+        : 'The original recipe has {n} ingredients not named in this dataset,', { n: missingLines })}{' '}
       {hasLines
-        ? 'and the list below, from another dataset, did not pass every check, so it may be incomplete.'
-        : 'so the list below is incomplete.'}{' '}
-      This recipe is therefore never recommended when you exclude ingredients
-      (allergies, foods you cannot eat).
+        ? t('and the list below, from another dataset, did not pass every check, so it may be incomplete.')
+        : t('so the list below is incomplete.')}{' '}
+      {t('This recipe is therefore never recommended when you exclude ingredients (allergies, foods you cannot eat).')}
     </p>
   );
 }
@@ -255,36 +277,40 @@ export function IngredientLineNotes({ recipe }: { recipe: RecipeDetail }) {
     <>
       {recipe.ingredientLinesMayOmitChoices && (
         <p className="warn small" data-ingredient-choices>
-          Some lines offer a choice (“or”), and this dataset can leave out other options.
+          {t('Some lines offer a choice (“or”), and this dataset can leave out other options.')}
           {recipe.otherIngredientNames.length > 0
-            && ` The recipe’s other ingredient list also names: ${recipe.otherIngredientNames.join(', ')}.`}{' '}
-          Check the original recipe if you must avoid an ingredient.
+            && ` ${t('The recipe’s other ingredient list also names: {names}.', { names: recipe.otherIngredientNames.join(', ') })}`}{' '}
+          {t('Check the original recipe if you must avoid an ingredient.')}
         </p>
       )}
       <p className="muted small">
-        Source: Food.com, from the Kaggle dataset{' '}
+        {t('Source: Food.com, from the Kaggle dataset')}{' '}
         <a href="https://www.kaggle.com/datasets/shuyangli94/foodcom-recipes-with-search-terms-and-tags" rel="noreferrer">
-          Food.com Recipes with Search Terms and Tags</a> (data files © original authors).
+          Food.com Recipes with Search Terms and Tags</a> {t('(data files © original authors).')}
       </p>
     </>
   );
 }
 
 /** Ingredients with amounts when they are known, otherwise the names only. */
-export function IngredientList({ recipe }: { recipe: RecipeDetail }) {
+export function IngredientList({ recipe, text }: { recipe: RecipeDetail; text?: RecipeText }) {
   const lines = recipe.ingredientLines;
   const shown = lines ?? recipe.ingredients;
   const servings = recipe.servings ? servingsText(recipe.servings) : null;
   return (
     <>
-      <h3>Ingredients ({shown.length})</h3>
+      <h2>{t('Ingredients ({n})', { n: shown.length })}</h2>
       {lines && (
         <p className="muted small" data-ingredient-amounts="recipe">
-          Amounts are for the whole recipe{servings ? ` (${servings})` : ''}, not for one serving.
+          {servings
+            ? t('Amounts are for the whole recipe ({servings}), not for one serving.', { servings })
+            : t('Amounts are for the whole recipe, not for one serving.')}
         </p>
       )}
       {/* Lists can repeat an ingredient, so the index is part of the key. */}
-      <ul>{shown.map((i, index) => <li key={`${index}-${i}`}>{i}</li>)}</ul>
+      <ul>{shown.map((i, index) => (
+        <IngredientItem key={`${index}-${i}`} en={i} vi={(lines ? text?.line(i) : text?.text(i)) ?? null} />
+      ))}</ul>
       <IngredientLineNotes recipe={recipe} />
     </>
   );
@@ -295,7 +321,14 @@ export function RecipeDetailPage() {
   const { role } = useAuth();
   const isAccount = role === 'user' || role === 'admin';
   const queryClient = useQueryClient();
+  // Opened from a meal plan: offer the way back to it, and (ch.119) say where the dish sits in the plan.
+  const navState = useLocation().state as { fromPlan?: unknown; planDay?: unknown; planSlot?: unknown; planServings?: unknown } | null;
+  const fromPlan = navState?.fromPlan;
+  const planPlace = typeof navState?.planDay === 'number' && typeof navState.planSlot === 'string' && typeof navState.planServings === 'number'
+    ? { day: navState.planDay, slot: navState.planSlot, servings: navState.planServings }
+    : null;
   const recipe = useQuery({ queryKey: ['recipe', id], queryFn: () => recipeApi.get(id), enabled: Number.isInteger(id) });
+  const text = useRecipeText(id, recipe.isSuccess);
   const similar = useQuery({ queryKey: ['similar', id], queryFn: () => recipeApi.similar(id), enabled: Number.isInteger(id) });
   // Looked up by recipe, not searched in /me/ratings (one page at a time), so old ratings still show (#3).
   const myRating = useQuery({
@@ -315,49 +348,79 @@ export function RecipeDetailPage() {
     },
   });
 
-  if (recipe.isLoading) return <p className="muted">Loading…</p>;
+  if (recipe.isLoading) return <p className="muted">{t('Loading…')}</p>;
   if (recipe.error || !recipe.data) return <ErrorBox error={recipe.error ?? new Error('Recipe not found.')} />;
   const r = recipe.data;
+  const photo = r.imageUrl || r.illustration;
   return (
-    <section>
-      <PageTitle className="recipe-title">{r.name}</PageTitle>
-      <RecipeMeta recipe={r} yieldText={r.yieldText} />
-      <RecipePhoto url={r.imageUrl} className="recipe-photo" />
-      {!r.imageUrl && r.illustration && <IllustrationFigure key={r.id} photo={r.illustration} />}
-      {r.description && <p>{r.description}</p>}
-      {r.catalogue === 'foodcom_kaggle' && (
-        <ExtendedCatalogueNote missingLines={r.missingIngredientLines ?? 0} hasLines={r.ingredientLines !== null} />
+    <section className="recipe-detail">
+      {typeof fromPlan === 'string' && (
+        <p className="back plan-context">
+          <Link to={`/meal-plans/${fromPlan}`}>{t('Back to meal plan')}</Link>
+          {planPlace && (
+            <span>{t('In your meal plan: day {n}, {slot}, {servings}.', {
+              n: planPlace.day, slot: label(planPlace.slot).toLowerCase(), servings: servingsText(planPlace.servings),
+            })}</span>
+          )}
+        </p>
       )}
+      {/* Ch.119 (D+): photo and title side by side, then the recipe with its nutrition label beside it. */}
+      <div className={photo ? 'recipe-hero' : 'recipe-hero no-photo'}>
+        {photo && (
+          <div className="recipe-hero-photo">
+            <RecipePhoto url={r.imageUrl} className="recipe-photo" eager />
+            {!r.imageUrl && r.illustration && <IllustrationFigure key={r.id} photo={r.illustration} />}
+          </div>
+        )}
+        <div className="recipe-hero-text">
+          <PageTitle className="recipe-title" lang={text.text(r.name) === null ? 'en' : 'vi'}>{text.text(r.name) ?? r.name}</PageTitle>
+          {text.text(r.name) !== null && <p className="muted small" lang="en" data-original-name>{r.name}</p>}
+          <TranslationNote text={text} />
+          <RecipeMeta recipe={r} yieldText={r.yieldText} />
+          {r.description && <p><Shown en={r.description} vi={text.text(r.description)} /></p>}
+          {r.catalogue === 'foodcom_kaggle' && (
+            <ExtendedCatalogueNote missingLines={r.missingIngredientLines ?? 0} hasLines={r.ingredientLines !== null} />
+          )}
 
-      {isAccount ? (
-        <div className="rating">
-          <span>Your rating:</span>
-          {[1, 2, 3, 4, 5].map((n) => (
-            <button key={n} type="button" className={mine !== null && n <= mine ? 'star on' : 'star'}
-              disabled={rate.isPending} aria-label={`${n} star${n === 1 ? '' : 's'}`} onClick={() => rate.mutate(n)}>★</button>
-          ))}
-          {mine !== null && <button type="button" className="link" onClick={() => rate.mutate(null)}>Remove</button>}
-          <ErrorBox error={rate.error} />
-        </div>
-      ) : (
-        <p className="muted small"><Link to="/login" state={{ from: `/recipes/${r.id}` }}>Sign in</Link> to rate; your ratings are used to personalise recommendations.</p>
-      )}
-
-      <div className="two-col">
-        <div>
-          <IngredientList recipe={r} />
-          <h3>Nutrition</h3>
-          <NutritionTable recipe={r} />
-        </div>
-        <div>
-          <h3>Steps</h3>
-          {r.steps.length > 0
-            ? <ol className="steps">{r.steps.map((s, index) => <li key={index}>{s}</li>)}</ol>
-            : <p className="muted">This recipe has no step-by-step instructions.</p>}
+          {isAccount ? (
+            <div className="rating">
+              <span>{t('Your rating:')}</span>
+              {/* Filled and outline stars differ in shape, not only colour; the chosen one is pressed. */}
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button key={n} type="button" className={mine !== null && n <= mine ? 'star on' : 'star'} aria-pressed={mine === n}
+                  disabled={rate.isPending} aria-label={t(n === 1 ? '{n} star' : '{n} stars', { n })} onClick={() => rate.mutate(n)}>
+                  <span aria-hidden="true">{mine !== null && n <= mine ? '★' : '☆'}</span>
+                </button>
+              ))}
+              <span className="rating-value">{mine !== null ? t('{n} of 5', { n: mine }) : t('Not rated yet')}</span>
+              {mine !== null && <button type="button" className="link" onClick={() => rate.mutate(null)}>{t('Remove')}</button>}
+              <ErrorBox error={rate.error} />
+            </div>
+          ) : (
+            <p className="muted small">
+              <Link to="/login" state={{ from: `/recipes/${r.id}` }}>{t('Sign in')}</Link>{' '}
+              {t('to rate. Your ratings are used to personalise recommendations and meal plans.')}
+            </p>
+          )}
         </div>
       </div>
 
-      <h3>Similar recipes</h3>
+      <div className="recipe-body">
+        <div className="recipe-main">
+          <IngredientList recipe={r} text={text} />
+          <h2>{t('Steps')}</h2>
+          {r.steps.length > 0
+            ? <ol className="steps">{r.steps.map((s, index) => <li key={index}><Shown en={s} vi={text.text(s)} /></li>)}</ol>
+            : <p className="muted">{t('This recipe has no step-by-step instructions.')}</p>}
+        </div>
+        <aside className="recipe-label" aria-label={t('Nutrition')}>
+          <h2>{t('Nutrition')}</h2>
+          <NutritionTable recipe={r} />
+          <EstimatedMicronutrients recipe={r} />
+        </aside>
+      </div>
+
+      <h2>{t('Similar recipes')}</h2>
       <ErrorBox error={similar.error} />
       {similar.data && <RecipeGrid items={similar.data.items} />}
     </section>

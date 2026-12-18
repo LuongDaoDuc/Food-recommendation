@@ -22,7 +22,17 @@ describe('meal plan preference filters (swap safety)', () => {
       favoriteIngredients: ['tomato'],
       excludedIngredients: ['egg'],
       maxCookMinutes: 45,
+      bloodType: null,
+      conditions: [],
     });
+  });
+
+  it('keeps the blood type of the plan but never hands it to the ML service (ch.122)', () => {
+    const typed = planPreferenceSnapshot({}, 'AB');
+    expect(parsePlanPreferences(JSON.parse(JSON.stringify(typed)))?.bloodType).toBe('AB');
+    expect(parsePlanPreferences({ bloodType: 'C' })?.bloodType).toBeNull();
+    expect(swapPreferenceFilters(typed, null)).not.toHaveProperty('bloodType');
+    expect(swapPreferenceFilters(typed, {})).not.toHaveProperty('bloodType');
   });
 
   it('reads the stored JSON back and rejects missing or malformed values', () => {
@@ -30,12 +40,13 @@ describe('meal plan preference filters (swap safety)', () => {
     expect(parsePlanPreferences(null)).toBeNull();
     expect(parsePlanPreferences([])).toBeNull();
     expect(parsePlanPreferences({ excludedIngredients: ['nut', 3], maxCookMinutes: 'x' })).toEqual({
-      dietary: [], cuisines: [], favoriteIngredients: [], excludedIngredients: ['nut'], maxCookMinutes: null,
+      dietary: [], cuisines: [], favoriteIngredients: [], excludedIngredients: ['nut'], maxCookMinutes: null, bloodType: null, conditions: [],
     });
   });
 
   it('guests swap with the plan filters only', () => {
-    expect(swapPreferenceFilters(plan, null)).toEqual(plan);
+    const { bloodType: _bloodType, conditions: _conditions, ...filters } = plan;
+    expect(swapPreferenceFilters(plan, null)).toEqual(filters);
   });
 
   it('accounts keep the plan restrictions and add new ones from the profile', () => {

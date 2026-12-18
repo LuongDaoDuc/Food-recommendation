@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { HEALTH_CONDITIONS, HealthCondition } from '../health-conditions';
 import {
   MICRONUTRIENT_AGE_GROUPS,
   MICRONUTRIENT_NOTES,
@@ -95,9 +96,9 @@ export class MicronutrientTargetDto {
 
   @ApiProperty({
     nullable: true,
-    enum: ['total', 'preformed_only', 'synthetic_only', 'supplements_only', 'who_limit'],
+    enum: ['total', 'preformed_only', 'synthetic_only', 'supplements_only', 'who_limit', 'condition_limit'],
     description: 'What the upper limit counts: all sources, preformed vitamin A only, synthetic forms only, '
-      + 'supplements/medicines only, or the WHO sodium limit.',
+      + 'supplements/medicines only, the WHO sodium limit, or the sodium limit of a health condition.',
   })
   upperLimitScope!: UpperLimitScope | null;
 }
@@ -171,4 +172,7 @@ export class HealthMetricsDto {
 
   @ApiProperty({ type: WeightProjectionDto })
   weightProjection!: WeightProjectionDto;
+
+  @ApiProperty({ enum: HEALTH_CONDITIONS, isArray: true, description: 'Ch.122: the health conditions the targets were made for.' })
+  conditions!: HealthCondition[];
 }

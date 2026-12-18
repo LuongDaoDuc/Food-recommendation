@@ -1,7 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { HealthProfile, UserProfile } from '@prisma/client';
 import { withDatabase } from '../common/prisma-errors';
+import { BloodType, isBloodType } from '../meal-plans/blood-type-foods';
 import { PreferenceFilters } from '../ml/ml.types';
+import { HealthCondition, healthConditions, withConditionExclusions } from '../nutrition/health-conditions';
 import { HealthInputDto } from '../nutrition/dto/health-input.dto';
 import { healthMetricsOrHttpError, toHealthMetricsDto } from '../nutrition/health-metrics.http';
 import {
@@ -37,6 +39,7 @@ export class ProfilesService {
       favoriteIngredients: input.favoriteIngredients,
       excludedIngredients: input.excludedIngredients,
       maxCookMinutes: input.maxCookMinutes,
+      bloodType: input.bloodType,
     };
     const profile = await withDatabase(() =>
       this.prisma.userProfile.upsert({
@@ -74,6 +77,8 @@ export class ProfilesService {
       weightKg: input.weightKg,
       activityLevel: input.activityLevel,
       goal: input.goal,
+      // Left out = keep the stored list: a condition is never dropped by accident (ch.122).
+      conditions: input.conditions,
       bmi: metrics.bmi,
       bmiCategory: metrics.bmiCategory,
       bodyFatPercentage: metrics.bodyFatPercentage,
@@ -94,10 +99,27 @@ export class ProfilesService {
 
   /** Preference filters for ML ranking requests, with ML tag conventions. */
   async preferenceFilters(userId: string): Promise<PreferenceFilters> {
-    const profile = await withDatabase(() =>
-      this.prisma.userProfile.findUnique({ where: { userId } }),
-    );
-    return toPreferenceFilters(profile ?? {});
+    return (await this.planPreferences(userId)).filters;
+  }
+
+  /**
+   * The same filters and the blood type list the person chose (ch.122; not an
+   * ML filter). The filters include what a health condition leaves out (dairy
+   * with lactose intolerance), so every list of dishes follows it.
+   */
+  async planPreferences(userId: string): Promise<{
+    filters: PreferenceFilters; bloodType: BloodType | null; conditions: HealthCondition[];
+  }> {
+    const [profile, health] = await Promise.all([
+      withDatabase(() => this.prisma.userProfile.findUnique({ where: { userId } })),
+      this.findHealthProfile(userId),
+    ]);
+    const conditions = healthConditions(health?.conditions);
+    return {
+      filters: withConditionExclusions(toPreferenceFilters({ ...profile, bloodType: undefined }), conditions),
+      conditions,
+      bloodType: isBloodType(profile?.bloodType) ? profile.bloodType : null,
+    };
   }
 
   private toProfileDto(profile: UserProfile | null): UserProfileDto {
@@ -108,6 +130,7 @@ export class ProfilesService {
       favoriteIngredients: profile?.favoriteIngredients ?? [],
       excludedIngredients: profile?.excludedIngredients ?? [],
       maxCookMinutes: profile?.maxCookMinutes ?? null,
+      bloodType: profile?.bloodType ?? null,
       updatedAt: profile?.updatedAt.toISOString() ?? null,
     };
   }
@@ -124,6 +147,7 @@ export class ProfilesService {
       weightKg: health.weightKg,
       activityLevel: health.activityLevel as ActivityLevel,
       goal: health.goal as Goal,
+      conditions: healthConditions(health.conditions),
     }, { stored: !checked });
   }
 

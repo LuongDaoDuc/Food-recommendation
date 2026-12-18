@@ -22,11 +22,21 @@ export interface Preferences {
   favoriteIngredients?: string[];
   excludedIngredients?: string[];
   maxCookMinutes?: number | null;
+  /** Ch.122: blood type food list preferred in meal plans; null = off. */
+  bloodType?: string | null;
 }
 
-export interface UserProfile extends Required<Omit<Preferences, 'maxCookMinutes'>> {
+/** Ch.122: listed foods found in the dishes of a plan. */
+export interface BloodTypeFoods {
+  bloodType: string;
+  items: Array<{ recipeId: number; recommended: string[]; avoid: string[] }>;
+}
+
+export interface UserProfile extends Required<Omit<Preferences, 'maxCookMinutes' | 'bloodType'>> {
   displayName: string | null;
   maxCookMinutes: number | null;
+  /** Absent from an older Backend. */
+  bloodType?: string | null;
   updatedAt: string | null;
 }
 
@@ -37,6 +47,8 @@ export interface HealthInput {
   weightKg: number;
   activityLevel: string;
   goal: string;
+  /** Ch.122: health conditions (conditions.tsx). Left out when saving: the stored list is kept. */
+  conditions?: string[];
 }
 
 export interface Range { min: number; max: number }
@@ -51,6 +63,8 @@ export interface HealthMetrics {
   tdeeKcal: number;
   targetDailyCalories: number;
   calorieFloorApplied: boolean;
+  /** Ch.122: the conditions the targets follow; absent from an older Backend. */
+  conditions?: string[];
   macroTargets: {
     proteinG: Range;
     proteinUpperLimitG: number;
@@ -380,6 +394,8 @@ export interface MealPlan {
   } | null;
   /** False: the plan's food restrictions were not saved, so its dishes cannot be swapped. */
   swapAvailable: boolean;
+  /** Ch.122: conditions the plan was made for; absent from an older Backend. */
+  healthConditions?: string[];
   /** Ch.111: share of the daily calories kept for side foods; null/absent without them. */
   sideFoodShare?: number | null;
   createdAt: string;
@@ -692,6 +708,8 @@ export const mealPlanApi = {
   photos: (id: string) => api<{
     items: DishPhoto[];
     cuisineMatches?: CuisineMatches | null;
+    /** Ch.122: null when the plan was made without a blood type; absent from an older Backend. */
+    bloodTypeFoods?: BloodTypeFoods | null;
     /** Ch.102; optional: absent from an older Backend. */
     micronutrients?: PlanDayMicronutrients[];
     /** Ch.112: null for older plans and plans without side foods; absent from an older Backend. */

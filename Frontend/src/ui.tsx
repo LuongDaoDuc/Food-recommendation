@@ -17,6 +17,12 @@ export const LABELS: Record<string, string> = {
   lose_weight: 'Lose weight', lose_weight_mild: 'Lose weight (mild)', maintain: 'Maintain weight',
   gain_weight_mild: 'Gain weight (mild)', gain_weight: 'Gain weight',
   custom: 'Custom calories', // plans made before ch.84
+  // health conditions (ch.122)
+  hypertension: 'High blood pressure', high_blood_lipids: 'High blood lipids (cholesterol)',
+  cardiovascular: 'Heart disease', type2_diabetes: 'Type 2 diabetes', iron_deficiency: 'Iron-deficiency anaemia',
+  osteoporosis: 'Osteoporosis', lactose_intolerance: 'Lactose intolerance',
+  chronic_kidney_disease: 'Chronic kidney disease', gout: 'Gout', fatty_liver: 'Fatty liver',
+  reflux_gastritis: 'Acid reflux or gastritis', kidney_stones: 'Kidney stones',
   // roles / status
   user: 'User', admin: 'Admin', active_status: 'Active', disabled: 'Disabled', locked: 'Locked', unverified: 'Unverified',
 };

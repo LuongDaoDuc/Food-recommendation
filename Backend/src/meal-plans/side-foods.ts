@@ -811,7 +811,8 @@ export function sideDayCheck(input: {
         position: day.items.length + k, slot: day.items[0].slot, targetCalories: 0, score: 0,
         recipe: sideFoodRecipe(side.food, side.portions), servings: 1,
       }));
-      return dayMeetsTargets({ ...day, items: [...day.items, ...sides] }, input.targets);
+      // ch.122: choice.withinTolerance is that of the whole day; the dishes alone may be further off.
+      return dayMeetsTargets({ ...day, withinTolerance: true, items: [...day.items, ...sides] }, input.targets);
     },
     accept: (day) => {
       for (const side of choose(day).sides) usage.set(side.food.key, (usage.get(side.food.key) ?? 0) + 1);

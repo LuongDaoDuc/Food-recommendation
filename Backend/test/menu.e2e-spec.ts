@@ -191,6 +191,7 @@ const prismaMock = {
         favoriteIngredients: [],
         excludedIngredients: [],
         maxCookMinutes: null,
+        bloodType: null,
       };
       const row = stamp({ ...base, ...defined(existing ? update : create) }, existing);
       db.profiles.set(where.userId, row);
@@ -201,7 +202,7 @@ const prismaMock = {
     findUnique: jest.fn(async ({ where }: Row) => db.health.get(where.userId) ?? null),
     upsert: jest.fn(async ({ where, create, update }: Row) => {
       const existing = db.health.get(where.userId);
-      const row = stamp({ ...(existing ?? {}), ...(existing ? update : create) }, existing);
+      const row = stamp({ conditions: [], ...(existing ?? {}), ...defined(existing ? update : create) }, existing);
       db.health.set(where.userId, row);
       return row;
     }),
@@ -461,9 +462,11 @@ describe('Menu recommendation API (e2e)', () => {
         excludedIngredients: [' Peanut '],
         cuisines: ['middle_eastern'],
         maxCookMinutes: 60,
+        bloodType: 'O',
       })
       .expect(200);
     expect(response.body).toMatchObject({
+      bloodType: 'O',
       dietaryFlags: ['vegetarian'],
       excludedIngredients: ['peanut'],
       maxCookMinutes: 60,
@@ -1093,7 +1096,7 @@ describe('Menu recommendation API (e2e)', () => {
       const photos = await request(app.getHttpServer())
         .get(`/api/v1/meal-plans/${plan.id}/photos`).set(auth(fay)).expect(200);
       expect(photos.body.micronutrients[0].sideFoods).toBe(plan.dayPlans[0].sideFoods.length);
-    });
+    }, 20_000); // slow: the first plans of a run compile and warm the planner
 
     it('leaves out side foods the plan filters forbid', async () => {
       const gil = randomUUID();
@@ -1332,6 +1335,7 @@ describe('Menu recommendation API (e2e)', () => {
         .reduce((sum, i) => sum + i.servings, 0);
       expect(res.body).toEqual({
         cuisineMatches: null,
+        bloodTypeFoods: null,
         // ch.112: needs come from the goals stored with the side foods; this plan has none.
         micronutrientNeeds: null,
         items: [
@@ -1385,6 +1389,67 @@ describe('Menu recommendation API (e2e)', () => {
       } finally {
         catalogue.forEach((r) => { delete r.cuisines; });
       }
+    });
+
+    it('prefers the foods of the chosen blood type list, off by default (ch.122)', async () => {
+      const plain = catalogue.map((r) => r.ingredients);
+      catalogue.forEach((r, i) => { r.ingredients = i % 2 === 0 ? ['potatoes'] : ['tofu', 'broccoli']; });
+      try {
+        const plan = async (preferences: object) => {
+          const headers = asGuest(await newGuest());
+          mlMock.profileRecommendations.mockClear();
+          const created = await request(app.getHttpServer()).post('/api/v1/meal-plans').set(headers)
+            .send({ days: 2, health: HEALTH, preferences }).expect(201);
+          // The blood type stays in the Backend.
+          expect(JSON.stringify(mlMock.profileRecommendations.mock.calls)).not.toContain('bloodType');
+          const photos = await request(app.getHttpServer())
+            .get(`/api/v1/meal-plans/${created.body.id}/photos`).set(headers).expect(200);
+          return { body: created.body, foods: photos.body.bloodTypeFoods };
+        };
+        const off = await plan({});
+        expect(off.foods).toBeNull();
+        const on = await plan({ bloodType: 'A' });
+        expect(on.foods.bloodType).toBe('A');
+        const liked = (body: typeof on.body) => body.dayPlans.flatMap((d: { items: Array<{ recipeId: number }> }) => d.items)
+          .filter((i: { recipeId: number }) => catalogue.find((r) => r.id === i.recipeId)!.ingredients.includes('tofu')).length;
+        expect(liked(on.body)).toBeGreaterThan(liked(off.body));
+        expect(on.foods.items).toContainEqual(expect.objectContaining({ recommended: ['Tofu', 'Broccoli'], avoid: [] }));
+        // The test catalogue has no nutrient grams: calories are the target to compare.
+        const onTarget = (body: typeof on.body) => body.dayPlans.map((d: { withinTolerance: boolean }) => d.withinTolerance);
+        expect(onTarget(on.body)).toEqual(onTarget(off.body));
+        await request(app.getHttpServer()).post('/api/v1/meal-plans').set(asGuest(await newGuest()))
+          .send({ days: 1, health: HEALTH, preferences: { bloodType: 'C' } }).expect(400);
+      } finally {
+        catalogue.forEach((r, i) => { r.ingredients = plain[i]; });
+      }
+    });
+
+    it('plans for the health conditions of a guest and of an account (ch.122)', async () => {
+      const server = () => request(app.getHttpServer());
+      const headers = asGuest(await newGuest());
+      mlMock.profileRecommendations.mockClear();
+      const conditions = ['lactose_intolerance', 'hypertension', 'high_blood_lipids'];
+      const guest = await server().post('/api/v1/meal-plans').set(headers)
+        .send({ days: 1, health: { ...HEALTH, conditions }, preferences: { excludedIngredients: ['egg'] } }).expect(201);
+      expect(guest.body.healthConditions).toEqual(['hypertension', 'high_blood_lipids', 'lactose_intolerance']);
+      expect(guest.body.nutritionTargets.sodiumMaxMg).toBe(1500);
+      const sent = JSON.stringify(mlMock.profileRecommendations.mock.calls);
+      expect(sent).toContain('["egg","dairy"]');
+      // Health data stays in the Backend.
+      expect(sent).not.toContain('hypertension');
+      const again = await server().get(`/api/v1/meal-plans/${guest.body.id}`).set(headers).expect(200);
+      expect(again.body.healthConditions).toEqual(guest.body.healthConditions);
+      await server().post('/api/v1/nutrition/calculate').send({ ...HEALTH, conditions: ['flu'] }).expect(400);
+
+      const user = auth('00000000-0000-4000-8000-0000000c0122');
+      const put = (body: object) => server().put('/api/v1/me/health-profile').set(user).send(body).expect(200);
+      expect((await put({ ...HEALTH, conditions: ['gout', 'hypertension'] })).body)
+        .toMatchObject({ conditions: ['hypertension', 'gout'], macroTargets: { sodiumMaxMg: 1500 } });
+      // An older client that does not send the list keeps it; an empty list clears it.
+      expect((await put(HEALTH)).body.conditions).toEqual(['hypertension', 'gout']);
+      const plan = await server().post('/api/v1/meal-plans').set(user).send({ days: 1 }).expect(201);
+      expect(plan.body.healthConditions).toEqual(['hypertension', 'gout']);
+      expect((await put({ ...HEALTH, conditions: [] })).body).toMatchObject({ conditions: [], macroTargets: { sodiumMaxMg: 2000 } });
     });
 
     it('is only for the owner of the plan', async () => {

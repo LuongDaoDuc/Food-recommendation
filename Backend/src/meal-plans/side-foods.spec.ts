@@ -13,6 +13,7 @@ import {
   storeSideFoods,
   MAX_DAYS_PER_SIDE_FOOD,
   replacementSideFood,
+  sideDayCheck,
   reserveTargets,
   sideFoodRecipe,
   sideFoodUpperLimits,
@@ -64,6 +65,19 @@ describe('side foods (ch.111)', () => {
     expect(r.sodiumMaxMg).toBeCloseTo(1800);
     expect(r.fiberMinG).toBeCloseTo(25.2);
     expect(dishCalories(2000)).toBe(1800);
+  });
+
+  // ch.122: the check used to judge the dishes alone against ±5 % of their share of the calories.
+  it('checks the calories of the finished day, not of the dishes alone', () => {
+    const items = [1, 2, 3].map((id, position) => (
+      { position, slot: 'lunch' as const, targetCalories: 600, score: 0, servings: 1, recipe: dish(id, 566) }));
+    const day = (withinTolerance: boolean) => ({
+      dayIndex: 0, targetCalories: 1800, totalCalories: 1698, deviationPct: -5.7, withinTolerance,
+      estimatedProteinG: null, nutrition: null, items,
+    });
+    const check = (dailyCalories: number) => sideDayCheck({ dailyCalories, targets: TARGETS, foods: SIDE_FOODS });
+    expect(check(2000).meets(day(false))).toBe(true);
+    expect(check(3000).meets(day(true))).toBe(false);
   });
 
   it('filters by dietary flags and excluded ingredients (singular or plural)', () => {

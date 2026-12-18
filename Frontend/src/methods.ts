@@ -21,7 +21,12 @@ export type SourceId =
   | 'medlineplus_potassium'
   | 'medlineplus_high_potassium'
   | 'medlineplus_vitamins'
-  | 'medlineplus_iron_deficiency';
+  | 'medlineplus_iron_deficiency'
+  | 'cusack2013'
+  | 'wang2014'
+  | 'jones2025' | 'eckel2013' | 'byt5481' | 'ada2027' | 'snook2021' | 'leboff2022' | 'niddk_lactose' | 'kdigo2024'
+  | 'fitzgerald2020' | 'easl2024' | 'niddk_gerd' | 'niddk_stones'
+  | 'nhlbi_iron' | 'niams_gout' | 'niddk_gastritis';
 
 export interface Source {
   /** Citation as published (not translated). */
@@ -135,6 +140,77 @@ export const SOURCES: Record<SourceId, Source> = {
     cite: 'MedlinePlus Medical Encyclopedia, U.S. National Library of Medicine. Iron deficiency anemia (reviewed April 1, 2025).',
     url: 'https://medlineplus.gov/ency/article/000584.htm',
   },
+  // Ch.122: the optional blood type list.
+  cusack2013: {
+    cite: 'Cusack L, De Buck E, Compernolle V, Vandekerckhove P. Blood type diets lack supporting evidence: a systematic review. Am J Clin Nutr 2013;98:99–104.',
+    url: 'https://pubmed.ncbi.nlm.nih.gov/23697707/',
+  },
+  wang2014: {
+    cite: 'Wang J, García-Bailo B, Nielsen DE, El-Sohemy A. ABO genotype, ‘blood-type’ diet and cardiometabolic risk factors. PLoS ONE 2014;9(1):e84749.',
+    url: 'https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0084749',
+  },
+  // Ch.122: health conditions.
+  jones2025: {
+    cite: 'Jones DW, Ferdinand KC, Taler SJ, et al. 2025 AHA/ACC guideline for the prevention, detection, evaluation, and management of high blood pressure in adults. J Am Coll Cardiol 2025;86:1567–1678.',
+    url: 'https://doi.org/10.1016/j.jacc.2025.05.007',
+  },
+  eckel2013: {
+    cite: 'Eckel RH, Jakicic JM, Ard JD, et al. 2013 AHA/ACC guideline on lifestyle management to reduce cardiovascular risk. Circulation 2014;129:S76–S99.',
+    url: 'https://doi.org/10.1161/01.cir.0000437740.48606.d1',
+  },
+  byt5481: {
+    cite: 'Ministry of Health of Viet Nam. Decision 5481/QĐ-BYT (30 December 2020): guideline for the diagnosis and treatment of type 2 diabetes.',
+    url: 'https://caselaw.vn/van-ban-phap-luat/369321-quyet-dinh-so-5481-qd-byt-ngay-30-12-2020-ve-tai-lieu-chuyen-mon-huong-dan-chan-doan-va-dieu-tri-dai-thao-duong-tip-2-ban-hanh-boi-bo-truong-bo-y-te',
+  },
+  ada2027: {
+    cite: 'American Diabetes Association. Facilitating positive health behaviors and well-being to improve health outcomes: Standards of Care in Diabetes—2027. Diabetes Care 2027;50(Suppl 1):S95–S143.',
+    url: 'https://doi.org/10.2337/dc27-S005',
+  },
+  snook2021: {
+    cite: 'Snook J, Bhala N, Beales ILP, et al. British Society of Gastroenterology guidelines for the management of iron deficiency anaemia in adults. Gut 2021;70:2030–2051.',
+    url: 'https://doi.org/10.1136/gutjnl-2021-325210',
+  },
+  leboff2022: {
+    cite: 'LeBoff MS, Greenspan SL, Insogna KL, et al. The clinician’s guide to prevention and treatment of osteoporosis. Osteoporos Int 2022;33:2049–2102.',
+    url: 'https://doi.org/10.1007/s00198-021-05900-y',
+  },
+  niddk_lactose: {
+    cite: 'National Institute of Diabetes and Digestive and Kidney Diseases. Eating, diet, and nutrition for lactose intolerance (reviewed February 2018).',
+    url: 'https://www.niddk.nih.gov/health-information/digestive-diseases/lactose-intolerance/eating-diet-nutrition',
+  },
+  kdigo2024: {
+    cite: 'Kidney Disease: Improving Global Outcomes (KDIGO) CKD Work Group. KDIGO 2024 clinical practice guideline for the evaluation and management of chronic kidney disease. Kidney Int 2024;105(4S):S117–S314.',
+    url: 'https://doi.org/10.1016/j.kint.2023.10.018',
+  },
+  fitzgerald2020: {
+    cite: 'FitzGerald JD, Dalbeth N, Mikuls T, et al. 2020 American College of Rheumatology guideline for the management of gout. Arthritis Care Res 2020;72:744–760.',
+    url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10563586/',
+  },
+  easl2024: {
+    cite: 'European Association for the Study of the Liver, European Association for the Study of Diabetes, European Association for the Study of Obesity. Clinical practice guidelines on the management of metabolic dysfunction-associated steatotic liver disease (MASLD): executive summary. Diabetologia 2024;67:2375–2392.',
+    url: 'https://doi.org/10.1007/s00125-024-06196-3',
+  },
+  niddk_gerd: {
+    cite: 'National Institute of Diabetes and Digestive and Kidney Diseases. Eating, diet, and nutrition for GER and GERD (reviewed July 2020).',
+    url: 'https://www.niddk.nih.gov/health-information/digestive-diseases/acid-reflux-ger-gerd-adults/eating-diet-nutrition',
+  },
+  niddk_stones: {
+    cite: 'National Institute of Diabetes and Digestive and Kidney Diseases. Eating, diet, and nutrition for kidney stones (reviewed May 2017).',
+    url: 'https://www.niddk.nih.gov/health-information/urologic-diseases/kidney-stones/eating-diet-nutrition',
+  },
+  // Ch.123: foods to eat more of and to limit.
+  nhlbi_iron: {
+    cite: 'National Heart, Lung, and Blood Institute. Iron-deficiency anemia (updated March 2022).',
+    url: 'https://www.nhlbi.nih.gov/health/anemia/iron-deficiency-anemia',
+  },
+  niams_gout: {
+    cite: 'National Institute of Arthritis and Musculoskeletal and Skin Diseases. Gout: diagnosis, treatment, and steps to take.',
+    url: 'https://www.niams.nih.gov/health-topics/gout/diagnosis-treatment-and-steps-to-take',
+  },
+  niddk_gastritis: {
+    cite: 'National Institute of Diabetes and Digestive and Kidney Diseases. Eating, diet, and nutrition for gastritis and gastropathy (reviewed August 2019).',
+    url: 'https://www.niddk.nih.gov/health-information/digestive-diseases/gastritis-gastropathy/eating-diet-nutrition',
+  },
   usda_retention: {
     cite: 'U.S. Department of Agriculture, Agricultural Research Service, Nutrient Data Laboratory. USDA Table of Nutrient Retention Factors, Release 6 (2007).',
     url: 'https://doi.org/10.15482/USDA.ADC/1409034',
@@ -154,7 +230,7 @@ export const SUGAR_MAX_ENERGY_SHARE = 0.1;
 export type TopicId =
   | 'bmi' | 'body-fat' | 'bmr' | 'tdee' | 'target' | 'protein' | 'fat' | 'carbohydrate'
   | 'saturated-fat' | 'sodium' | 'fiber' | 'sugar' | 'micronutrients' | 'recipe-micronutrients' | 'side-foods' | 'plan-check'
-  | 'daily-value';
+  | 'conditions' | 'blood-type' | 'daily-value';
 
 export interface Topic {
   id: TopicId;
@@ -387,6 +463,46 @@ export const TOPICS: Topic[] = [
       'The ±5% margin is our own choice, not taken from a guideline. Recipe nutrients come from Food.com data and are estimates.',
     ],
     sources: [],
+  },
+  {
+    id: 'conditions',
+    title: 'Health conditions (optional)',
+    formula: 'The strictest limit of the chosen conditions replaces the general one',
+    text: [
+      'High blood pressure: sodium at 1,500 mg a day or less, the ideal limit of the 2025 AHA/ACC guideline. High blood lipids: saturated fat at 6% of energy or less (the 2013 AHA/ACC guideline advises 5–6% to lower LDL cholesterol). Heart disease: both limits.',
+      'Type 2 diabetes: 50–60% of energy from carbohydrate (at least 130 g), 20–25% from fat and 15–20% from protein, from the guideline of the Ministry of Health of Viet Nam. These ranges also replace the protein range of your goal. Between dishes that meet the targets equally well, plans prefer less sugar.',
+      'Iron-deficiency anaemia and osteoporosis: between dishes that meet the targets equally well, plans prefer more iron, or more calcium and vitamin D. One dish counts for at most half of a daily need, and no day is taken above an upper limit for this.',
+      'Lactose intolerance: dairy is left out of dishes and side foods.',
+      'Chronic kidney disease, gout, fatty liver, acid reflux or gastritis, and kidney stones: plans do not change. What helps depends on the stage, the tests or the person, so the plan says that it is not adjusted.',
+      'Calories do not change with a condition. Obesity is not in the list because your BMI already sets the goals and the protein rule.',
+      'For each condition the app also lists foods to eat more of and foods to limit. The lists only repeat what the sources say, and stay empty where they name no food.',
+    ],
+    limits: [
+      'Meeting a target is not a treatment. The plans were not tested on people with these conditions, and medicine or test results can change what you should eat.',
+      'For diabetes the American Diabetes Association says that no split of carbohydrate, fat and protein is best for everyone. The Vietnamese guideline gives both 20–30% and 20–25% for fat; 20–25% meets both. It was amended in 2021, and we have not read the amendment.',
+      'The sugar of a dish is total sugar, so fruit and milk count too. Vitamins and minerals are estimates and many dishes have none.',
+      'The lists of foods do not change plans: a plan can still contain a dish with a food to limit. The advice for two conditions can also disagree.',
+      'Leaving out all dairy is stricter than most people with lactose intolerance need, because recipes do not state their lactose. It also makes calcium and vitamin D harder to reach.',
+    ],
+    sources: [
+      'jones2025', 'eckel2013', 'byt5481', 'ada2027', 'snook2021', 'leboff2022', 'niddk_lactose', 'kdigo2024',
+      'fitzgerald2020', 'easl2024', 'niddk_gerd', 'niddk_stones', 'nhlbi_iron', 'niams_gout', 'niddk_gastritis', 'medlineplus_potassium',
+    ],
+  },
+  {
+    id: 'blood-type',
+    title: 'Foods by blood type (optional)',
+    formula: 'Points of a dish = recommended foods − foods to avoid on the list of the chosen blood type',
+    text: [
+      'This is off unless you choose a blood type. The list of foods comes from the appendix of a study (Wang 2014), which took it from the “blood type diet” books.',
+      'It comes last. Once a plan is ready, a dish is replaced by one with more points only if no calorie or nutrition target gets worse, your food restrictions still apply, and favourite cuisines and the estimated vitamins and minerals are kept. Side foods are not chosen by this list.',
+    ],
+    limits: [
+      'There is no scientific evidence that eating by blood type improves health. A systematic review of 1,415 references found no study of the health effects of these diets by ABO blood type (Cusack 2013). In 1,455 adults, the links between such diets and health measures did not depend on the person’s blood type (Wang 2014).',
+      'The list recommends processed meat for type O. We do not count that as a plus, because it goes against general nutrition advice.',
+      'Foods are found by their names in the ingredient list, without amounts, so a garnish counts as much as a main ingredient. Foods that are not on the list count as neutral.',
+    ],
+    sources: ['cusack2013', 'wang2014'],
   },
   {
     id: 'daily-value',

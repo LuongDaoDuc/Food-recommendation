@@ -1,5 +1,7 @@
 import { UserProfile } from '@prisma/client';
 import { PreferenceFilters } from '../ml/ml.types';
+import { BloodType, isBloodType } from '../meal-plans/blood-type-foods';
+import { HealthCondition, healthConditions } from '../nutrition/health-conditions';
 import { PreferencesDto } from './dto/user-profile.dto';
 
 /** Convert stored/guest preferences to the ML service request format. */
@@ -20,15 +22,27 @@ export function toPreferenceFilters(
 /** The filters a meal plan is built with, as stored in meal_plans.preference_filters. */
 export type PlanPreferenceFilters = Required<
   Pick<PreferenceFilters, 'dietary' | 'cuisines' | 'favoriteIngredients' | 'excludedIngredients'>
-> & { maxCookMinutes: number | null };
+> & {
+  maxCookMinutes: number | null;
+  /** Blood type whose food list the plan prefers (ch.122); null = off. Never sent to the ML service. */
+  bloodType: BloodType | null;
+  /** Health conditions the plan was made for (ch.122). Never sent to the ML service. */
+  conditions: HealthCondition[];
+};
 
-export function planPreferenceSnapshot(filters: PreferenceFilters): PlanPreferenceFilters {
+export function planPreferenceSnapshot(
+  filters: PreferenceFilters,
+  bloodType: BloodType | null = null,
+  conditions: readonly HealthCondition[] = [],
+): PlanPreferenceFilters {
   return {
     dietary: [...(filters.dietary ?? [])],
     cuisines: [...(filters.cuisines ?? [])],
     favoriteIngredients: [...(filters.favoriteIngredients ?? [])],
     excludedIngredients: [...(filters.excludedIngredients ?? [])],
     maxCookMinutes: filters.maxCookMinutes ?? null,
+    bloodType,
+    conditions: [...conditions],
   };
 }
 
@@ -46,6 +60,8 @@ export function parsePlanPreferences(value: unknown): PlanPreferenceFilters | nu
     favoriteIngredients: strings(row.favoriteIngredients),
     excludedIngredients: strings(row.excludedIngredients),
     maxCookMinutes: typeof minutes === 'number' && Number.isFinite(minutes) ? minutes : null,
+    bloodType: isBloodType(row.bloodType) ? row.bloodType : null,
+    conditions: healthConditions(row.conditions),
   };
 }
 
@@ -63,7 +79,8 @@ export function swapPreferenceFilters(
   plan: PlanPreferenceFilters,
   current: PreferenceFilters | null,
 ): PreferenceFilters {
-  if (!current) return { ...plan };
+  const { bloodType: _bloodType, conditions: _conditions, ...own } = plan;
+  if (!current) return own;
   const limits = [plan.maxCookMinutes, current.maxCookMinutes ?? null].filter(
     (m): m is number => m !== null,
   );

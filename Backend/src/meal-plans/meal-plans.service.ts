@@ -29,6 +29,9 @@ import {
 import { ProfilesService } from '../profiles/profiles.service';
 import { RatingsService } from '../recipes/ratings.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { HealthCondition, withConditionExclusions } from '../nutrition/health-conditions';
+import { BloodType, bloodTypeMatch, bloodTypePoints } from './blood-type-foods';
+import { CONDITION_POINT_WEIGHT, conditionPoints, conditionsPreferDishes } from './condition-points';
 import {
   CreateMealPlanDto,
   CuisineMatchesDto,
@@ -51,6 +54,8 @@ import {
   ReplacementChoice,
   replacementChoices,
   chooseWithinCuisines,
+  preferPointsDishes,
+  preferPointsReplacement,
   DAILY_TOLERANCE,
   DayNutrition,
   InsufficientCandidatesError,
@@ -188,7 +193,7 @@ export function planMicronutrientNeeds(stored: StoredSideFoods | null): Micronut
         kind: ADEQUATE_INTAKE.has(nutrient) ? 'ai' as const : 'rda' as const,
         upperLimit: scope === 'total' ? limit : null,
         // ch.114 (user request): every limit is shown, with the part of the intake it covers.
-        upperLimitScope: limit === null ? null : scope as Exclude<UpperLimitScope, 'who_limit'>,
+        upperLimitScope: limit === null ? null : scope as Exclude<UpperLimitScope, 'who_limit' | 'condition_limit'>,
         scopedUpperLimit: limit,
       };
     });
@@ -217,6 +222,22 @@ export function planUpperLimits(
     if (values.size === 1 && typeof value === 'number') limits[nutrient] = value;
   }
   return limits;
+}
+
+/**
+ * Points a dish gets from the person's conditions and blood type (ch.122), or
+ * null when neither prefers dishes. Blood type points only break ties.
+ */
+function dishPoints(
+  conditions: readonly HealthCondition[],
+  bloodType: BloodType | null,
+  context: Parameters<typeof conditionPoints>[2],
+): ((recipe: RecipeSummary) => number) | null {
+  const preferred = conditionsPreferDishes(conditions);
+  if (!preferred && !bloodType) return null;
+  return (recipe) =>
+    (preferred ? CONDITION_POINT_WEIGHT * conditionPoints(recipe, conditions, context) : 0)
+    + (bloodType ? bloodTypePoints(recipe.ingredients, bloodType) : 0);
 }
 
 /** %DV columns of a stored item; exact equivalents of published grams when available. */
@@ -528,14 +549,16 @@ export class MealPlansService {
           message: 'health and preferences are for guests; accounts use /me/health-profile and /me/profile.',
         });
       }
-      const [health, filters, history] = await Promise.all([
+      const [health, { filters, bloodType, conditions }, history] = await Promise.all([
         this.profilesService.findHealthProfile(principal.userId),
-        this.profilesService.preferenceFilters(principal.userId),
+        this.profilesService.planPreferences(principal.userId),
         this.ratingsService.history(principal.userId),
       ]);
       if (!health) throw this.healthRequired('Create a health profile first.');
       return {
         filters,
+        bloodType,
+        conditions,
         history,
         metrics: this.profilesService.healthMetrics(health, { checked: true }),
         goal: health.goal,
@@ -546,7 +569,9 @@ export class MealPlansService {
     const preferences = JSON.parse(JSON.stringify(input.preferences ?? {})) as Prisma.InputJsonObject;
     await this.guestSessions.savePreferences(principal.guestSessionId, preferences);
     return {
-      filters: toPreferenceFilters(input.preferences ?? {}),
+      filters: withConditionExclusions(toPreferenceFilters(input.preferences ?? {}), metrics.conditions),
+      bloodType: input.preferences?.bloodType ?? null,
+      conditions: metrics.conditions,
       history: { liked: [], disliked: [], rated: [] } as RatingHistory,
       metrics,
       goal: input.health.goal as string,
@@ -569,7 +594,7 @@ export class MealPlansService {
       });
     }
     const mealsPerDay = input.mealsPerDay ?? 3;
-    const { filters, history, metrics, goal } = await this.planContext(principal, input);
+    const { filters, bloodType, conditions, history, metrics, goal } = await this.planContext(principal, input);
     const { targetDailyCalories, macroTargets: macros } = metrics;
     const nutritionTargets: NutritionTargets = {
       proteinG: macros.proteinG,
@@ -673,14 +698,23 @@ export class MealPlansService {
           // ch.118 (user choice): days of a plan built from dishes with an
           // estimate replace usual days where the finished day (side foods
           // included) still meets every target; PLAN_MERGE_KNOWN=0 = ch.117.
-          if (!mergeKnown) return usual;
-          const check = withSides
+          const dayCheck = () => (withSides
             ? sideDayCheck({
               dailyCalories: targetDailyCalories, targets: nutritionTargets, goals: micronutrientGoals,
               upperLimits: sideFoodUpperLimits(metrics.micronutrientTargets), foods: sideFoodList,
             })
-            : plainDayCheck(nutritionTargets);
-          return mergeKnownDays(usual, buildKnownPlan(planInput, usual), check, undefined, filters.cuisines ?? []);
+            : plainDayCheck(nutritionTargets));
+          const merged = mergeKnown
+            ? mergeKnownDays(usual, buildKnownPlan(planInput, usual), dayCheck(), undefined, filters.cuisines ?? [])
+            : usual;
+          // ch.122: last, and only for a health condition that prefers some dishes or a chosen blood
+          // type (no evidence for these diets, so the condition's points always decide first).
+          const points = dishPoints(conditions, bloodType, {
+            goals: planMicronutrientGoals(metrics.micronutrientTargets), sugarMaxG: macros.sugarMaxG,
+          });
+          return points
+            ? preferPointsDishes(planInput, merged, points, dayCheck(), sideFoodUpperLimits(metrics.micronutrientTargets))
+            : merged;
         },
         dishTargets,
       ));
@@ -742,7 +776,7 @@ export class MealPlansService {
           strategy,
           nutritionTargets: nutritionTargets as unknown as Prisma.InputJsonObject,
           // Swaps reuse these, so a dish swapped later obeys the same restrictions.
-          preferenceFilters: planPreferenceSnapshot(filters) as unknown as Prisma.InputJsonObject,
+          preferenceFilters: planPreferenceSnapshot(filters, bloodType, conditions) as unknown as Prisma.InputJsonObject,
           ...(sideFoods ? { sideFoods: sideFoods as unknown as Prisma.InputJsonObject } : {}),
           items: {
             create: plannedDays.flatMap((day) =>
@@ -825,8 +859,18 @@ export class MealPlansService {
       [...new Set(plan.items.map((item) => item.recipeId))],
       { includeMicronutrients: true },
     );
-    const cuisines = parsePlanPreferences(plan.preferenceFilters)?.cuisines ?? [];
+    const preferences = parsePlanPreferences(plan.preferenceFilters);
+    const cuisines = preferences?.cuisines ?? [];
+    const bloodType = preferences?.bloodType ?? null;
     return {
+      bloodTypeFoods: bloodType
+        ? {
+            bloodType,
+            items: recipes.map((recipe) => ({
+              recipeId: recipe.id, ...bloodTypeMatch(recipe.ingredients, bloodType),
+            })),
+          }
+        : null,
       micronutrients: planDayMicronutrients(plan.items, recipes, parseSideFoods(plan.sideFoods)),
       micronutrientNeeds: planMicronutrientNeeds(parseSideFoods(plan.sideFoods)),
       cuisineMatches: cuisines.length > 0 ? cuisineMatches(plan.items, recipes, cuisines) : null,
@@ -1016,7 +1060,13 @@ export class MealPlansService {
       plan.items.map((planItem) => planItem.recipeName),
       { options: SERVING_OPTIONS, otherServings: sameDayOthers.map((other) => other.servings) },
     ] as const;
-    return { filters, withHistory, others, dayCalories, targets, fullTargets, sideFoods, groups, attempts, fetch, chooseArgs };
+    /** Points of the conditions and the blood type list (ch.122); null when neither prefers dishes. */
+    const points = dishPoints(stored.conditions, stored.bloodType, {
+      goals: sideFoods?.goals ?? undefined, sugarMaxG: fiberSugarLimits(plan.targetDailyCalories).sugarMaxG,
+    });
+    return {
+      filters, withHistory, others, dayCalories, targets, fullTargets, sideFoods, groups, attempts, fetch, chooseArgs, points,
+    };
   }
 
   private async findReplacement(
@@ -1031,11 +1081,15 @@ export class MealPlansService {
     for (const { excluded, relaxed } of setup.attempts) {
       const candidates = await setup.fetch(excluded, relaxed);
       const choose = (pool: RecipeSummary[]) => chooseReplacement(pool, ...setup.chooseArgs(excluded));
-      replacement = chooseWithinCuisines(candidates, groups, choose, (choice) => targetPenalty(
+      const penalty = (choice: Replacement) => targetPenalty(
         [...others, scaleRecipe(choice.recipe, choice.servings)],
         dayCalories,
         targets ?? undefined,
-      ));
+      );
+      replacement = chooseWithinCuisines(candidates, groups, choose, penalty);
+      if (replacement && setup.points) {
+        replacement = preferPointsReplacement(candidates, replacement, setup.points, groups, choose, penalty);
+      }
       if (replacement) {
         historyKept = excluded === withHistory;
         break;
@@ -1092,6 +1146,7 @@ export class MealPlansService {
       let choices = replacementChoices(candidates, ...setup.chooseArgs(excluded), {
         penaltyNow,
         cuisineGroups: setup.groups,
+        points: setup.points ?? undefined,
       });
       if (choices.length === 0) continue;
       if (only !== undefined) choices = choices.filter((choice) => choice.recipe.id === only);
@@ -1430,6 +1485,7 @@ export class MealPlansService {
   private toDto(plan: PlanWithItems): MealPlanDto {
     const targets = planTargets(plan);
     const stored = parseSideFoods(plan.sideFoods);
+    const preferences = parsePlanPreferences(plan.preferenceFilters);
     const dayPlans: MealPlanDayDto[] = [];
     for (let dayIndex = 0; dayIndex < plan.days; dayIndex += 1) {
       const items = plan.items
@@ -1509,7 +1565,8 @@ export class MealPlansService {
       goal: plan.goal,
       strategy: plan.strategy,
       nutritionTargets: targets,
-      swapAvailable: parsePlanPreferences(plan.preferenceFilters) !== null,
+      swapAvailable: preferences !== null,
+      healthConditions: preferences?.conditions ?? [],
       sideFoodShare: stored?.share ?? null,
       createdAt: plan.createdAt.toISOString(),
       dayPlans,

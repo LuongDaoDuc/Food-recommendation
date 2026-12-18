@@ -94,6 +94,7 @@ const FIELD_TEXT: Record<string, string> = {
   goal: 'Goal', days: 'Number of days', mealsPerDay: 'Meals per day', targetDailyCalories: 'Calorie target',
   timeZone: 'Time zone', startDate: 'Start date', rating: 'Rating', limit: 'Limit', q: 'Keyword',
   cuisines: 'Cuisines', dietaryFlags: 'Diet', excludedIngredients: 'Excluded ingredients',
+  bloodType: 'Blood type', conditions: 'Health conditions',
   maxCookMinutes: 'Maximum cooking time', includedIngredients: 'Wanted ingredients',
   status: 'Status', type: 'Type', userId: 'Account ID', page: 'Page', offset: 'Result position',
   favoriteIngredients: 'Favourite ingredients', displayName: 'Display name', servings: 'Servings',

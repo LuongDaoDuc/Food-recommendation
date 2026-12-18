@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ACTIVITY_LEVELS, CUISINES, DIETARY_FLAGS, GENDERS, GOALS, HealthInput, Preferences,
 } from './api/endpoints';
+import { BloodTypeField } from './bloodType';
+import { ConditionsField } from './conditions';
 import { bmiGroup, bmiOf, isGoalAllowed } from './bmiGoals';
 import { locale, num, t } from './i18n';
 import { InfoToggle } from './info';
@@ -9,18 +11,24 @@ import { ChipSelect, Field, FieldGroup, label, splitList } from './ui';
 
 export const EMPTY_PREFERENCES: Required<Preferences> = {
   dietaryFlags: [], cuisines: [], favoriteIngredients: [], excludedIngredients: [], maxCookMinutes: null,
+  bloodType: null,
 };
 
 export const DEFAULT_HEALTH: HealthInput = {
   gender: 'female', age: 28, heightCm: 160, weightKg: 55, activityLevel: 'moderate', goal: 'maintain',
+  conditions: [],
 };
 
 const EXCLUDED_SHORT = 'Removes recipes whose ingredients contain these words. This is not an allergy-safety guarantee.';
 const EXCLUDED_HINT = 'Removes every recipe with an ingredient containing this word, singular or plural ("peanuts" also removes peanut butter), except a few reviewed words that are not that ingredient, such as eggplant, nutmeg. Group words also remove common foods in the group: dairy, gluten, fish, shellfish, seafood, nuts, tree nuts, soy, meat, poultry. Other words do not: "milk" keeps cheese and "egg" keeps mayonnaise, so list those too. Recipes known to have missing ingredients are also removed, unless another dataset has their full list and it passed our checks. This is not an allergy-safety guarantee.';
 
 export function PreferencesFields({
-  value, onChange,
-}: { value: Required<Preferences>; onChange: (next: Required<Preferences>) => void }) {
+  value, onChange, forPlans = true,
+}: {
+  value: Required<Preferences>; onChange: (next: Required<Preferences>) => void;
+  /** Ch.122: the blood type list is only used by meal plans, so it is left out of other forms. */
+  forPlans?: boolean;
+}) {
   // Keep the raw text so typing a comma is not immediately normalised away.
   const [favorite, setFavorite] = useState(value.favoriteIngredients.join(', '));
   const [excluded, setExcluded] = useState(value.excludedIngredients.join(', '));
@@ -60,6 +68,7 @@ export function PreferencesFields({
         <input type="number" min={5} max={1440} value={value.maxCookMinutes ?? ''}
           onChange={(e) => onChange({ ...value, maxCookMinutes: e.target.value === '' ? null : Number(e.target.value) })} />
       </Field>
+      {forPlans && <BloodTypeField value={value.bloodType} onChange={(bloodType) => onChange({ ...value, bloodType })} />}
     </fieldset>
   );
 }
@@ -169,6 +178,8 @@ export function HealthFields({ value, onChange, needs }: {
           {num(Math.round(needs.targetDailyCalories * (1 + DAILY_CALORIE_TOLERANCE)))} {t('kcal/day')} ({TOLERANCE_PCT}).
         </p>
       )}
+      {/* Ch.122. */}
+      <ConditionsField value={value.conditions ?? []} onChange={(conditions) => set('conditions', conditions)} />
       {/* Outside the <label>s: a button inside one would take its clicks. */}
       <div className="info-row">
         <InfoToggle topic="tdee" label={t('Activity levels')} />
@@ -208,5 +219,6 @@ export function compactPreferences(p: Required<Preferences>): Preferences {
   if (p.favoriteIngredients.length) out.favoriteIngredients = p.favoriteIngredients;
   if (p.excludedIngredients.length) out.excludedIngredients = p.excludedIngredients;
   if (p.maxCookMinutes !== null) out.maxCookMinutes = p.maxCookMinutes;
+  if (p.bloodType !== null) out.bloodType = p.bloodType;
   return out;
 }

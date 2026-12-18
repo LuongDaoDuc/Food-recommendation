@@ -47,7 +47,9 @@ export type UpperLimitScope =
   /** Magnesium: from medicines or supplements only, not food and water. */
   | 'supplements_only'
   /** Sodium: no UL; the WHO limit used for meal plans. */
-  | 'who_limit';
+  | 'who_limit'
+  /** Sodium: the stricter limit of a health condition (ch.122). */
+  | 'condition_limit';
 
 export interface MicronutrientTarget {
   nutrient: Micronutrient;
@@ -159,6 +161,8 @@ export interface MicronutrientInput {
   /** Daily calorie adjustment of the goal (negative = eating less than TDEE). */
   goalAdjustmentKcal: number;
   bmi: number;
+  /** Sodium limit of the person's targets when it is below the WHO limit (ch.122). */
+  sodiumMaxMg?: number;
 }
 
 /** Activity levels for the female athlete iron note (Thomas et al. 2016). */
@@ -176,6 +180,11 @@ export function micronutrientTargets(input: MicronutrientInput): MicronutrientTa
     upperLimit: upper[nutrient],
     upperLimitScope: upper[nutrient] === null ? null : UL_SCOPE[nutrient],
   }));
+  const sodium = targets.find((target) => target.nutrient === 'sodium')!;
+  if (input.sodiumMaxMg !== undefined && input.sodiumMaxMg < (sodium.upperLimit ?? Infinity)) {
+    sodium.upperLimit = input.sodiumMaxMg;
+    sodium.upperLimitScope = 'condition_limit';
+  }
   const notes: MicronutrientNote[] = ['smokers_vitamin_c', 'vegetarian_iron_zinc'];
   if (input.age > 50) notes.push('over_50_vitamin_b12');
   if (input.gender === 'female') notes.push('pregnancy_not_covered');

@@ -16,6 +16,7 @@ import { portionLines } from './amounts';
 import {
   DayFiberSugar, MealPlan, MealPlanDay, OffTarget, RecipeDetail, SideFood, SideFoodAlternative,
 } from './api/endpoints';
+import { conditionNoteTexts } from './conditions';
 import { planNotes } from './errors';
 import { locale, t } from './i18n';
 import { RecipeText } from './recipeText';
@@ -222,7 +223,7 @@ export function planToText(plan: MealPlan, recipes?: PlanRecipes, texts?: PlanTe
     `${plural(plan.days, '{n} day', '{n} days')} x ${plural(plan.mealsPerDay, '{n} meal', '{n} meals')}, `
       + `${t('target {kcal}/day', { kcal: kcal(plan.targetDailyCalories) })}, ${label(plan.goal)}`,
   ];
-  const notes = planNotes(plan.noteCodes, plan.notes);
+  const notes = [...conditionNoteTexts(plan.healthConditions ?? []), ...planNotes(plan.noteCodes, plan.notes)];
   if (notes.length) lines.push('', t('Notes:'), ...notes.map((note) => `- ${note}`));
   for (const day of plan.dayPlans) {
     lines.push(
@@ -362,7 +363,7 @@ export function planSheets(plan: MealPlan, recipes?: PlanRecipes, texts?: PlanTe
       ];
     }),
   };
-  const notes = planNotes(plan.noteCodes, plan.notes);
+  const notes = [...conditionNoteTexts(plan.healthConditions ?? []), ...planNotes(plan.noteCodes, plan.notes)];
   const about: Sheet = {
     name: t('Plan'),
     header: [t('Meal plan'), ''],

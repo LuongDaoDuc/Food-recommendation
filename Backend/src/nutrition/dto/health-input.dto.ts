@@ -1,5 +1,6 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsInt, IsNumber, Max, Min } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ArrayUnique, IsArray, IsIn, IsInt, IsNumber, IsOptional, Max, Min } from 'class-validator';
+import { HEALTH_CONDITIONS, HealthCondition } from '../health-conditions';
 import {
   ACTIVITY_LEVELS,
   ActivityLevel,
@@ -51,4 +52,17 @@ export class HealthInputDto {
   })
   @IsIn(GOALS)
   goal!: Goal;
+
+  @ApiPropertyOptional({
+    enum: HEALTH_CONDITIONS,
+    isArray: true,
+    description:
+      'Ch.122: health conditions. Some change the daily targets or the dishes, the others only add a note '
+      + '(health-conditions.ts). Left out on /me/health-profile: the stored list is kept. Not medical advice.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(HEALTH_CONDITIONS, { each: true })
+  conditions?: HealthCondition[];
 }

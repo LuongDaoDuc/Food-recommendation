@@ -48,6 +48,14 @@ export function MetricsView({ m, input }: { m: HealthMetrics; input?: HealthInpu
         <div><b>TDEE{info('tdee')}</b> <span>{kcal(m.tdeeKcal)}</span></div>
       </div>
       {open && <InfoPanel topic={open} id={panelId} worked={worked[open]} onClose={() => setOpen(null)} />}
+      {/* Ch.122: the targets above already follow these. */}
+      {m.conditions && m.conditions.length > 0 && (
+        <p className="small" data-metrics-conditions>
+          {t('Adjusted for your health conditions where a guideline gives a number: {conditions}.', {
+            conditions: m.conditions.map((condition) => label(condition)).join(', '),
+          })}
+        </p>
+      )}
       {m.weightProjection.warning && <p className="warn">{t(m.weightProjection.warning)}</p>}
       {/* Ch.100; absent from an older Backend. */}
       {m.micronutrientTargets && <MicronutrientView mt={m.micronutrientTargets} />}
@@ -65,6 +73,7 @@ const UPPER_LIMIT_SCOPES: Record<string, string> = {
   synthetic_only: 'synthetic forms only',
   supplements_only: 'supplements only',
   who_limit: 'WHO limit',
+  condition_limit: 'for your health condition',
 };
 const MICRONUTRIENT_NOTES: Record<string, string> = {
   smokers_vitamin_c: 'If you smoke, add 35 mg of vitamin C a day.',

@@ -2,7 +2,10 @@ import { FormEvent, Fragment, useState } from 'react';
 import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../api/client';
+import { BloodTypeNote, DishBloodType } from '../bloodType';
+import { PlanConditions, UnadjustedConditions } from '../conditions';
 import {
+  BloodTypeFoods,
   CreateMealPlanInput, CuisineMatches, DayFiberSugar, DishPhoto, ItemNutrition, MealPlan, MealPlanDay, mealPlanApi, MealPlanItem, MealPlanItemChoice, MicronutrientNeed, OffTarget, PlanDayMicronutrients, profileApi,
   RecipeDetail, recipeApi, SERVING_OPTIONS, SideFood, SideFoodAlternative,
 } from '../api/endpoints';
@@ -347,8 +350,10 @@ function DishChoices({ planId, item, dishName, busy, onChoose }: {
 }
 
 export function DayCard({
-  plan, day, photos, micronutrients, micronutrientNeeds, onReplace, onChoose, onReplaceSide, replacing, onServings, nameVi,
+  plan, day, photos, micronutrients, micronutrientNeeds, bloodTypeFoods, onReplace, onChoose, onReplaceSide, replacing, onServings, nameVi,
 }: {
+  /** Ch.122: loaded with the photos; null when the plan was made without a blood type. */
+  bloodTypeFoods?: BloodTypeFoods | null;
   /** Ch.117: a dish name in Vietnamese, or null (English). */
   nameVi?: (recipeId: number, en: string) => string | null;
   plan: MealPlan; day: MealPlanDay; replacing: string | null;
@@ -422,6 +427,7 @@ export function DayCard({
                       onClick={() => toggle(item.id)}>
                       {open.includes(item.id) ? t('Hide ingredients') : t('Show ingredients')}
                     </button>
+                    {bloodTypeFoods && <DishBloodType foods={bloodTypeFoods} recipeId={item.recipeId} />}
                   </div>
                 </div>
               </td>
@@ -988,6 +994,7 @@ export function MealPlanDetailPage() {
           <Link to="/meal-plans">{t('create a new meal plan')}</Link>.
         </p>
       )}
+      <UnadjustedConditions conditions={p.healthConditions ?? []} />
       {tabs && <DayTabs days={p.dayPlans} selected={shownDay} onSelect={setSelectedDay} />}
       <ErrorBox error={replace.error ?? portions.error ?? replaceSide.error} />
       {change && <ChangeNote change={change} plan={p} nameVi={nameVi} />}
@@ -1004,6 +1011,7 @@ export function MealPlanDetailPage() {
               ? undefined
               : photoList.data?.micronutrients?.find((m) => m.dayIndex === day.dayIndex)}
             micronutrientNeeds={photoList.isError || photoList.isPlaceholderData ? undefined : photoList.data?.micronutrientNeeds}
+            bloodTypeFoods={photoList.isError ? undefined : photoList.data?.bloodTypeFoods}
             onReplace={(itemId, recipeId) => replace.mutate({ itemId, recipeId })}
             onChoose={(itemId, recipeId, chosenRecipeId) => replace.mutate({ itemId, recipeId, chosenRecipeId })}
             onReplaceSide={(key) => replaceSide.mutate({ dayIndex: day.dayIndex, key })}
@@ -1019,9 +1027,13 @@ export function MealPlanDetailPage() {
           <InfoToggle topic="fiber" label={t('Fibre advice')} />
           <InfoToggle topic="sugar" label={t('Sugar advice')} />
         </div>
+        <PlanConditions conditions={p.healthConditions ?? []} />
         {isAccount && <RatingsNote strategy={p.strategy} />}
         {!photoList.isError && !photoList.isPlaceholderData && photoList.data?.cuisineMatches && (
           <CuisineSummary matches={photoList.data.cuisineMatches} />
+        )}
+        {!photoList.isError && photoList.data?.bloodTypeFoods && (
+          <BloodTypeNote type={photoList.data.bloodTypeFoods.bloodType} />
         )}
         {p.notes.length > 0 && (
           <ul className="notes">{planNotes(p.noteCodes, p.notes).map((note) => <li key={note}>{note}</li>)}</ul>

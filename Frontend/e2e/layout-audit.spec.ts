@@ -124,6 +124,10 @@ async function measure(page: Page, name: string, ready: (p: Page) => Promise<voi
     const dir = process.env.SHOTS_DIR;
     if (photograph && dir) {
       mkdirSync(dir, { recursive: true });
+      // Full-page pictures also need the lazy photos below the fold.
+      await page.evaluate(async () => {
+        await Promise.all([...document.images].map((img) => { img.loading = 'eager'; return img.decode().catch(() => undefined); }));
+      });
       await page.screenshot({ path: join(dir, `ch44_${TAG}_${name}_${vp}.png`), fullPage: true });
     }
   }

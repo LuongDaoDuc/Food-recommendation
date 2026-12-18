@@ -14,6 +14,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { BLOOD_TYPES, BloodType } from '../../meal-plans/blood-type-foods';
 import { DIETARY_FLAGS } from '../../ml/ml.types';
 
 export const CUISINES = [
@@ -91,6 +92,17 @@ export class PreferencesDto {
   @Min(5)
   @Max(1440)
   maxCookMinutes?: number | null;
+
+  @ApiPropertyOptional({
+    enum: BLOOD_TYPES,
+    nullable: true,
+    description:
+      'ch.122: prefer dishes with foods of the blood type diet list of this type; null (default) = off. ' +
+      'There is no scientific evidence for these diets, so it never outweighs a target or a filter.',
+  })
+  @IsOptional()
+  @IsIn(BLOOD_TYPES)
+  bloodType?: BloodType | null;
 }
 
 export class UpdateUserProfileDto extends PreferencesDto {
@@ -119,6 +131,9 @@ export class UserProfileDto {
 
   @ApiProperty({ nullable: true, type: Number })
   maxCookMinutes!: number | null;
+
+  @ApiProperty({ enum: BLOOD_TYPES, nullable: true, description: 'Blood type food list preferred in meal plans (ch.122); null = off.' })
+  bloodType!: string | null;
 
   @ApiProperty({ format: 'date-time', nullable: true, type: String })
   updatedAt!: string | null;

@@ -7,6 +7,8 @@ import { HealthInputDto } from '../../nutrition/dto/health-input.dto';
 import { PreferencesDto } from '../../profiles/dto/user-profile.dto';
 import { RecipeIllustrationDto } from '../../recipes/dto/recipe.dto';
 import { ADJUSTABLE_SERVING_OPTIONS } from '../meal-planner';
+import { HEALTH_CONDITIONS, HealthCondition } from '../../nutrition/health-conditions';
+import { BLOOD_TYPES, BloodType } from '../blood-type-foods';
 
 export class CreateMealPlanDto {
   @ApiPropertyOptional({
@@ -552,6 +554,12 @@ export class MealPlanDto {
   })
   swapAvailable!: boolean;
 
+  @ApiProperty({
+    enum: HEALTH_CONDITIONS, isArray: true,
+    description: 'Ch.122: the health conditions the plan was made for (its nutritionTargets follow them).',
+  })
+  healthConditions!: HealthCondition[];
+
   @ApiProperty({ format: 'date-time' })
   createdAt!: string;
 
@@ -677,7 +685,34 @@ export class MicronutrientNeedDto {
   scopedUpperLimit!: number | null;
 }
 
+export class BloodTypeDishDto {
+  @ApiProperty()
+  recipeId!: number;
+
+  @ApiProperty({ type: [String], example: ['Broccoli', 'Tofu'] })
+  recommended!: string[];
+
+  @ApiProperty({ type: [String], example: ['Potatoes'] })
+  avoid!: string[];
+}
+
+/** ch.122: foods of the "blood type diet" list in the dishes. There is no scientific evidence for these diets. */
+export class BloodTypeFoodsDto {
+  @ApiProperty({ enum: BLOOD_TYPES })
+  bloodType!: BloodType;
+
+  @ApiProperty({ type: [BloodTypeDishDto] })
+  items!: BloodTypeDishDto[];
+}
+
 export class MealPlanPhotosDto {
+  @ApiProperty({
+    nullable: true,
+    type: BloodTypeFoodsDto,
+    description: 'ch.122: listed foods found among the ingredient names; null when the plan was made without a blood type.',
+  })
+  bloodTypeFoods!: BloodTypeFoodsDto | null;
+
   @ApiProperty({
     nullable: true,
     type: [MicronutrientNeedDto],

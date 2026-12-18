@@ -60,9 +60,11 @@
  *   - carbohydrate = the remaining energy, kept within 45-65 % (IOM AMDR);
  *     for loss goals this leaves at most 55 %;
  *   - saturated fat < 10 % of energy and sodium < 2000 mg/day (WHO).
+ * Chapter 122: health conditions may change these targets (health-conditions.ts).
  * Full source list: Report/nguon_tham_khao_calo_dinh_duong.txt.
  */
 
+import { applyConditionTargets, HealthCondition, healthConditions } from './health-conditions';
 import { micronutrientTargets, MicronutrientTargets } from './micronutrients';
 
 export const GENDERS = ['male', 'female'] as const;
@@ -257,6 +259,8 @@ export interface HealthInput {
   weightKg: number;
   activityLevel: ActivityLevel;
   goal: Goal;
+  /** Ch.122: conditions the person ticked; they change targets (health-conditions.ts). */
+  conditions?: readonly HealthCondition[];
 }
 
 export interface Range {
@@ -315,6 +319,8 @@ export interface HealthMetrics {
   /** Chapter 100: daily vitamin and mineral needs (DRI), information only. */
   micronutrientTargets: MicronutrientTargets;
   weightProjection: WeightProjection;
+  /** Ch.122: the conditions these targets were made for. */
+  conditions: HealthCondition[];
 }
 
 export class GoalNotAllowedError extends Error {
@@ -521,6 +527,11 @@ export function calculateHealthMetrics(
   const rawTarget = Math.round(tdee + GOAL_ADJUSTMENTS[input.goal]);
   const floor = MINIMUM_DAILY_CALORIES[input.gender];
   const targetDailyCalories = Math.max(rawTarget, floor);
+  const conditions = healthConditions(input.conditions);
+  const macros = applyConditionTargets(
+    macroTargets(targetDailyCalories, input.goal, input.weightKg, input.heightCm),
+    conditions, targetDailyCalories, input.weightKg,
+  );
 
   return {
     bmi: round(bmi, 2),
@@ -531,18 +542,20 @@ export function calculateHealthMetrics(
     tdeeKcal: Math.round(tdee),
     targetDailyCalories,
     calorieFloorApplied: rawTarget < floor,
-    macroTargets: macroTargets(targetDailyCalories, input.goal, input.weightKg, input.heightCm),
+    macroTargets: macros,
     micronutrientTargets: micronutrientTargets({
       gender: input.gender,
       age: input.age,
       activityLevel: input.activityLevel,
       goalAdjustmentKcal: GOAL_ADJUSTMENTS[input.goal],
       bmi,
+      sodiumMaxMg: macros.sodiumMaxMg,
     }),
     weightProjection: weightProjection(
       targetDailyCalories - Math.round(tdee),
       input.weightKg,
       input.heightCm,
     ),
+    conditions,
   };
 }

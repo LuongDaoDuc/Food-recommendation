@@ -602,6 +602,15 @@ export function knownMicronutrients(eaten: RecipeSummary[]): {
   return { amounts, known };
 }
 
+/** True when a known amount rises above its upper limit (or further above it). */
+function passesUpperLimit(
+  before: RecipeSummary[], after: RecipeSummary[], limits: Partial<Record<EstimatedMicronutrient, number>>,
+): boolean {
+  const was = knownMicronutrients(before).amounts;
+  const now = knownMicronutrients(after).amounts;
+  return ESTIMATED_MICRONUTRIENTS.some((key) => limits[key] !== undefined && now[key] > limits[key]! && now[key] > was[key]);
+}
+
 /** Step 7: mean over the goals of max(0, 1 - known amount / goal); 0 to 1. */
 export function micronutrientShortfall(eaten: RecipeSummary[], goals: MicronutrientGoals): number {
   const keys = ESTIMATED_MICRONUTRIENTS.filter((key) => finite(goals[key]) && goals[key]! > 0);
@@ -1541,7 +1550,13 @@ export function replacementChoices(
   context: ReplacementContext | undefined,
   excludedNames: Iterable<string>,
   servingChoice: ReplacementServings | undefined,
-  options: { penaltyNow: number; cuisineGroups?: readonly (readonly string[])[]; limit?: number },
+  options: {
+    penaltyNow: number;
+    cuisineGroups?: readonly (readonly string[])[];
+    limit?: number;
+    /** Ch.122: among dishes of the same cuisine group that all keep the targets, more points first. */
+    points?: (recipe: RecipeSummary) => number;
+  },
 ): ReplacementChoice[] {
   const names = [...excludedNames];
   const allowed = Math.max(0, options.penaltyNow) + 1e-9;
@@ -1563,7 +1578,11 @@ export function replacementChoices(
     if (penalty > allowed) continue;
     fitting.push({ ...choice, penalty, rank: rank(candidate) });
   }
-  fitting.sort((a, b) => a.rank - b.rank || a.penalty - b.penalty || b.score - a.score);
+  const points = options.points ?? (() => 0);
+  // Penalties of 1e-9 and below all mean "every target met".
+  const missed = (choice: ReplacementChoice) => (choice.penalty <= 1e-9 ? 0 : choice.penalty);
+  fitting.sort((a, b) => a.rank - b.rank || missed(a) - missed(b) || points(b.recipe) - points(a.recipe)
+    || a.penalty - b.penalty || b.score - a.score);
   const seen = new Set<string>();
   const list: ReplacementChoice[] = [];
   for (const { rank: _rank, ...choice } of fitting) {
@@ -1799,6 +1818,127 @@ export function mergeKnownDays(
     check.accept(days[i]);
   }
   return days;
+}
+
+/**
+ * Ch.122: the dish with the most points among those that stay in the cuisine
+ * group of `chosen` and leave the day no further from its targets than it.
+ */
+export function preferPointsReplacement<T extends { recipe: RecipeSummary }>(
+  pool: RecipeSummary[],
+  chosen: T,
+  points: (recipe: RecipeSummary) => number,
+  groups: readonly (readonly string[])[],
+  choose: (candidates: RecipeSummary[]) => T | null,
+  penalty: (choice: T) => number,
+): T {
+  const limit = penalty(chosen) + 1e-9;
+  const group = groups.find((cuisines) => matchedCuisines(chosen.recipe, cuisines).length > 0);
+  const now = points(chosen.recipe);
+  const better = pool
+    .map((recipe) => ({ recipe, value: points(recipe) }))
+    .filter(({ recipe, value }) => value > now && (!group || matchedCuisines(recipe, group).length > 0));
+  for (const value of [...new Set(better.map((entry) => entry.value))].sort((a, b) => b - a)) {
+    const choice = choose(better.filter((entry) => entry.value === value).map((entry) => entry.recipe));
+    if (choice && penalty(choice) <= limit) return choice;
+  }
+  return chosen;
+}
+
+/**
+ * Step 8 (ch.122, off unless the person chose a blood type): the foods of the
+ * "blood type diet" lists. There is no evidence for these diets (see
+ * blood-type-foods.ts), so this runs last and may cost nothing: a dish is
+ * swapped only when the day gains points and
+ *   - its target penalty does not rise, no target it meets is missed and a day
+ *     shown within the tolerance stays so (as step 7);
+ *   - the micronutrient shortfall does not rise and no dish with an estimate
+ *     is lost;
+ *   - each favourite cuisine the dish stood for is kept;
+ *   - the candidate score drops by at most MAX_SCORE_DROP_FOR_BALANCE from the
+ *     dish of the earlier steps;
+ *   - a finished day (side foods included) that met every target still does;
+ *   - no known amount goes above an upper limit of `upperLimits`.
+ * Health conditions (ch.122) use the same step for iron, calcium, vitamin D and
+ * sugar (condition-points.ts), counted before the blood type points.
+ * `points` scores one dish (bloodTypePoints). Returns new days; `check` must
+ * be a fresh one, because it counts the side foods used per plan.
+ */
+export function preferPointsDishes(
+  input: PlanInput,
+  planned: PlannedDay[],
+  points: (recipe: RecipeSummary) => number,
+  check: KnownDayCheck,
+  upperLimits?: Partial<Record<EstimatedMicronutrient, number>>,
+): PlannedDay[] {
+  const daily = input.targetDailyCalories;
+  const targets = input.nutritionTargets;
+  const goals = input.micronutrientGoals;
+  const cuisines = [...new Set(input.cuisines ?? [])];
+  const scored = slotLayout(input.mealsPerDay).map((spec) =>
+    scoreCandidates(
+      input.candidates[spec.position], slotTargetCalories(daily, spec), input.preferredRecipeIds ?? new Set(),
+    ).map((candidate) => ({ ...candidate, points: points(candidate.recipe) })),
+  );
+  const used = new UsedRecipes(new Set<number>(input.excludedRecipeIds ?? []));
+  for (const day of planned) for (const item of day.items) used.add(item.recipe);
+  return planned.map((original) => {
+    let day = original;
+    const onTarget = check.meets(original);
+    // Scores of another candidate list (days with estimates, ch.118) are taken in this one, as in step 7.
+    const floors = original.items.map((item) =>
+      (scored[item.position].find((c) => c.recipe.id === item.recipe.id)?.score ?? item.score)
+        - MAX_SCORE_DROP_FOR_BALANCE);
+    const kept = original.items.map((item) => matchedCuisines(item.recipe, cuisines));
+    // Points rise with every swap, so this ends; the cap bounds the time.
+    for (let step = 0; step < original.items.length * 2; step += 1) {
+      const eaten = day.items.map(itemAsEaten);
+      const limit = targetPenalty(eaten, daily, targets) + 1e-9;
+      const shownOk = shownWithinTolerance(eaten, daily);
+      const shortfall = goals ? micronutrientShortfall(eaten, goals) : 0;
+      const options: Array<{ index: number; item: PlannedItem; gain: number; penalty: number }> = [];
+      day.items.forEach((item, index) => {
+        const now = points(item.recipe);
+        for (const candidate of scored[item.position]) {
+          const { recipe } = candidate;
+          if (candidate.score < floors[index]) break;
+          if (candidate.points <= now || used.blocks(recipe, item.recipe)) continue;
+          if (hasMicronutrients(item.recipe) && !hasMicronutrients(recipe)) continue;
+          if (!kept[index].every((cuisine) => recipe.cuisines?.includes(cuisine))) continue;
+          for (const s of input.servingOptions ?? [1]) {
+            if (!servingAllowed(recipe.calories, s, item.targetCalories)) continue;
+            const changed = { ...item, recipe, score: round4(candidate.score), servings: s };
+            const trial = eaten.slice();
+            trial[index] = itemAsEaten(changed);
+            const penalty = targetPenalty(trial, daily, targets);
+            if (penalty > limit) continue;
+            if (shownOk && !shownWithinTolerance(trial, daily)) continue;
+            if (missesNewTarget(eaten, trial, targets)) continue;
+            if (goals && micronutrientShortfall(trial, goals) > shortfall + 1e-9) continue;
+            if (upperLimits && passesUpperLimit(eaten, trial, upperLimits)) continue;
+            options.push({ index, item: changed, gain: candidate.points - now, penalty });
+          }
+        }
+      });
+      // Most points first, then the best planner score; the side foods decide last (slow).
+      options.sort((a, b) => b.gain - a.gain || b.item.score - a.item.score || a.penalty - b.penalty);
+      let next: PlannedDay | null = null;
+      for (const option of options) {
+        const items = day.items.slice();
+        items[option.index] = option.item;
+        const trial = summarizeDay(day.dayIndex, daily, items, targets);
+        if (onTarget && !check.meets(trial)) continue;
+        used.delete(day.items[option.index].recipe);
+        used.add(option.item.recipe);
+        next = trial;
+        break;
+      }
+      if (!next) break;
+      day = next;
+    }
+    check.accept(day);
+    return day;
+  });
 }
 
 /** Ch.118 check for a plan without side foods: the day itself, as shown. */

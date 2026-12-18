@@ -177,6 +177,8 @@ model UserProfile {
   favoriteIngredients String[] @default([]) @map("favorite_ingredients") @db.VarChar(60)
   excludedIngredients String[] @default([]) @map("excluded_ingredients") @db.VarChar(60)
   maxCookMinutes      Int?     @map("max_cook_minutes") @db.SmallInt
+  /// ch.122: A, B, AB or O when the person wants the blood type food list preferred; null = off.
+  bloodType           String?  @map("blood_type") @db.VarChar(2)
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   user                User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
@@ -193,6 +195,8 @@ model HealthProfile {
   weightKg            Float    @map("weight_kg")
   activityLevel       String   @map("activity_level") @db.VarChar(16)
   goal                String   @db.VarChar(16)
+  /// ch.122: HEALTH_CONDITIONS the person ticked (src/nutrition/health-conditions.ts).
+  conditions          String[] @default([]) @db.VarChar(32)
   bmi                 Float
   bmiCategory         String   @map("bmi_category") @db.VarChar(16)
   bodyFatPercentage   Float    @map("body_fat_percentage")

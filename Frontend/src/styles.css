@@ -372,6 +372,8 @@ section > .table {
 .dish-thumb-frame { flex: none; width: 88px; }
 .dish-thumb-label { display: block; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; text-align: center; }
 .card.day .show-ingredients { display: flex; width: fit-content; }
+.dish-blood-type { margin-top: 4px; }
+.dish-blood-type p { margin: 0; }
 .card.day .table tbody tr.dish-ingredients td {
   width: auto; padding: 14px 18px; white-space: normal; text-align: left; font-weight: 400;
   background: var(--surface);
@@ -776,3 +778,16 @@ ul.sources, ol.sources { margin: 0 0 8px; padding-left: 20px; font-size: var(--f
   .recipe-hero { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .recipe-label { max-width: none; }
 }
+
+/* Ch.123: what to eat more of and to limit, one box for each health condition. */
+.condition-notes { display: grid; gap: 12px; margin-top: 12px; }
+.condition-notes > p { margin: 0; }
+.condition-box { border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); padding: 12px 16px; font-size: var(--fs-sm); }
+.condition-name { margin: 0 0 8px; font-weight: 700; font-size: var(--fs-md); }
+.condition-box dl { margin: 0; }
+.condition-box dl > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 2px 16px; padding: 6px 0; border-top: 1px solid var(--line); }
+.condition-box dt { font-weight: 650; }
+.condition-box dd { margin: 0; max-width: 75ch; }
+.condition-sources { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.condition-sources a { min-height: 24px; }
+@media (max-width: 560px) { .condition-box dl > div { grid-template-columns: minmax(0, 1fr); } }

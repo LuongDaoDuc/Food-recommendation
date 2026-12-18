@@ -20,6 +20,7 @@ import {
   buildMealPlan,
   buildKnownPlan,
   mergeKnownDays,
+  preferPointsDishes,
   DAILY_TOLERANCE,
   dayPenalty,
   DEFAULT_SERVING_TUNING,
@@ -52,6 +53,8 @@ import {
   slotTargetCalories,
   sumNutrients,
 } from '../src/meal-plans/meal-planner';
+import { conditionPoints, conditionsPreferDishes } from '../src/meal-plans/condition-points';
+import { conditionExclusions, healthConditions } from '../src/nutrition/health-conditions';
 import { MlClientService } from '../src/ml/ml-client.service';
 import { RecipeSummary } from '../src/ml/ml.types';
 import {
@@ -87,6 +90,7 @@ import {
   storeSideFoods,
 } from '../src/meal-plans/side-foods';
 import { diagnoseSide, type SideDiagnosis, summarizeDiagnoses } from './side-alternatives-diagnose';
+import { BLOOD_TYPES, bloodTypeMatch, bloodTypePoints } from '../src/meal-plans/blood-type-foods';
 
 // HOLDOUT_SEED / MACRO_AWARE / OUTPUT_NAME select the run:
 //   seed 20261125, no protein ranking -> holdout_plan_experiment.json (first held-out set)
@@ -104,6 +108,30 @@ const FIBER_TARGET = process.env.FIBER_TARGET !== '0';
 if (!FIBER_TARGET && !process.env.OUTPUT_NAME) {
   throw new Error('FIBER_TARGET=0 needs OUTPUT_NAME (do not overwrite older results).');
 }
+// SODIUM_LIMIT=1500 / SAT_FAT_SHARE=0.06 (health conditions, 2026-12-18, require OUTPUT_NAME):
+// stricter daily targets than the service, to measure whether the catalogue can meet them.
+// Both are only ever tightened; every day is scored against the limits used.
+const SODIUM_LIMIT = process.env.SODIUM_LIMIT ? Number(process.env.SODIUM_LIMIT) : null;
+const SAT_FAT_SHARE = process.env.SAT_FAT_SHARE ? Number(process.env.SAT_FAT_SHARE) : null;
+if (SODIUM_LIMIT !== null && !(SODIUM_LIMIT > 0)) throw new Error('SODIUM_LIMIT must be a positive number (mg).');
+if (SAT_FAT_SHARE !== null && !(SAT_FAT_SHARE > 0 && SAT_FAT_SHARE <= 0.1)) {
+  throw new Error('SAT_FAT_SHARE must be a share of energy above 0 and at most 0.1.');
+}
+if ((SODIUM_LIMIT !== null || SAT_FAT_SHARE !== null) && !process.env.OUTPUT_NAME) {
+  throw new Error('SODIUM_LIMIT / SAT_FAT_SHARE need OUTPUT_NAME (do not overwrite older results).');
+}
+// CONDITIONS=hypertension,type2_diabetes (chapter 122, requires MERGE_KNOWN=1): every profile has
+// these health conditions: targets and dairy filter from health-conditions.ts, and the step that
+// prefers dishes (condition-points.ts), measured before/after in `conditionStats`.
+const CONDITIONS = healthConditions((process.env.CONDITIONS ?? '').split(',').map((s) => s.trim()));
+if (CONDITIONS.length !== (process.env.CONDITIONS ?? '').split(',').filter((s) => s.trim()).length) {
+  throw new Error('CONDITIONS has an unknown name.');
+}
+if (CONDITIONS.length && (process.env.MERGE_KNOWN !== '1' || !process.env.OUTPUT_NAME)) {
+  throw new Error('CONDITIONS needs MERGE_KNOWN=1 and OUTPUT_NAME.');
+}
+const conditionSide = () => ({ days: 0, daysOnTarget: 0, sugarG: 0, sugarUnknownDishes: 0, iron: 0, calcium: 0, vitaminD: 0, dishesWithEstimate: 0, daysAboveUpperLimit: 0 });
+const conditionStats = { before: conditionSide(), after: conditionSide(), dishesChanged: 0, daysLost: 0 };
 const COMPARE_GRAMS = process.env.COMPARE_GRAMS === '1';
 if (COMPARE_GRAMS && !process.env.OUTPUT_NAME) {
   throw new Error('COMPARE_GRAMS=1 needs OUTPUT_NAME (do not overwrite older results).');
@@ -111,7 +139,7 @@ if (COMPARE_GRAMS && !process.env.OUTPUT_NAME) {
 const OUTPUT_NAME = process.env.OUTPUT_NAME ?? 'holdout_plan_experiment.json';
 // EXCLUDED_INGREDIENTS=egg,nut (chapter 50+, requires OUTPUT_NAME): every
 // profile excludes these ingredients, to measure the ingredient filter.
-const EXCLUDED = (process.env.EXCLUDED_INGREDIENTS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+const EXCLUDED = (process.env.EXCLUDED_INGREDIENTS ?? '').split(',').map((s) => s.trim()).filter(Boolean).concat(conditionExclusions(CONDITIONS));
 if (EXCLUDED.length && !process.env.OUTPUT_NAME) {
   throw new Error('EXCLUDED_INGREDIENTS needs OUTPUT_NAME (do not overwrite older results).');
 }
@@ -279,6 +307,16 @@ const MERGE_KNOWN = process.env.MERGE_KNOWN === '1';
 if (MERGE_KNOWN && !process.env.SIDE_FOODS) throw new Error('MERGE_KNOWN needs SIDE_FOODS=1.');
 const mergeStats = { plans: 0, knownPlanFailed: 0, days: 0, daysTaken: 0, rejected: { notMoreKnown: 0, cuisine: 0, duplicate: 0, targets: 0 } };
 // KNOWN_FIRST_SLACK=x (ch.118, what-if): the dishes' penalty may rise by up to x in that phase.
+// BLOOD_TYPES=1 (chapter 122, requires MERGE_KNOWN=1): the finished plan of the service, then the same
+// plan after the blood type step for each of A, B, AB, O (same candidates). Counts listed foods and
+// the days that meet every target with their side foods (sideDayCheck). It measures agreement with
+// a list that has no evidence behind it, not health.
+const BLOOD_TYPE_CHECK = process.env.BLOOD_TYPES === '1';
+if (BLOOD_TYPE_CHECK && !MERGE_KNOWN) throw new Error('BLOOD_TYPES=1 needs MERGE_KNOWN=1.');
+const bloodSide = () => ({ dishes: 0, points: 0, dishesWithRecommended: 0, dishesWithAvoid: 0, daysOnTarget: 0, dishesWithEstimate: 0 });
+const bloodStats = Object.fromEntries(BLOOD_TYPES.map((type) => [type, {
+  off: bloodSide(), on: bloodSide(), days: 0, dishesChanged: 0, daysLost: 0, planMs: 0,
+}]));
 const KNOWN_FIRST_SLACK = Number(process.env.KNOWN_FIRST_SLACK ?? 0);
 const knownFirstDiagnostics = { after: { dishesLeft: 0, reasons: {} as Record<string, number> }, dishes: { dishesLeft: 0, reasons: {} as Record<string, number> } };
 const SIDE_FOODS = process.env.SIDE_FOODS === '1';
@@ -948,7 +986,7 @@ async function main() {
   const layout = slotLayout(MEALS);
   const results: Record<string, unknown>[] = [];
   for (const profile of makeProfiles()) {
-    const metrics = calculateHealthMetrics(profile.input, LEGACY_ACTIVITY ? LEGACY_ACTIVITY_MULTIPLIERS : ACTIVITY_MULTIPLIERS);
+    const metrics = calculateHealthMetrics({ ...profile.input, conditions: CONDITIONS }, LEGACY_ACTIVITY ? LEGACY_ACTIVITY_MULTIPLIERS : ACTIVITY_MULTIPLIERS);
     const { goal, weightKg, heightCm } = profile.input;
     const m = LEGACY_PROTEIN
       ? macroTargets(metrics.targetDailyCalories, goal, weightKg)
@@ -963,8 +1001,10 @@ async function main() {
         : m.proteinUpperLimitG,
       fatG: m.fatG,
       carbohydrateG: m.carbohydrateG,
-      saturatedFatMaxG: m.saturatedFatMaxG,
-      sodiumMaxMg: m.sodiumMaxMg,
+      saturatedFatMaxG: SAT_FAT_SHARE === null
+        ? m.saturatedFatMaxG
+        : Math.min(m.saturatedFatMaxG, Math.round((SAT_FAT_SHARE * metrics.targetDailyCalories) / 9)),
+      sodiumMaxMg: Math.min(m.sodiumMaxMg, SODIUM_LIMIT ?? Infinity),
       ...(FIBER_TARGET ? { fiberMinG: metrics.macroTargets.fiberMinG } : {}),
     };
     const t0 = Date.now();
@@ -1166,6 +1206,68 @@ async function main() {
           dishPlan = mergeKnownDays(dishPlanUsual, known, sideDayCheck({
             dailyCalories: metrics.targetDailyCalories, targets, goals, upperLimits, foods,
           }), mergeStats, (dishInput as { cuisines?: readonly string[] }).cuisines ?? []);
+        }
+        if (conditionsPreferDishes(CONDITIONS)) {
+          const fresh = () => sideDayCheck({ dailyCalories: metrics.targetDailyCalories, targets, goals, upperLimits, foods });
+          const before = dishPlan;
+          dishPlan = preferPointsDishes(dishInput, before, (recipe) => 1000 * conditionPoints(
+            recipe, CONDITIONS, { goals, sugarMaxG: metrics.macroTargets.sugarMaxG }), fresh(), upperLimits);
+          const onTarget = [before, dishPlan].map((plan, side) => {
+            const check = fresh();
+            const stats = side === 0 ? conditionStats.before : conditionStats.after;
+            return plan.map((day) => {
+              const ok = check.meets(day);
+              check.accept(day);
+              const eaten = day.items.map(itemAsEaten);
+              const { amounts, known } = knownMicronutrients(eaten);
+              stats.days += 1;
+              stats.daysOnTarget += ok ? 1 : 0;
+              stats.dishesWithEstimate += known;
+              for (const r of eaten) {
+                if (typeof r.nutrition?.sugarG === 'number') stats.sugarG += r.nutrition.sugarG;
+                else stats.sugarUnknownDishes += 1;
+              }
+              stats.iron += amounts.iron / goals.iron!;
+              stats.calcium += amounts.calcium / goals.calcium!;
+              stats.vitaminD += amounts.vitaminD / goals.vitaminD!;
+              if (Object.entries(upperLimits).some(([k, v]) => amounts[k as keyof typeof amounts] > v!)) stats.daysAboveUpperLimit += 1;
+              return ok;
+            });
+          });
+          conditionStats.daysLost += onTarget[0].filter((ok, i) => ok && !onTarget[1][i]).length;
+          conditionStats.dishesChanged += before.flatMap((day, d) =>
+            day.items.filter((item, i) => item.recipe.id !== dishPlan[d].items[i].recipe.id)).length;
+        }
+        if (BLOOD_TYPE_CHECK) {
+          const check = () => sideDayCheck({ dailyCalories: metrics.targetDailyCalories, targets, goals, upperLimits, foods });
+          const onTarget = (plan: PlannedDay[]) => {
+            const fresh = check();
+            return plan.map((day) => { const ok = fresh.meets(day); fresh.accept(day); return ok; });
+          };
+          const offDays = onTarget(dishPlan);
+          for (const type of BLOOD_TYPES) {
+            const stats = bloodStats[type];
+            const started = Date.now();
+            const preferred = preferPointsDishes(
+              dishInput, dishPlan, (recipe) => bloodTypePoints(recipe.ingredients, type), check());
+            stats.planMs += Date.now() - started;
+            const onDays = onTarget(preferred);
+            for (const [key, plan, ok] of [['off', dishPlan, offDays], ['on', preferred, onDays]] as const) {
+              for (const item of plan.flatMap((day) => day.items)) {
+                const match = bloodTypeMatch(item.recipe.ingredients, type);
+                stats[key].dishes += 1;
+                stats[key].points += match.recommended.length - match.avoid.length;
+                if (match.recommended.length > 0) stats[key].dishesWithRecommended += 1;
+                if (match.avoid.length > 0) stats[key].dishesWithAvoid += 1;
+                if (item.recipe.estimatedMicronutrients) stats[key].dishesWithEstimate += 1;
+              }
+              stats[key].daysOnTarget += ok.filter(Boolean).length;
+            }
+            stats.days += dishPlan.length;
+            stats.daysLost += offDays.filter((ok, i) => ok && !onDays[i]).length;
+            stats.dishesChanged += dishPlan.flatMap((day, d) =>
+              day.items.filter((item, i) => item.recipe.id !== preferred[d].items[i].recipe.id)).length;
+          }
         }
         const usage = new Map<string, number>();
         const choices: Array<ReturnType<typeof chooseSideFoods>> = [];
@@ -1370,7 +1472,7 @@ async function main() {
         };
       })();
   if (summary) console.log(JSON.stringify(summary));
-  const output = { generatedUtc: new Date().toISOString(), seed: SEED, activityMultipliers: LEGACY_ACTIVITY ? 'legacy' : 'ch86', proteinRule: LEGACY_PROTEIN ? 'legacy' : CH87_PROTEIN ? 'ch87' : 'ch88', macroAwareRetrieval: MACRO_AWARE, fiberTarget: FIBER_TARGET, compareGrams: COMPARE_GRAMS, microCheck: MICRO_CHECK, microPref: MICRO_PREF, previousPlan: PREVIOUS_PLAN, microRich: MICRO_RICH, microRichMode: MICRO_RICH ? MICRO_RICH_MODE : undefined, sideFoodTable: SIDE_FOODS ? SIDE_FOOD_TABLE : undefined, sideAltAdjust: SIDE_FOODS ? SIDE_ALT_ADJUST : undefined, excludedIngredients: EXCLUDED, dietary: DIETARY, cuisines: CUISINES, cuisinePlanner: CUISINES.length ? CUISINE_PLANNER : undefined, maxCookMinutes: MAX_MINUTES, portions: PORTIONS, servingOptions: PORTIONS ? SERVING_OPTIONS : undefined, servingGrid: PORTIONS ? SERVING_GRID : undefined, summary, days: DAYS, mealsPerDay: MEALS, candidatesPerSlot: CANDIDATES_PER_SLOT, profiles: results };
+  const output = { generatedUtc: new Date().toISOString(), seed: SEED, activityMultipliers: LEGACY_ACTIVITY ? 'legacy' : 'ch86', proteinRule: LEGACY_PROTEIN ? 'legacy' : CH87_PROTEIN ? 'ch87' : 'ch88', macroAwareRetrieval: MACRO_AWARE, fiberTarget: FIBER_TARGET, sodiumLimitMg: SODIUM_LIMIT ?? undefined, satFatShare: SAT_FAT_SHARE ?? undefined, conditions: CONDITIONS.length ? CONDITIONS : undefined, conditionStats: conditionsPreferDishes(CONDITIONS) ? conditionStats : undefined, bloodTypes: BLOOD_TYPE_CHECK ? bloodStats : undefined, compareGrams: COMPARE_GRAMS, microCheck: MICRO_CHECK, microPref: MICRO_PREF, previousPlan: PREVIOUS_PLAN, microRich: MICRO_RICH, microRichMode: MICRO_RICH ? MICRO_RICH_MODE : undefined, sideFoodTable: SIDE_FOODS ? SIDE_FOOD_TABLE : undefined, sideAltAdjust: SIDE_FOODS ? SIDE_ALT_ADJUST : undefined, excludedIngredients: EXCLUDED, dietary: DIETARY, cuisines: CUISINES, cuisinePlanner: CUISINES.length ? CUISINE_PLANNER : undefined, maxCookMinutes: MAX_MINUTES, portions: PORTIONS, servingOptions: PORTIONS ? SERVING_OPTIONS : undefined, servingGrid: PORTIONS ? SERVING_GRID : undefined, summary, days: DAYS, mealsPerDay: MEALS, candidatesPerSlot: CANDIDATES_PER_SLOT, profiles: results };
   const file = join(__dirname, '..', '..', 'Report', 'report_assets', OUTPUT_NAME);
   writeFileSync(file, JSON.stringify(output, null, 2), 'utf8');
   if (SIDE_DAY_DUMP) {

@@ -11,7 +11,8 @@ import { ErrorBox, Field, label } from '../ui';
 
 const sameHealth = (a: HealthInput, b: HealthInput) =>
   a.gender === b.gender && a.age === b.age && a.heightCm === b.heightCm && a.weightKg === b.weightKg
-  && a.activityLevel === b.activityLevel && a.goal === b.goal;
+  && a.activityLevel === b.activityLevel && a.goal === b.goal
+  && [...(a.conditions ?? [])].sort().join() === [...(b.conditions ?? [])].sort().join();
 
 function HealthSection() {
   const queryClient = useQueryClient();
@@ -20,8 +21,8 @@ function HealthSection() {
   const [form, setForm] = useState<HealthInput>(DEFAULT_HEALTH);
   useEffect(() => {
     if (stored.data) {
-      const { gender, age, heightCm, weightKg, activityLevel, goal } = stored.data;
-      setForm({ gender, age, heightCm, weightKg, activityLevel, goal });
+      const { gender, age, heightCm, weightKg, activityLevel, goal, conditions } = stored.data;
+      setForm({ gender, age, heightCm, weightKg, activityLevel, goal, conditions: conditions ?? [] });
     }
   }, [stored.data]);
   // Each action clears the other's result, so an old one is never shown next to the new one (L12).
@@ -96,8 +97,8 @@ function PreferencesSection() {
   const [displayName, setDisplayName] = useState('');
   useEffect(() => {
     if (profile.data) {
-      const { dietaryFlags, cuisines, favoriteIngredients, excludedIngredients, maxCookMinutes, displayName: name } = profile.data;
-      setPrefs({ dietaryFlags, cuisines, favoriteIngredients, excludedIngredients, maxCookMinutes });
+      const { dietaryFlags, cuisines, favoriteIngredients, excludedIngredients, maxCookMinutes, bloodType, displayName: name } = profile.data;
+      setPrefs({ dietaryFlags, cuisines, favoriteIngredients, excludedIngredients, maxCookMinutes, bloodType: bloodType ?? null });
       setDisplayName(name ?? '');
     }
   }, [profile.data]);

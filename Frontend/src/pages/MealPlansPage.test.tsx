@@ -275,7 +275,7 @@ describe('New meal plan: details and daily needs (ch.84)', () => {
 
     fireEvent.click(button());
     await vi.waitFor(() => expect(api.create).toHaveBeenCalledWith({
-      days: 3, mealsPerDay: 3, health: { ...person, heightCm: 160 }, preferences: {},
+      days: 3, mealsPerDay: 3, health: { ...person, heightCm: 160, conditions: [] }, preferences: {},
     }));
     expect(profile.getHealth).not.toHaveBeenCalled();
   });

@@ -361,7 +361,7 @@ test('Admin: đăng nhập vào trang Quản trị, tìm User', async ({ browser
   await shot(a, '07_admin');
   await a.getByRole('link', { name: USER }).click();
   await expect(a.getByRole('heading', { level: 1 })).toHaveText(USER);
-  await expect(a.getByText('cannot see users\' health data')).toBeVisible();
+  await expect(a.getByText('does not share their health data')).toBeVisible();
 
   // Reason is required: the browser blocks the empty form, no request is sent.
   let statusCalls = 0;

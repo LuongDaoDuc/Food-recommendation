@@ -8,6 +8,7 @@ import { PageTitle } from '../pageTitle';
 import { t } from '../i18n';
 import { passwordHint, PasswordField } from '../passwordField';
 import { dateTime, ErrorBox, label } from '../ui';
+import { HealthSharing, MyData } from './PrivacySettings';
 
 export const ACCOUNT_DELETED_NOTICE = 'Your account and all of its data have been deleted.';
 
@@ -51,6 +52,8 @@ export function AccountPage() {
           <Link to="/recipes/not-suggested">{t('Recipes not suggested')}</Link>
         </p>
       </div>
+      <HealthSharing />
+      <MyData />
       <DeleteAccount />
     </section>
   );

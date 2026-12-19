@@ -134,6 +134,7 @@ export function RegisterPage() {
       <PasswordField label={t('Confirm password')} autoComplete="new-password" value={confirm} onChange={setConfirm} />
       <ErrorBox error={error} />
       <button type="submit" className="primary" disabled={busy}>{t('Register')}</button>
+      <p className="muted small"><Link to="/privacy">{t('How your data is used')}</Link></p>
     </form>
   );
 }

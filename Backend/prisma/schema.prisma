@@ -34,6 +34,7 @@ model User {
   recipeMarks           UserRecipeMark[]
   recipeNotes           UserRecipeNote[]
   mealPlans             MealPlan[]
+  healthSharing         HealthSharingConsent[]
 
   @@map("users")
   @@schema("auth")
@@ -213,6 +214,22 @@ model HealthProfile {
   user                User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@map("health_profiles")
+  @@schema("app")
+}
+
+/// Ch.130: consent to let administrators view the person's health data. No open row = not shared.
+/// Withdrawn rows stay as the record of when, and to which text, the person agreed. A partial unique
+/// index (migration 20261219235000) allows one open row per account.
+model HealthSharingConsent {
+  id          String    @id @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  textVersion String    @map("text_version") @db.VarChar(16)
+  grantedAt   DateTime  @default(now()) @map("granted_at") @db.Timestamptz(6)
+  withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamptz(6)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId, grantedAt(sort: Desc)], map: "health_sharing_consents_user_granted_idx")
+  @@map("health_sharing_consents")
   @@schema("app")
 }
 

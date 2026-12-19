@@ -32,6 +32,8 @@ const SavedRecipesPage = page(() => import('./pages/MyRecipesPage'), 'SavedRecip
 const RatedRecipesPage = page(() => import('./pages/MyRecipesPage'), 'RatedRecipesPage');
 const BlockedRecipesPage = page(() => import('./pages/MyRecipesPage'), 'BlockedRecipesPage');
 const ConditionsPage = page(() => import('./pages/ConditionsPage'), 'ConditionsPage');
+const PrivacyPage = page(() => import('./pages/PrivacyPage'), 'PrivacyPage');
+const AdminHealthPage = page(() => import('./pages/AdminHealth'), 'AdminHealthPage');
 const MethodsPage = page(() => import('./pages/MethodsPage'), 'MethodsPage');
 
 /** Nav link that starts downloading its page chunk on hover/focus/touch. */
@@ -177,6 +179,8 @@ function Layout() {
             {t('How the numbers are calculated')}</Link>
           <Link to="/conditions" onMouseEnter={() => void ConditionsPage.preload().catch(() => {})}>
             {t('Eating with a health condition')}</Link>
+          <Link to="/privacy" onMouseEnter={() => void PrivacyPage.preload().catch(() => {})}>
+            {t('Your data and privacy')}</Link>
         </p>
       </footer>
     </>
@@ -203,6 +207,7 @@ export function App() {
         <Route path="recipes/rated" element={<RequireRole allow={['user']}><RatedRecipesPage /></RequireRole>} />
         <Route path="recipes/not-suggested" element={<RequireRole allow={['user']}><BlockedRecipesPage /></RequireRole>} />
         <Route path="methods" element={<MethodsPage />} />
+        <Route path="privacy" element={<PrivacyPage />} />
         <Route path="conditions" element={<ConditionsPage />} />
         <Route path="recommendations" element={<RequireRole allow={ANY_SESSION}><RecommendationsPage /></RequireRole>} />
         <Route path="meal-plans" element={<RequireRole allow={ANY_SESSION}><MealPlansPage /></RequireRole>} />
@@ -210,6 +215,7 @@ export function App() {
         <Route path="profile" element={<RequireRole allow={['user']}><ProfilePage /></RequireRole>} />
         <Route path="account" element={<RequireRole allow={['user']}><AccountPage /></RequireRole>} />
         <Route path="admin" element={<RequireRole allow={['admin']}><AdminPage /></RequireRole>} />
+        <Route path="admin/health" element={<RequireRole allow={['admin']}><AdminHealthPage /></RequireRole>} />
         <Route path="admin/users/:id" element={<RequireRole allow={['admin']}><AdminUserPage /></RequireRole>} />
         <Route path="*" element={
           <section>

@@ -22,6 +22,9 @@ export const ERROR_TEXT: Record<string, string> = {
   forbidden: 'You do not have permission to do this.',
   no_access_policy: 'You do not have permission to do this.',
   rate_limited: 'Too many requests. Please try again in a few minutes.',
+  // health data sharing (ch.130)
+  health_not_shared: 'This person does not share their health data with administrators.',
+  consent_text_changed: 'The text about sharing has changed. Reload the page and read it again.',
   // step-up (ch.46)
   step_up_required: 'Please re-enter your password to confirm this admin action.',
   step_up_cancelled: 'Password confirmation was cancelled. The action was not performed.',

@@ -614,6 +614,8 @@ export interface AdminUser {
   role: string;
   isActive: boolean;
   emailVerified: boolean;
+  /** Ch.130: the person lets administrators view their health data. */
+  sharesHealth: boolean;
   lockedUntil: string | null;
   activeSessions: number;
   createdAt: string;
@@ -904,11 +906,56 @@ export const mealPlanApi = {
     }),
 };
 
+// ---- privacy (ch.130) ----
+export interface HealthSharing { sharing: boolean; since: string | null; textVersion: string }
+export interface HealthViewList {
+  items: Array<{ id: string; viewedAt: string; viewerEmail: string | null; reason: string }>;
+  page: number; limit: number; total: number;
+}
+export const privacyApi = {
+  sharing: () => api<HealthSharing>('/me/health-sharing'),
+  grant: (textVersion: string) => api<HealthSharing>('/me/health-sharing', { method: 'PUT', body: { textVersion } }),
+  withdraw: () => api<void>('/me/health-sharing', { method: 'DELETE' }),
+  views: (page: number) => api<HealthViewList>('/me/health-sharing/views', { query: { page, limit: 10 } }),
+  exportData: () => api<Record<string, unknown>>('/me/data-export'),
+};
+
+/** Null = hidden because the group is small. */
+export interface GroupCount { key: string; count: number | null }
+export interface HealthOverview {
+  minGroup: number;
+  profiles: number | null;
+  bmi: GroupCount[];
+  withCondition: number | null;
+  withoutCondition: number | null;
+  conditions: GroupCount[];
+}
+export interface PlanNutrientsOverview {
+  minGroup: number;
+  accounts: number | null;
+  nutrients: Array<{ nutrient: string; accounts: number; oftenShort: number }>;
+}
+export interface AdminHealthView {
+  viewedAt: string;
+  health: {
+    gender: string; age: number; heightCm: number; weightKg: number; bmi: number; bmiCategory: string;
+    activityLevel: string; goal: string; targetDailyCalories: number; conditions: string[];
+    potassiumLimitMg: number | null; updatedAt: string;
+  } | null;
+  excludedIngredients: string[];
+  plans: Array<{ startDate: string; days: number; targetDailyCalories: number; daysOnTarget: number }>;
+  shortNutrients: Array<{ nutrient: string; shortDays: number; days: number }> | null;
+}
+
 // ---- admin ----
 export const adminApi = {
   stats: () => api<AdminStats>('/admin/stats'),
   mlStatus: () => api<AdminMlStatus>('/admin/ml-status'),
-  users: (query: { page?: number; limit?: number; q?: string; role?: string; status?: string }) =>
+  healthOverview: () => api<HealthOverview>('/admin/health-overview'),
+  planNutrients: () => api<PlanNutrientsOverview>('/admin/health-overview/nutrients'),
+  viewHealth: (id: string, reason: string) =>
+    api<AdminHealthView>(`/admin/users/${id}/health-view`, { method: 'POST', body: { reason } }),
+  users: (query: { page?: number; limit?: number; q?: string; role?: string; status?: string; sharesHealth?: 'true' }) =>
     api<{ items: AdminUser[]; page: number; limit: number; total: number }>('/admin/users', { query }),
   user: (id: string) => api<AdminUser>(`/admin/users/${id}`),
   setStatus: (id: string, isActive: boolean, reason: string) =>

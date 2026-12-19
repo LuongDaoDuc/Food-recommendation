@@ -66,6 +66,10 @@ function HealthSection() {
             <button type="submit" className="primary" disabled={save.isPending}>{t('Save profile')}</button>
           </div>
           {save.isSuccess && <p className="ok" role="status">{t('Health profile saved.')}</p>}
+          <p className="muted small">
+            {t('Health data is sensitive personal data. It is used to calculate your targets and meal plans. Administrators cannot view it unless you allow it.')}{' '}
+            <Link to="/privacy">{t('How your data is used')}</Link>
+          </p>
         </form>
         {labelShown && (
           <aside className="profile-label" aria-label={t('How your targets are set')}>

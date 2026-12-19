@@ -8,6 +8,7 @@ import { validateEnvironment } from './config/environment.validation';
 import { HealthModule } from './health/health.module';
 import { MealPlansModule } from './meal-plans/meal-plans.module';
 import { NutritionModule } from './nutrition/nutrition.module';
+import { PrivacyModule } from './privacy/privacy.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ProfilesModule } from './profiles/profiles.module';
 import { RecipesModule } from './recipes/recipes.module';
@@ -34,6 +35,7 @@ const isLocalDevelopment =
     RecipesModule,
     RecommendationsModule,
     MealPlansModule,
+    PrivacyModule,
     AdminModule,
     TranslationModule,
   ],

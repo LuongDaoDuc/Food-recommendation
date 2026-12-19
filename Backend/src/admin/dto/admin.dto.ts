@@ -55,6 +55,11 @@ export class ListUsersQueryDto {
   @IsOptional()
   @IsIn(USER_STATUS_FILTERS)
   status?: UserStatus;
+
+  @ApiPropertyOptional({ enum: ['true'], description: 'Only accounts that let administrators view their health data (ch.130).' })
+  @IsOptional()
+  @IsIn(['true'])
+  sharesHealth?: 'true';
 }
 
 /** Every administrative change carries a reason that goes to the audit log. */
@@ -120,6 +125,7 @@ export class AdminUserDto {
   @ApiProperty({ nullable: true, type: String, format: 'date-time', description: 'Null once the lock has ended.' })
   lockedUntil!: string | null;
   @ApiProperty() activeSessions!: number;
+  @ApiProperty({ description: 'The person lets administrators view their health data (ch.130).' }) sharesHealth!: boolean;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ nullable: true, type: String, format: 'date-time' }) lastLoginAt!: string | null;
 }

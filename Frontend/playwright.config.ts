@@ -44,7 +44,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /(i18n|admin-outbox|devices|session|password|language|methods|user-features|layout-audit)\.spec\.ts/ },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /(i18n|admin-outbox|devices|session|password|language|methods|user-features|privacy|layout-audit)\.spec\.ts/ },
     // Runs after the main project: each anonymous page load calls /auth/refresh,
     // and the Backend allows 30 refreshes/min per IP (PostgreSQL since ch.47). Run before the
     // journey, these calls used up the window of the three-tab test (one 429).
@@ -86,6 +86,14 @@ export default defineConfig({
       name: 'chromium-layout',
       use: { ...devices['Desktop Chrome'] },
       testMatch: /layout-audit\.spec\.ts/,
+      dependencies: ['chromium-privacy'],
+    },
+    // Ch.130 privacy page, sharing health data with administrators, data download; needs no ML.
+    // Alone: UI_NO_ML=1 UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-privacy --no-deps
+    {
+      name: 'chromium-privacy',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /privacy\.spec\.ts/,
       dependencies: ['chromium-user-features'],
     },
     // Ch.124-126 saved recipes, rebuilding and reusing a plan, home overview.

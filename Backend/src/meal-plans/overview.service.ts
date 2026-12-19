@@ -18,17 +18,19 @@ export const NUTRIENT_PLANS = 3;
 
 type PlanWithItems = MealPlan & { items: MealPlanItem[] };
 
+export interface NutrientDays { shortDays: number; days: number }
+
 /**
  * Ch.126 (U6): in how many planned days a vitamin or mineral is below the need
  * the plan was made for. A day counts for a nutrient only when every dish has a
  * trusted estimate with that nutrient: a missing number is not a shortage. This
  * is about the planned food, never about the person's body.
  */
-export function nutrientShortDays(
+export function nutrientDays(
   plans: readonly PlanWithItems[], recipes: readonly RecipeSummary[],
-): OverviewNutrientsDto {
+): { days: number; tally: Map<EstimatedMicronutrient, NutrientDays> } {
   const byId = new Map(recipes.map((recipe) => [recipe.id, recipe]));
-  const tally = new Map<EstimatedMicronutrient, { shortDays: number; days: number }>();
+  const tally = new Map<EstimatedMicronutrient, NutrientDays>();
   let days = 0;
   for (const plan of plans) {
     const stored = parseSideFoods(plan.sideFoods);
@@ -54,6 +56,14 @@ export function nutrientShortDays(
       }
     }
   }
+  return { days, tally };
+}
+
+/** The nutrients with at least one day below the need, most often first. */
+export function nutrientShortDays(
+  plans: readonly PlanWithItems[], recipes: readonly RecipeSummary[],
+): OverviewNutrientsDto {
+  const { days, tally } = nutrientDays(plans, recipes);
   return {
     plans: plans.length,
     days,

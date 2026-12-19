@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -9,6 +10,7 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -22,8 +24,10 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { Access, AuthenticatedUser, CurrentUser, RequireStepUp } from '../auth/access';
+import { ML_RATE_LIMITS, RateLimit, RateLimitGuard } from '../common/rate-limit';
 import { MlClientService } from '../ml/ml-client.service';
 import { AdminEmailService } from './admin-email.service';
+import { AdminHealthService } from './admin-health.service';
 import { AdminService } from './admin.service';
 import {
   AdminMlStatusDto,
@@ -41,6 +45,7 @@ import {
   UpdateUserRoleDto,
   UpdateUserStatusDto,
 } from './dto/admin.dto';
+import { AdminHealthViewDto, HealthOverviewDto, PlanNutrientsOverviewDto } from './dto/admin-health.dto';
 
 const uuidPipe = new ParseUUIDPipe({ version: '4' });
 
@@ -48,7 +53,7 @@ const uuidPipe = new ParseUUIDPipe({ version: '4' });
 @ApiBearerAuth()
 @ApiUnauthorizedResponse({ description: 'Missing, invalid or revoked access token.' })
 @ApiForbiddenResponse({
-  description: 'admin_required; step_up_required on changes (POST /auth/step-up at most 5 minutes earlier).',
+  description: 'admin_required; health_not_shared; step_up_required on changes (POST /auth/step-up at most 5 minutes earlier).',
 })
 @Access('admin')
 @Controller('admin')
@@ -57,6 +62,7 @@ export class AdminController {
     private readonly adminService: AdminService,
     private readonly adminEmail: AdminEmailService,
     private readonly mlClient: MlClientService,
+    private readonly adminHealth: AdminHealthService,
   ) {}
 
   @Get('stats')
@@ -71,6 +77,23 @@ export class AdminController {
   @ApiOkResponse({ type: AdminMlStatusDto })
   async mlStatus(): Promise<AdminMlStatusDto> {
     return { ...(await this.mlClient.status()), checkedAt: new Date().toISOString() };
+  }
+
+  @Get('health-overview')
+  @ApiOperation({ summary: 'BMI groups and health conditions of all accounts, as counts; small groups are hidden (ch.130)' })
+  @ApiOkResponse({ type: HealthOverviewDto })
+  healthOverview(): Promise<HealthOverviewDto> {
+    return this.adminHealth.overview();
+  }
+
+  @Get('health-overview/nutrients')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(ML_RATE_LIMITS.similar)
+  @ApiOperation({ summary: 'Vitamins and minerals the latest plans of all accounts are often below the need of (ch.130)' })
+  @ApiOkResponse({ type: PlanNutrientsOverviewDto })
+  @ApiServiceUnavailableResponse({ description: 'The recommendation service has the estimates.' })
+  planNutrients(): Promise<PlanNutrientsOverviewDto> {
+    return this.adminHealth.planNutrients();
   }
 
   @Get('users')
@@ -140,6 +163,23 @@ export class AdminController {
     @Body() input: AdminReasonDto,
   ): Promise<AdminUserDto> {
     return this.adminService.revokeSessions(actor.id, id, input.reason);
+  }
+
+  @Post('users/:id/health-view')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'View the health data of a person who agreed to it; the view and the reason are shown to them (ch.130)',
+  })
+  @ApiOkResponse({ type: AdminHealthViewDto })
+  @ApiNotFoundResponse({ description: 'User not found.' })
+  viewHealth(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: AdminReasonDto,
+  ): Promise<AdminHealthViewDto> {
+    return this.adminHealth.view(actor.id, id, input.reason);
   }
 
   @Get('email-outbox/summary')

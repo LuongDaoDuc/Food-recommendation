@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { USABLE_ADMIN } from '../auth/usable-admin';
 import { rethrowDatabaseError, withDatabase } from '../common/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
+import { ACTIVE_HEALTH_SHARING } from '../privacy/health-sharing';
 import {
   AdminStatsDto,
   AdminUserDto,
@@ -30,7 +31,12 @@ const USER_SELECT = (now: Date) =>
     lockedUntil: true,
     createdAt: true,
     lastLoginAt: true,
-    _count: { select: { sessions: { where: { revokedAt: null, absoluteExpiresAt: { gt: now } } } } },
+    _count: {
+      select: {
+        sessions: { where: { revokedAt: null, absoluteExpiresAt: { gt: now } } },
+        healthSharing: { where: ACTIVE_HEALTH_SHARING },
+      },
+    },
   }) satisfies Prisma.UserSelect;
 
 type UserRow = Prisma.UserGetPayload<{ select: ReturnType<typeof USER_SELECT> }>;
@@ -67,6 +73,7 @@ export class AdminService {
     const where: Prisma.UserWhereInput = query.status ? statusWhere(query.status, now) : {};
     if (query.q) where.emailNormalized = { contains: query.q };
     if (query.role) where.role = query.role;
+    if (query.sharesHealth) where.healthSharing = { some: ACTIVE_HEALTH_SHARING };
     const [total, rows] = await withDatabase(() =>
       this.prisma.$transaction([
         this.prisma.user.count({ where }),
@@ -291,6 +298,7 @@ function toDto(row: UserRow, now: Date): AdminUserDto {
     // Signing in does not clear an old lock, so one that has ended is not reported.
     lockedUntil: row.lockedUntil && row.lockedUntil > now ? row.lockedUntil.toISOString() : null,
     activeSessions: row._count.sessions,
+    sharesHealth: row._count.healthSharing > 0,
     createdAt: row.createdAt.toISOString(),
     lastLoginAt: row.lastLoginAt?.toISOString() ?? null,
   };

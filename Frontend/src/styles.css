@@ -484,6 +484,18 @@ main p > a:only-child:not(.button) { display: inline-block; min-height: 24px; pa
 .back { margin: 0 0 8px; font-size: var(--fs-sm); font-weight: 600; }
 p.links { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 16px; }
 
+/* ---------- privacy and health data (ch.130) ---------- */
+.facts { margin: 8px 0; max-width: 72ch; }
+.facts > div { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; gap: 4px 16px; padding: 8px 0; border-top: 1px solid var(--line); }
+.facts dt { font-weight: 650; }
+.facts dd { margin: 0; }
+.facts dd ul { margin: 0; padding-left: 18px; }
+#health-sharing { scroll-margin-top: 76px; }
+#health-sharing > p, #health-sharing > ul, #health-sharing > form { max-width: 72ch; }
+.health-counts { max-width: 560px; }
+.health-counts :is(th, td):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 560px) { .facts > div { grid-template-columns: 1fr; } }
+
 /* ---------- admin tiles ---------- */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0; margin: 16px 0; border-top: 3px solid var(--rule); }
 .tile {

@@ -8,6 +8,7 @@ import { PageTitle } from '../pageTitle';
 import { Pager } from '../paging';
 import { useStepUp } from '../stepUp';
 import { dateTime, ErrorBox, label } from '../ui';
+import { PersonHealth } from './AdminHealth';
 
 const STATUS_FILTERS = ['active', 'disabled', 'locked', 'unverified'] as const;
 
@@ -74,10 +75,14 @@ function Users() {
   const [q, setQ] = useState('');
   const [role, setRole] = useState('');
   const [st, setSt] = useState('');
+  const [shares, setShares] = useState(false);
   const [page, setPage] = useState(1);
   const users = useQuery({
-    queryKey: ['admin', 'users', q, role, st, page],
-    queryFn: () => adminApi.users({ q: q.trim() || undefined, role: role || undefined, status: st || undefined, page, limit: 20 }),
+    queryKey: ['admin', 'users', q, role, st, shares, page],
+    queryFn: () => adminApi.users({
+      q: q.trim() || undefined, role: role || undefined, status: st || undefined,
+      sharesHealth: shares ? 'true' : undefined, page, limit: 20,
+    }),
   });
   const pages = users.data ? Math.max(1, Math.ceil(users.data.total / users.data.limit)) : 1;
   return (
@@ -94,6 +99,10 @@ function Users() {
           <option value="">{t('All statuses')}</option>
           {STATUS_FILTERS.map((s) => <option key={s} value={s}>{label(s === 'active' ? 'active_status' : s)}</option>)}
         </select>
+        <label className="small">
+          <input type="checkbox" checked={shares} onChange={(e) => { setShares(e.target.checked); setPage(1); }} />{' '}
+          {t('Shares health data')}
+        </label>
       </div>
       <ErrorBox error={users.error} />
       <table className="table">
@@ -316,6 +325,11 @@ export function AdminPage() {
     <section>
       <PageTitle>{t('Admin')}</PageTitle>
       <Stats />
+      <div className="card">
+        <h2>{t('Health overview')}</h2>
+        <p>{t('BMI groups, health conditions and the vitamins and minerals meal plans are often short of, as counts without names.')}</p>
+        <p className="links"><Link to="/admin/health">{t('Open the health overview')}</Link></p>
+      </div>
       <MlStatus />
       <Users />
       <EmailOutbox />
@@ -395,7 +409,6 @@ function AdminUserDetail({ id }: { id: string }) {
           {t('Created {created}. Last sign-in {last}', { created: dateTime(u.createdAt), last: dateTime(u.lastLoginAt) })}
           {isLocked(u) ? `; ${t('locked until {time}', { time: dateTime(u.lockedUntil) })}` : ''}
         </p>
-        <p className="muted small">{t("Administrators cannot see users' health data (by design).")}</p>
         <div className="row">
           {actions.map((a) => (
             <button key={a} type="button" className={a === 'disable' ? 'danger' : ''}
@@ -418,6 +431,7 @@ function AdminUserDetail({ id }: { id: string }) {
         {stepUp.prompt}
         <ErrorBox error={run.error} />
       </div>
+      <PersonHealth userId={u.id} shares={u.sharesHealth} />
       <AuditList userId={u.id} />
     </section>
   );

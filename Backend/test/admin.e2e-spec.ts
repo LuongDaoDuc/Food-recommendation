@@ -42,14 +42,21 @@ const prismaMock = {
       targetUser: { emailDisplay: 'Bob@Example.com', emailNormalized: 'bob@example.com' },
     }]),
   },
+  healthProfile: { findMany: jest.fn(async () => [] as unknown[]), findUnique: jest.fn(async () => null) },
+  userProfile: { findUnique: jest.fn(async () => null) },
+  mealPlan: { findMany: jest.fn(async () => []) },
+  healthSharingConsent: {
+    findFirst: jest.fn(async () => null), updateMany: jest.fn(async () => ({ count: 0 })), create: jest.fn(async () => ({})),
+  },
   user: {
+    findUnique: jest.fn(async () => ({ id: USER, healthSharing: [] as Array<{ id: string }> })),
     update: jest.fn(async () => ({ failedLoginCount: 1 })),
     updateMany: jest.fn(async () => ({ count: 0 })),
     count: jest.fn(async () => 2),
     findMany: jest.fn(async () => [
       {
         id: USER, emailNormalized: 'bob@example.com', emailDisplay: 'Bob@Example.com', role: 'user', isActive: true,
-        emailVerifiedAt: NOW, lockedUntil: null, createdAt: NOW, lastLoginAt: null, _count: { sessions: 1 },
+        emailVerifiedAt: NOW, lockedUntil: null, createdAt: NOW, lastLoginAt: null, _count: { sessions: 1, healthSharing: 1 },
       },
     ]),
   },
@@ -119,9 +126,9 @@ describe('Admin API authorization (e2e)', () => {
     expect(res.body).toMatchObject({ page: 1, limit: 10, total: 2 });
     expect(res.body.items[0]).toEqual({
       id: USER, email: 'Bob@Example.com', role: 'user', isActive: true, emailVerified: true,
-      lockedUntil: null, activeSessions: 1, createdAt: NOW.toISOString(), lastLoginAt: null,
+      lockedUntil: null, activeSessions: 1, sharesHealth: true, createdAt: NOW.toISOString(), lastLoginAt: null,
     });
-    expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|weight|bmi|health/i);
+    expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|weight|bmi|condition/i);
   });
 
   it('audit log: pages with the total, e-mails and reason; bad pages are 400', async () => {
@@ -190,6 +197,73 @@ describe('Admin API authorization (e2e)', () => {
     const res = await request(app.getHttpServer()).post(`/api/v1/admin/email-outbox/${randomUUID()}/resend`)
       .set(stepped(ADMIN, 'admin')).send({ reason: 'try again' }).expect(503);
     expect(res.body.error.code).toBe('email_delivery_unavailable');
+  });
+
+  describe('health data (chapter 130)', () => {
+    const view = `/api/v1/admin/users/${USER}/health-view`;
+
+    it('counts are for admins only and hide small groups', async () => {
+      const server = app.getHttpServer();
+      await request(server).get('/api/v1/admin/health-overview').expect(401);
+      await request(server).get('/api/v1/admin/health-overview').set(bearer(USER, 'user')).expect(403);
+      prismaMock.healthProfile.findMany.mockResolvedValueOnce(
+        Array.from({ length: 6 }, (_, i) => ({ bmiCategory: 'Normal', conditions: i === 0 ? ['gout'] : [] })),
+      );
+      const res = await request(server).get('/api/v1/admin/health-overview').set(bearer(ADMIN, 'admin')).expect(200);
+      expect(res.body.profiles).toBe(6);
+      expect(res.body.conditions.find((c: { key: string }) => c.key === 'gout').count).toBeNull();
+    });
+
+    it('one person: admin, step-up, reason and consent are all needed', async () => {
+      const server = app.getHttpServer();
+      await request(server).post(view).set(stepped(USER, 'user')).send({ reason: 'plan check' }).expect(403);
+      const noStepUp = await request(server).post(view).set(bearer(ADMIN, 'admin')).send({ reason: 'plan check' }).expect(403);
+      expect(noStepUp.body.error.code).toBe('step_up_required');
+      await request(server).post(view).set(stepped(ADMIN, 'admin')).send({}).expect(400);
+      prismaMock.auditEvent.create.mockClear();
+      const refused = await request(server).post(view).set(stepped(ADMIN, 'admin')).send({ reason: 'plan check' }).expect(403);
+      expect(refused.body.error.code).toBe('health_not_shared');
+      expect(prismaMock.auditEvent.create).not.toHaveBeenCalled();
+      prismaMock.user.findUnique.mockResolvedValueOnce({ id: USER, healthSharing: [{ id: randomUUID() }] });
+      const ok = await request(server).post(view).set(stepped(ADMIN, 'admin')).send({ reason: 'plan check' }).expect(200);
+      expect(ok.headers['cache-control']).toBe('no-store');
+      expect(ok.body).toMatchObject({ health: null, excludedIngredients: [], plans: [] });
+      expect(prismaMock.auditEvent.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('the list can be limited to accounts that share', async () => {
+      await request(app.getHttpServer()).get('/api/v1/admin/users?sharesHealth=true').set(bearer(ADMIN, 'admin')).expect(200);
+      expect(prismaMock.user.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+        where: { healthSharing: { some: { withdrawnAt: null, textVersion: expect.any(String) } } },
+      }));
+      await request(app.getHttpServer()).get('/api/v1/admin/users?sharesHealth=maybe').set(bearer(ADMIN, 'admin')).expect(400);
+    });
+  });
+
+  describe('my own privacy routes (chapter 130)', () => {
+    it('need an account; guests and anonymous visitors are refused', async () => {
+      for (const path of ['health-sharing', 'health-sharing/views', 'data-export']) {
+        await request(app.getHttpServer()).get(`/api/v1/me/${path}`).expect(401);
+      }
+    });
+
+    it('sharing is off by default, wants the current text, and lists the views', async () => {
+      const server = app.getHttpServer();
+      const me = bearer(USER, 'user');
+      const now = await request(server).get('/api/v1/me/health-sharing').set(me).expect(200);
+      expect(now.body).toEqual({ sharing: false, since: null, textVersion: expect.any(String) });
+      const old = await request(server).put('/api/v1/me/health-sharing').set(me).send({ textVersion: 'old' }).expect(409);
+      expect(old.body.error.code).toBe('consent_text_changed');
+      await request(server).put('/api/v1/me/health-sharing').set(me).send({}).expect(400);
+      await request(server).put('/api/v1/me/health-sharing').set(me).send({ textVersion: now.body.textVersion }).expect(200);
+      expect(prismaMock.healthSharingConsent.create).toHaveBeenCalledTimes(1);
+      await request(server).delete('/api/v1/me/health-sharing').set(me).expect(204);
+      const views = await request(server).get('/api/v1/me/health-sharing/views').set(me).expect(200);
+      expect(views.body.items[0]).toMatchObject({ viewerEmail: 'admin@example.com', reason: 'spam reports' });
+      expect(prismaMock.auditEvent.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+        where: { targetUserId: USER, eventType: 'admin.health_viewed' },
+      }));
+    });
   });
 
   describe('step-up before admin changes (chapter 46)', () => {

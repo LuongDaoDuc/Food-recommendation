@@ -13,5 +13,6 @@ import { OverviewService } from './overview.service';
   imports: [PrismaModule, AuthModule, MlModule, ProfilesModule, RecipesModule],
   controllers: [MealPlansController, OverviewController],
   providers: [MealPlansService, OverviewService],
+  exports: [MealPlansService, OverviewService],
 })
 export class MealPlansModule {}

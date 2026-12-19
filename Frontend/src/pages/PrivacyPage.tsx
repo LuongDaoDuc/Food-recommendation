@@ -25,7 +25,7 @@ export const SECTIONS: PrivacySection[] = [
       ['Account', 'Your email address, your password as a one-way hash, and when you registered and last signed in.'],
       ['Health data', 'Your sex, age, height, weight, activity level, goal and health conditions, and what is calculated from them, such as your BMI and calorie target. This is sensitive personal data.'],
       ['Food preferences', 'Diet, cuisines, ingredients you like or avoid, cooking time, and your blood type if you choose to enter it.'],
-      ['Meal plans and recipes', 'Your meal plans, ratings, saved and blocked recipes, names and notes.'],
+      ['Meal plans and recipes', 'Your meal plans, ratings, saved and blocked recipes, names and notes, and whether a plan suited you.'],
       ['Reports and questions', 'Problems you report with recipes, questions you send to the administrators with their answers, and notifications about them, with which announcements you have read.'],
       ['Devices and activity', 'For each sign-in, the browser and system name and the time. Security events, such as a password change or a view of your health data.'],
       ['Trial without an account', 'The meal plans and food preferences of the trial, without your name or email address. A plan keeps the targets, health conditions and preferences it was made for, but not your height and weight.'],
@@ -45,7 +45,7 @@ export const SECTIONS: PrivacySection[] = [
     text: [
       'Administrators see your email address, the state of your account and its security events. They can view your health data only if you turn on sharing on the Account page. You can turn it off at any time, and you can see who looked, when and why.',
       'Administrators read recipe reports and support questions, but not who sent them: only whether it came from an account or a trial.',
-      'Administrators also see counts over all accounts, such as how many people have a BMI in the normal range. These counts have no names, and groups of fewer than 5 people are hidden. Your account is part of them.',
+      'Administrators also see counts over all accounts, such as how many people have a BMI in the normal range or how many plans suited their owners. These counts have no names, and groups of fewer than 5 people are hidden. Your account is part of them.',
     ],
   },
   {

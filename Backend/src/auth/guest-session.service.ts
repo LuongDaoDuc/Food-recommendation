@@ -1,7 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { addDailyCount } from '../common/daily-counts';
 import { withDatabase } from '../common/prisma-errors';
+import { DEFAULT_TIME_ZONE } from '../common/time-zone';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Trial period of a guest session in days (7 from chapter 33; 3 from chapter 93, user decision). */
@@ -32,7 +35,10 @@ function sha256(value: string): Uint8Array<ArrayBuffer> {
  */
 @Injectable()
 export class GuestSessionService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly config?: ConfigService,
+  ) {}
 
   async create(now: Date = new Date()): Promise<{ token: string; id: string; expiresAt: Date }> {
     const id = randomUUID();
@@ -43,6 +49,8 @@ export class GuestSessionService {
         data: { id, tokenHash: sha256(token), createdAt: now, lastSeenAt: now, expiresAt },
       }),
     );
+    // Ch.135 (A6): counted per day without the session id, so the count outlives the session.
+    await addDailyCount(this.prisma, 'guest_sessions', this.config?.get<string>('APP_TIME_ZONE') ?? DEFAULT_TIME_ZONE, now);
     return { token, id, expiresAt };
   }
 

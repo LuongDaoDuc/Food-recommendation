@@ -39,6 +39,7 @@ model User {
   supportTickets          SupportTicket[]
   notifications           Notification[]
   announcementReads       AnnouncementRead[]
+  planFeedback            PlanFeedback[]
 
   @@map("users")
   @@schema("auth")
@@ -495,6 +496,7 @@ model MealPlan {
   user                User?          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   guestSession        GuestSession?  @relation(fields: [guestSessionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   items               MealPlanItem[]
+  feedback            PlanFeedback?
 
   @@index([userId, createdAt(sort: Desc)], map: "meal_plans_user_created_idx")
   @@index([guestSessionId, createdAt(sort: Desc)], map: "meal_plans_guest_created_idx")
@@ -533,5 +535,36 @@ model MealPlanItem {
 
   @@unique([mealPlanId, dayIndex, position], map: "meal_plan_items_plan_day_position_key")
   @@map("meal_plan_items")
+  @@schema("app")
+}
+
+/// Ch.135 (A6): new guest sessions and guest meal plans per day (day in APP_TIME_ZONE), for the administrators'
+/// charts. Nothing links a row to a guest or an account; kept when the guest's session is deleted.
+model DailyCount {
+  day    DateTime @db.Date
+  /// guest_sessions | guest_plans
+  metric String   @db.VarChar(32)
+  count  Int      @default(0)
+
+  @@id([day, metric], map: "daily_counts_pkey")
+  @@map("daily_counts")
+  @@schema("app")
+}
+
+/// Ch.134 (U17): what the owner of an account plan thinks of it. One per plan, can be changed. Only counted for the
+/// administrators (A9); never used to rank recipes.
+model PlanFeedback {
+  mealPlanId String   @id @map("meal_plan_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  satisfied  Boolean
+  /// Fixed reasons, only when not satisfied: hard_to_cook | hard_to_buy | repeated | taste | portions | other
+  reasons    String[] @db.VarChar(16)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  mealPlan   MealPlan @relation(fields: [mealPlanId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId], map: "plan_feedback_user_idx")
+  @@map("plan_feedback")
   @@schema("app")
 }

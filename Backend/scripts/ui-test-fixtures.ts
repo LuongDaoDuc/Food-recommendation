@@ -17,6 +17,8 @@
  *                                 Since the counters live in PostgreSQL, restarting the Backend no
  *                                 longer resets them (guest.create allows 5 per hour), so the UI
  *                                 test run calls this once before it starts (e2e/global-setup.ts).
+ *   user-plan <email>             (ch.134) add one empty 1-day plan to that demo account (needs no ML);
+ *                                 print {planId}
  *   guest-plan <guestId>          (ch.82) add one empty 1-day plan to that guest session (needs no ML);
  *                                 print {planId}
  *   set-dishes <guestId> <planId> <recipeId> [recipeId ...]
@@ -157,6 +159,16 @@ async function main() {
         }),
       ]);
       console.log(JSON.stringify({ email, password, outboxId }));
+    } else if (command === 'user-plan') {
+      // demoEmail only builds demo.* addresses, so this never touches a real account.
+      const user = await prisma.user.findUnique({ where: { emailNormalized: demoEmail(args[0]) }, select: { id: true } });
+      if (!user) throw new Error('no such demo account');
+      const planId = randomUUID();
+      await prisma.$executeRaw`
+        INSERT INTO "app"."meal_plans"
+          ("id","user_id","start_date","days","meals_per_day","target_daily_calories","goal","strategy")
+        VALUES (${planId}::uuid, ${user.id}::uuid, CURRENT_DATE, 1, 3, 2000, 'custom', 'test')`;
+      console.log(JSON.stringify({ planId }));
     } else if (command === 'guest-plan') {
       const guest = await prisma.guestSession.findUnique({ where: { id: args[0] ?? '' }, select: { id: true } });
       if (!guest) throw new Error('no such guest session');

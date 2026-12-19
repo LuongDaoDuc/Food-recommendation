@@ -857,6 +857,15 @@ export const recommendationApi = {
 export interface LimitedFoods { recipeId: number; condition: string; foods: string[] }
 
 // ---- meal plans (guest or user) ----
+/** Must match PLAN_FEEDBACK_REASONS in the Backend (ch.134). */
+export const PLAN_FEEDBACK_REASONS = ['hard_to_cook', 'hard_to_buy', 'repeated', 'taste', 'portions', 'other'] as const;
+export type PlanFeedbackReason = (typeof PLAN_FEEDBACK_REASONS)[number];
+export interface PlanFeedback {
+  satisfied: boolean;
+  reasons: PlanFeedbackReason[];
+  updatedAt: string;
+}
+
 export const mealPlanApi = {
   list: (page: number) =>
     api<{ items: MealPlanSummary[]; page: number; limit: number; total: number }>(
@@ -881,6 +890,11 @@ export const mealPlanApi = {
   // ---- accounts only (ch.124, ch.125): never sent with a Guest token ----
   describe: (id: string, input: { name?: string | null; note?: string | null }) =>
     api<MealPlan>(`/meal-plans/${id}`, { method: 'PATCH', body: input }),
+  // Ch.134 (accounts): whether the plan suited its owner; only counted for the administrators.
+  feedback: (id: string) => api<{ feedback: PlanFeedback | null }>(`/meal-plans/${id}/feedback`),
+  setFeedback: (id: string, input: { satisfied: boolean; reasons: PlanFeedbackReason[] }) =>
+    api<PlanFeedback>(`/meal-plans/${id}/feedback`, { method: 'PUT', body: input }),
+  removeFeedback: (id: string) => api<void>(`/meal-plans/${id}/feedback`, { method: 'DELETE' }),
   rebuild: (id: string, keepItemIds: string[], dayIndex?: number) =>
     api<RebuiltMealPlan>(`/meal-plans/${id}/rebuild`, {
       method: 'POST', body: dayIndex === undefined ? { keepItemIds } : { keepItemIds, dayIndex },
@@ -927,6 +941,35 @@ export const privacyApi = {
 
 /** Null = hidden because the group is small. */
 export interface GroupCount { key: string; count: number | null }
+/** Ch.134 (A9): counts of plans, shown only when they come from at least minGroup accounts. */
+export interface PlanFeedbackOverview {
+  minGroup: number;
+  accountPlans: number;
+  accounts: number | null;
+  plans: number | null;
+  satisfied: number | null;
+  notSatisfied: number | null;
+  reasons: Array<{ key: PlanFeedbackReason; count: number | null }>;
+}
+
+/** Ch.135 (A6): counts per day, oldest first; days in timeZone (APP_TIME_ZONE). */
+export interface ActivityDay {
+  day: string;
+  registrations: number;
+  returningAccounts: number;
+  accountPlans: number;
+  guestSessions: number;
+  guestPlans: number;
+}
+export interface ActivityOverview {
+  timeZone: string;
+  from: string;
+  to: string;
+  guestCountsSince: string | null;
+  loginHistoryDays: number;
+  series: ActivityDay[];
+}
+
 export interface HealthOverview {
   minGroup: number;
   profiles: number | null;
@@ -1081,6 +1124,8 @@ export const adminApi = {
   mlStatus: () => api<AdminMlStatus>('/admin/ml-status'),
   healthOverview: () => api<HealthOverview>('/admin/health-overview'),
   planNutrients: () => api<PlanNutrientsOverview>('/admin/health-overview/nutrients'),
+  planFeedback: () => api<PlanFeedbackOverview>('/admin/plan-feedback'),
+  activity: (days: number) => api<ActivityOverview>(`/admin/activity?days=${days}`),
   viewHealth: (id: string, reason: string) =>
     api<AdminHealthView>(`/admin/users/${id}/health-view`, { method: 'POST', body: { reason } }),
   users: (query: { page?: number; limit?: number; q?: string; role?: string; status?: string; sharesHealth?: 'true' }) =>

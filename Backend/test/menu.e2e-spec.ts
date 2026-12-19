@@ -163,6 +163,8 @@ const deeplMock = { translate: jest.fn(async (xml: string[]) => xml.map((x) => `
 
 /** Ch.131: recipes an administrator hid. */
 const hiddenRecipeIds: number[] = [];
+/** Ch.134: feedback by plan id (removed with the plan, like ON DELETE CASCADE). */
+const feedbackRows = new Map<string, Row>();
 const prismaMock = {
   isDatabaseReady: jest.fn(async () => true),
   hiddenRecipe: { findMany: jest.fn(async () => hiddenRecipeIds.map((recipeId) => ({ recipeId }))) },
@@ -243,6 +245,20 @@ const prismaMock = {
       const row = stamp({ conditions: [], ...(existing ?? {}), ...defined(existing ? update : create) }, existing);
       db.health.set(where.userId, row);
       return row;
+    }),
+  },
+  planFeedback: {
+    upsert: jest.fn(async ({ where, create, update }: Row) => {
+      const existing = feedbackRows.get(where.mealPlanId);
+      const row = { ...(existing ?? create), ...(existing ? update : {}), updatedAt: new Date() };
+      feedbackRows.set(where.mealPlanId, row);
+      return row;
+    }),
+    deleteMany: jest.fn(async ({ where }: Row) => {
+      const row = feedbackRows.get(where.mealPlanId);
+      if (!row || row.userId !== where.userId) return { count: 0 };
+      feedbackRows.delete(where.mealPlanId);
+      return { count: 1 };
     }),
   },
   userRecipeMark: perRecipeTable('marks'),
@@ -327,7 +343,11 @@ const prismaMock = {
         .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1))[0];
       // Copies, like rows read from a database: later updates must not show in them.
       return plan
-        ? { ...plan, items: db.items.filter((i) => i.mealPlanId === plan.id).map((i) => ({ ...i })) }
+        ? {
+            ...plan,
+            items: db.items.filter((i) => i.mealPlanId === plan.id).map((i) => ({ ...i })),
+            feedback: feedbackRows.get(plan.id) ?? null,
+          }
         : null;
     }),
     deleteMany: jest.fn(async ({ where }: Row) => {
@@ -2350,6 +2370,30 @@ describe('Menu recommendation API (e2e)', () => {
       expect((await http().get('/api/v1/meal-plans').set(auth(user)).expect(200)).body.items[0].name).toBe('Exam week');
       await http().patch(url).set(auth(user)).send({ name: 'x'.repeat(81) }).expect(400);
       await http().patch(url).set(auth(randomUUID())).send({ name: 'mine' }).expect(404);
+    });
+
+    it('ch.134: feedback on a plan, only by its owner and only reasons when it did not suit', async () => {
+      const user = randomUUID();
+      await saveHealth(user);
+      const plan = await makePlan(user, { days: 1 });
+      const url = `/api/v1/meal-plans/${plan.id}/feedback`;
+      expect((await http().get(url).set(auth(user)).expect(200)).body).toEqual({ feedback: null });
+      expect((await http().put(url).set(auth(user)).send({ satisfied: false, reasons: ['taste', 'repeated'] }).expect(200)).body)
+        .toMatchObject({ satisfied: false, reasons: ['repeated', 'taste'] });
+      expect((await http().put(url).set(auth(user)).send({ satisfied: true, reasons: ['taste'] }).expect(400)).body.error.code)
+        .toBe('feedback_reasons_not_allowed');
+      expect((await http().put(url).set(auth(user)).send({ satisfied: false, reasons: ['salty'] }).expect(400)).body.error.code)
+        .toBe('validation_failed');
+      expect((await http().put(url).set(auth(user)).send({ satisfied: true, reasons: [] }).expect(200)).body)
+        .toMatchObject({ satisfied: true, reasons: [] });
+      expect((await http().get(url).set(auth(user)).expect(200)).body.feedback).toMatchObject({ satisfied: true });
+      await http().get(url).set(auth(randomUUID())).expect(404);
+      await http().put(url).set(auth(randomUUID())).send({ satisfied: true, reasons: [] }).expect(404);
+      await http().delete(url).set(auth(randomUUID())).expect(404);
+      await http().delete(url).set(auth(user)).expect(204);
+      expect((await http().get(url).set(auth(user)).expect(200)).body).toEqual({ feedback: null });
+      const guest = await http().post('/api/v1/guest/sessions').expect(201);
+      await http().get(url).set('X-Guest-Token', guest.body.guestToken).expect(403);
     });
 
     it('rebuilds the plan around the kept dishes, on target and without repeats', async () => {

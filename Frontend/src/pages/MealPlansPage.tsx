@@ -31,6 +31,7 @@ import {
 import { pageFrom, Pager, usePage } from '../paging';
 import { dateText, dateTime, ErrorBox, Field, kcal, label, planTitle, rangeText, servingsText, signedPct, todayIso } from '../ui';
 import { DishIngredients } from './DishIngredients';
+import { PlanFeedbackBox } from '../planFeedback';
 import { DescribePanel, PlanTool, PlanToolbar, RebuildNote, RebuildPanel, ReuseNote, ReusePanel, ReuseResult } from './PlanTools';
 import { recipeText, RecipeText, useRecipeNames } from '../recipeText';
 import { sideText } from '../sideFoodText';
@@ -1113,6 +1114,8 @@ function PlanDetail({ id }: { id: string }) {
             onServings={(itemId, servings, recipeId) => portions.mutate({ itemId, servings, recipeId })} />
         </div>
       ))}
+      {/* Ch.134: after the days, once the plan has been looked at. */}
+      {isAccount && <PlanFeedbackBox planId={p.id} />}
       {/* Limits stay visible on every plan (principle 2), after the plan itself and without alarm colours. */}
       <div className="plan-notes">
         <h2>{t('Notes')}</h2>

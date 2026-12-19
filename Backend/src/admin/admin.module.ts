@@ -8,13 +8,15 @@ import { RecipeReportsModule } from '../recipe-reports/recipe-reports.module';
 import { SupportModule } from '../support/support.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { AdminController } from './admin.controller';
+import { AdminActivityService } from './admin-activity.service';
 import { AdminEmailService } from './admin-email.service';
+import { AdminFeedbackService } from './admin-feedback.service';
 import { AdminHealthService } from './admin-health.service';
 import { AdminService } from './admin.service';
 
 @Module({
   imports: [PrismaModule, AuthModule, MlModule, ProfilesModule, MealPlansModule, RecipeReportsModule, SupportModule, NotificationsModule],
   controllers: [AdminController],
-  providers: [AdminService, AdminEmailService, AdminHealthService],
+  providers: [AdminService, AdminEmailService, AdminHealthService, AdminFeedbackService, AdminActivityService],
 })
 export class AdminModule {}

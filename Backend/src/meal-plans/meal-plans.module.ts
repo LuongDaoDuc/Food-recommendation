@@ -8,11 +8,13 @@ import { MealPlansController } from './meal-plans.controller';
 import { MealPlansService } from './meal-plans.service';
 import { OverviewController } from './overview.controller';
 import { OverviewService } from './overview.service';
+import { PlanFeedbackController } from './plan-feedback.controller';
+import { PlanFeedbackService } from './plan-feedback.service';
 
 @Module({
   imports: [PrismaModule, AuthModule, MlModule, ProfilesModule, RecipesModule],
-  controllers: [MealPlansController, OverviewController],
-  providers: [MealPlansService, OverviewService],
+  controllers: [MealPlansController, OverviewController, PlanFeedbackController],
+  providers: [MealPlansService, OverviewService, PlanFeedbackService],
   exports: [MealPlansService, OverviewService],
 })
 export class MealPlansModule {}

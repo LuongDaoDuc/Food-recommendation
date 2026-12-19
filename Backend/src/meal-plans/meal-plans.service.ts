@@ -22,6 +22,8 @@ import { EMPTY_HISTORY, RatingHistory } from '../recipes/ratings.service';
 import { MealPlan, MealPlanItem, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { KeyedQueue } from '../common/keyed-queue';
+import { addDailyCount } from '../common/daily-counts';
+import { DEFAULT_TIME_ZONE, todayInTimeZone } from '../common/time-zone';
 import { recipeNameKey } from '../common/recipe-name';
 import { withDatabase } from '../common/prisma-errors';
 import { MlClientService } from '../ml/ml-client.service';
@@ -268,12 +270,7 @@ export const SIDE_HISTORY_MAX = 100;
 /** A plain lock-then-read transaction: each statement must see what other requests committed. */
 const READ_COMMITTED = { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted };
 
-export const DEFAULT_TIME_ZONE = 'Asia/Ho_Chi_Minh';
-
-/** "YYYY-MM-DD" of `now` in an IANA time zone. */
-export function todayInTimeZone(timeZone: string, now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-}
+export { DEFAULT_TIME_ZONE, todayInTimeZone };
 
 /** Ownership filter: every query is scoped to the caller (account or guest session). */
 function ownerWhere(principal: Principal): { userId: string } | { guestSessionId: string } {
@@ -545,7 +542,7 @@ export class MealPlansService {
     const date = info.startDate?.slice(0, 10)
       ?? todayInTimeZone(info.timeZone ?? this.config.get<string>('APP_TIME_ZONE', DEFAULT_TIME_ZONE));
     const sideFoods = this.storedSides(basis, built.map(({ sides }, dayIndex) => ({ dayIndex, foods: sides ?? [] })));
-    return withDatabase(() =>
+    const plan = await withDatabase(() =>
       this.prisma.mealPlan.create({
         data: {
           id: randomUUID(),
@@ -573,6 +570,11 @@ export class MealPlansService {
         include: { items: true },
       }),
     );
+    // Ch.135 (A6): a guest plan is counted per day; the count stays after the trial ends and is never linked to it.
+    if (principal.kind === 'guest') {
+      await addDailyCount(this.prisma, 'guest_plans', this.config.get<string>('APP_TIME_ZONE', DEFAULT_TIME_ZONE));
+    }
+    return plan;
   }
 
   /** Recipes similar to the best-rated ones; they get a bonus in the plan. */

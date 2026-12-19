@@ -44,7 +44,10 @@ const prismaMock = {
   },
   healthProfile: { findMany: jest.fn(async () => [] as unknown[]), findUnique: jest.fn(async () => null) },
   userProfile: { findUnique: jest.fn(async () => null) },
-  mealPlan: { findMany: jest.fn(async () => []) },
+  mealPlan: { findMany: jest.fn(async () => []), count: jest.fn(async () => 0) },
+  planFeedback: { findMany: jest.fn(async () => [] as unknown[]) },
+  $queryRaw: jest.fn(async () => [] as unknown[]),
+  dailyCount: { findMany: jest.fn(async () => [] as unknown[]), findFirst: jest.fn(async () => null) },
   healthSharingConsent: {
     findFirst: jest.fn(async () => null), updateMany: jest.fn(async () => ({ count: 0 })), create: jest.fn(async () => ({})),
   },
@@ -319,6 +322,34 @@ describe('Admin API authorization (e2e)', () => {
       const res = await request(server).get('/api/v1/admin/health-overview').set(bearer(ADMIN, 'admin')).expect(200);
       expect(res.body.profiles).toBe(6);
       expect(res.body.conditions.find((c: { key: string }) => c.key === 'gout').count).toBeNull();
+    });
+
+    it('ch.134: feedback counts are for admins only and need 5 accounts', async () => {
+      const server = app.getHttpServer();
+      await request(server).get('/api/v1/admin/plan-feedback').expect(401);
+      await request(server).get('/api/v1/admin/plan-feedback').set(bearer(USER, 'user')).expect(403);
+      prismaMock.mealPlan.count.mockResolvedValueOnce(12);
+      prismaMock.planFeedback.findMany.mockResolvedValueOnce(
+        Array.from({ length: 6 }, (_, i) => ({ userId: `u${i}`, satisfied: true, reasons: [] })),
+      );
+      const res = await request(server).get('/api/v1/admin/plan-feedback').set(bearer(ADMIN, 'admin')).expect(200);
+      expect(res.body).toMatchObject({ accountPlans: 12, accounts: 6, plans: 6, satisfied: null, notSatisfied: null });
+    });
+
+    it('ch.135: counts per day are for admins only, 7-180 days, one row per day', async () => {
+      const server = app.getHttpServer();
+      await request(server).get('/api/v1/admin/activity').expect(401);
+      await request(server).get('/api/v1/admin/activity').set(bearer(USER, 'user')).expect(403);
+      await request(server).get('/api/v1/admin/activity?days=3').set(bearer(ADMIN, 'admin')).expect(400);
+      await request(server).get('/api/v1/admin/activity?days=181').set(bearer(ADMIN, 'admin')).expect(400);
+      const res = await request(server).get('/api/v1/admin/activity').set(bearer(ADMIN, 'admin')).expect(200);
+      expect(res.body.series).toHaveLength(30);
+      expect(res.body).toMatchObject({ guestCountsSince: null, to: res.body.series[29].day });
+      expect(res.body.series[0]).toEqual({
+        day: res.body.from, registrations: 0, returningAccounts: 0, accountPlans: 0, guestSessions: 0, guestPlans: 0,
+      });
+      const week = await request(server).get('/api/v1/admin/activity?days=7').set(bearer(ADMIN, 'admin')).expect(200);
+      expect(week.body.series).toHaveLength(7);
     });
 
     it('one person: admin, step-up, reason and consent are all needed', async () => {

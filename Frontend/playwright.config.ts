@@ -44,7 +44,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /(i18n|admin-outbox|devices|session|password|language|methods|user-features|privacy|reports|help|notices|layout-audit)\.spec\.ts/ },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /(i18n|admin-outbox|devices|session|password|language|methods|user-features|privacy|reports|help|notices|feedback|layout-audit)\.spec\.ts/ },
     // Runs after the main project: each anonymous page load calls /auth/refresh,
     // and the Backend allows 30 refreshes/min per IP (PostgreSQL since ch.47). Run before the
     // journey, these calls used up the window of the three-tab test (one 429).
@@ -96,13 +96,29 @@ export default defineConfig({
       testMatch: /reports\.spec\.ts/,
       dependencies: ['chromium-help'],
     },
+    // Ch.134 plan feedback, its admin counts and the Guest/account comparison; needs no ML.
+    // Alone: UI_NO_ML=1 UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-feedback --no-deps
+    {
+      name: 'chromium-feedback',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /feedback\.spec\.ts/,
+      dependencies: ['chromium-notices'],
+    },
+    // Ch.135 activity over time (charts, table, CSV) for administrators; needs no ML.
+    // Alone: UI_NO_ML=1 UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-activity --no-deps
+    {
+      name: 'chromium-activity',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /activity\.spec\.ts/,
+      dependencies: ['chromium-feedback'],
+    },
     // Ch.132 help and support: a guest and an account ask, an administrator answers and closes; needs no ML.
     // Alone: UI_NO_ML=1 UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-help --no-deps
     {
       name: 'chromium-help',
       use: { ...devices['Desktop Chrome'] },
       testMatch: /help\.spec\.ts/,
-      dependencies: ['chromium-notices'],
+      dependencies: ['chromium-activity'],
     },
     // Ch.133 notices and announcements: an administrator publishes and withdraws, the bell of an account; needs no ML.
     // Alone: UI_NO_ML=1 UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-notices --no-deps

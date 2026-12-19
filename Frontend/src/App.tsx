@@ -35,6 +35,8 @@ const BlockedRecipesPage = page(() => import('./pages/MyRecipesPage'), 'BlockedR
 const ConditionsPage = page(() => import('./pages/ConditionsPage'), 'ConditionsPage');
 const PrivacyPage = page(() => import('./pages/PrivacyPage'), 'PrivacyPage');
 const AdminHealthPage = page(() => import('./pages/AdminHealth'), 'AdminHealthPage');
+const AdminFeedbackPage = page(() => import('./pages/AdminFeedback'), 'AdminFeedbackPage');
+const AdminActivityPage = page(() => import('./pages/AdminActivity'), 'AdminActivityPage');
 const MethodsPage = page(() => import('./pages/MethodsPage'), 'MethodsPage');
 const AdminReportsPage = page(() => import('./pages/AdminReports'), 'AdminReportsPage');
 const MyReportsPage = page(() => import('./pages/MyReportsPage'), 'MyReportsPage');
@@ -236,6 +238,8 @@ export function App() {
         <Route path="admin/support" element={<RequireRole allow={['admin']}><AdminSupportPage /></RequireRole>} />
         <Route path="admin/support/:id" element={<RequireRole allow={['admin']}><AdminSupportTicketPage /></RequireRole>} />
         <Route path="admin/health" element={<RequireRole allow={['admin']}><AdminHealthPage /></RequireRole>} />
+        <Route path="admin/plan-feedback" element={<RequireRole allow={['admin']}><AdminFeedbackPage /></RequireRole>} />
+        <Route path="admin/activity" element={<RequireRole allow={['admin']}><AdminActivityPage /></RequireRole>} />
         <Route path="admin/users/:id" element={<RequireRole allow={['admin']}><AdminUserPage /></RequireRole>} />
         <Route path="*" element={
           <section>

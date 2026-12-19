@@ -382,6 +382,16 @@ export function AdminPage() {
         <p>{t('A notice to every account, in English and Vietnamese, shown on the Notifications page for up to 30 days.')}</p>
         <p className="links"><Link to="/admin/announcements">{t('Open announcements')}</Link></p>
       </div>
+      <div className="card">
+        <h2>{t('Activity over time')}</h2>
+        <p>{t('New accounts, returning accounts, meal plans and guest trials per day, as charts and a downloadable table.')}</p>
+        <p className="links"><Link to="/admin/activity">{t('Open activity over time')}</Link></p>
+      </div>
+      <div className="card">
+        <h2>{t('Meal plan feedback')}</h2>
+        <p>{t('Whether accounts found their plans suitable and why not, as counts from many accounts.')}</p>
+        <p className="links"><Link to="/admin/plan-feedback">{t('Open meal plan feedback')}</Link></p>
+      </div>
       <MlStatus />
       <Users />
       <EmailOutbox />

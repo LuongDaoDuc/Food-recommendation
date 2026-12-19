@@ -55,6 +55,45 @@ export function HomePage() {
   return <Suspense fallback={<p className="muted" role="status">{t('Loading page…')}</p>}><HomeOverview /></Suspense>;
 }
 
+/**
+ * Ch.134 (G3): what a Guest trial has and what an account adds, from the
+ * access rules of the Backend (GUEST_TRIAL_DAYS, GUEST_MAX_PLAN_DAYS, routes
+ * open to guests). A row changes when those rules change.
+ */
+export const COMPARISON: Array<[feature: string, guest: string | false, account: string | true]> = [
+  ['Search recipes, find dishes by the ingredients you have', 'Yes', true],
+  ['Recommendations', 'From what you enter each time', 'Also learn from the recipes you rate'],
+  ['Meal plans from your body metrics', 'Up to 3 days', 'Up to 7 days'],
+  ['Your details and meal plans are kept', '3 days, in this browser; never moved into an account', 'Until you delete them'],
+  ['New plans avoid the dishes of your 2 latest plans', false, true],
+  ['Rate, save and block recipes, write notes on them', false, true],
+  ['Name, rebuild and reuse plans, add a dish from its page, say whether a plan suited you', false, true],
+  ['Home overview and notifications', false, true],
+  ['Report a mistake in a recipe', 'Yes', true],
+  ['Ask for help', 'One answer by email', 'Conversation on the site'],
+  ['Download your data, choose who may see your health data', false, true],
+];
+
+function Comparison() {
+  const cell = (value: string | boolean) =>
+    value === true ? t('Yes') : value === false ? <span className="muted">{t('No')}</span> : t(value);
+  return (
+    <section className="comparison" aria-labelledby="comparison-title" data-comparison>
+      <h2 id="comparison-title">{t('Guest trial or account')}</h2>
+      <div className="table-wrap">
+        <table className="table">
+          <thead><tr><th>{t('Feature')}</th><th>{t('Guest')}</th><th>{t('Account')}</th></tr></thead>
+          <tbody>
+            {COMPARISON.map(([feature, guest, account]) => (
+              <tr key={feature}><th scope="row">{t(feature)}</th><td>{cell(guest)}</td><td>{cell(account)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 /** What the app does, for visitors and Guests. */
 function Landing() {
   const { role, trial, startGuest, continueGuest } = useAuth();
@@ -137,6 +176,7 @@ function Landing() {
           <div><dt>{t('Days in a plan')}</dt><dd>1–7</dd></div>
         </dl>
       </section>
+      <Comparison />
       <p className="muted small">
         {t('Nutrition comes from Food.com: grams per serving where published, otherwise converted from % Daily Value. It is not medical advice. Food Recommender is designed for adults aged 18–45.')}
       </p>

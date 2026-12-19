@@ -27,6 +27,10 @@ import { Access, AuthenticatedUser, CurrentUser, RequireStepUp } from '../auth/a
 import { ML_RATE_LIMITS, RateLimit, RateLimitGuard } from '../common/rate-limit';
 import { MlClientService } from '../ml/ml-client.service';
 import { AdminEmailService } from './admin-email.service';
+import { AdminActivityService } from './admin-activity.service';
+import { AdminFeedbackService } from './admin-feedback.service';
+import { ActivityOverviewDto, ActivityQueryDto } from './dto/admin-activity.dto';
+import { PlanFeedbackOverviewDto } from './dto/admin-feedback.dto';
 import { AdminHealthService } from './admin-health.service';
 import { AdminService } from './admin.service';
 import {
@@ -93,6 +97,8 @@ export class AdminController {
     private readonly recipeReports: RecipeReportsService,
     private readonly support: SupportService,
     private readonly notifications: NotificationsService,
+    private readonly adminFeedback: AdminFeedbackService,
+    private readonly adminActivity: AdminActivityService,
   ) {}
 
   @Get('stats')
@@ -114,6 +120,20 @@ export class AdminController {
   @ApiOkResponse({ type: HealthOverviewDto })
   healthOverview(): Promise<HealthOverviewDto> {
     return this.adminHealth.overview();
+  }
+
+  @Get('plan-feedback')
+  @ApiOperation({ summary: 'What accounts think of their meal plans, as counts; counts from few accounts are hidden (ch.134)' })
+  @ApiOkResponse({ type: PlanFeedbackOverviewDto })
+  planFeedback(): Promise<PlanFeedbackOverviewDto> {
+    return this.adminFeedback.overview();
+  }
+
+  @Get('activity')
+  @ApiOperation({ summary: 'Counts per day: new accounts, returning accounts, plans, guest sessions and guest plans (ch.135)' })
+  @ApiOkResponse({ type: ActivityOverviewDto })
+  activity(@Query() query: ActivityQueryDto): Promise<ActivityOverviewDto> {
+    return this.adminActivity.overview(query.days);
   }
 
   @Get('health-overview/nutrients')

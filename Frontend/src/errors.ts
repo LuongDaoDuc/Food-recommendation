@@ -41,6 +41,7 @@ export const ERROR_TEXT: Record<string, string> = {
   too_many_announcements: 'The most announcements are already shown. Withdraw one first.',
   announcement_not_found: 'This announcement no longer exists. Reload the page.',
   announcement_not_active: 'This announcement is no longer shown. Reload the page.',
+  feedback_reasons_not_allowed: 'Reasons can only be given when the plan did not suit you.',
   // step-up (ch.46)
   step_up_required: 'Please re-enter your password to confirm this admin action.',
   step_up_cancelled: 'Password confirmation was cancelled. The action was not performed.',

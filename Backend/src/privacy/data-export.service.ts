@@ -16,6 +16,7 @@ export const EXPORTED_MODELS = {
   HealthProfile: 'healthProfile',
   HealthSharingConsent: 'healthSharingConsents',
   MealPlan: 'mealPlans',
+  PlanFeedback: 'planFeedback',
   RecipeRating: 'recipeRatings',
   UserRecipeMark: 'savedAndBlockedRecipes',
   UserRecipeNote: 'recipeNotes',
@@ -39,7 +40,7 @@ export class DataExportService {
   async export(userId: string, now = new Date()): Promise<Record<string, unknown>> {
     const where = { userId };
     // One transaction: the parts of the file belong to the same moment.
-    const [account, foodPreferences, healthProfile, healthSharingConsents, mealPlans, recipeRatings,
+    const [account, foodPreferences, healthProfile, healthSharingConsents, mealPlans, planFeedback, recipeRatings,
       savedAndBlockedRecipes, recipeNotes, recipeReports, supportQuestions, notifications, announcementsRead, devices, events] = await withDatabase(() =>
       this.prisma.$transaction([
         this.prisma.user.findUnique({
@@ -59,6 +60,8 @@ export class DataExportService {
           include: { items: { omit: { mealPlanId: true }, orderBy: [{ dayIndex: 'asc' }, { position: 'asc' }] } },
           orderBy: { createdAt: 'asc' },
         }),
+        // Ch.134: feedback on the plans above (mealPlanId links them).
+        this.prisma.planFeedback.findMany({ where, ...OWN, orderBy: { createdAt: 'asc' } }),
         this.prisma.recipeRating.findMany({ where, ...OWN, orderBy: { createdAt: 'asc' } }),
         this.prisma.userRecipeMark.findMany({ where, ...OWN, orderBy: { createdAt: 'asc' } }),
         this.prisma.userRecipeNote.findMany({ where, ...OWN, orderBy: { updatedAt: 'asc' } }),
@@ -111,6 +114,7 @@ export class DataExportService {
       healthProfile,
       healthSharingConsents,
       mealPlans,
+      planFeedback,
       recipeRatings,
       savedAndBlockedRecipes,
       recipeNotes,

@@ -331,6 +331,19 @@ class EngineTests(unittest.TestCase):
             self.assertIn(item['category'], ('main_dish', 'breakfast'))
         self.assertLess(abs(items[0]['calories'] - 400), 60)
 
+    def test_hybrid_top_up_keeps_the_ids_the_caller_left_out(self):
+        # ch.131: the cold-start top-up used to replace excludeRecipeIds with
+        # its own list, so hidden and 1-2 star recipes could come back.
+        left_out = list(range(5, 31))
+        items = self.engine.hybrid_recommendations({
+            'userId': 'new-user', 'seedRecipeIds': [2], 'excludeRecipeIds': left_out, 'limit': 20,
+        })
+        self.assertFalse({item['id'] for item in items} & set(left_out))
+        # 1,000 hidden + 2,000 own ids fit; more do not.
+        self.engine.search_recipes({'q': 'veggie', 'excludeRecipeIds': list(range(10_000, 13_000))})
+        with self.assertRaises(EngineInputError):
+            self.engine.search_recipes({'q': 'veggie', 'excludeRecipeIds': list(range(10_000, 13_001))})
+
     def test_hybrid_endpoint_excludes_seeds_rated_and_filtered_recipes(self):
         items = self.engine.hybrid_recommendations({
             'userId': 'new-user', 'seedRecipeIds': [2], 'ratedRecipeIds': [4],
@@ -1201,6 +1214,30 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(self.engine.search_page('veggie', 8, 40)['items'], [])
         with self.assertRaises(EngineInputError):
             self.engine.search_page('veggie', 8, -1)
+
+    def test_hidden_recipes_are_left_out_before_paging(self):
+        # ch.131: recipes hidden by admins never come back from a search,
+        # a search by ingredients or the similar list; pages stay full.
+        everything = self.engine.search_page('veggie', 50, 0)
+        hidden = [item['id'] for item in everything['items'][:2]]
+        answer = self.engine.search_recipes({'q': 'veggie', 'limit': 8, 'offset': 0, 'excludeRecipeIds': hidden})
+        self.assertEqual(answer['total'], everything['total'] - 2)
+        self.assertEqual(len(answer['items']), 8)
+        self.assertFalse({item['id'] for item in answer['items']} & set(hidden))
+        with self.assertRaises(EngineInputError):
+            self.engine.search_recipes({'q': 'veggie', 'limit': '8'})
+
+        pantry = self.engine.recipes_by_ingredients({'ingredients': ['chicken'], 'limit': 50})
+        gone = [pantry['items'][0]['id']]
+        fewer = self.engine.recipes_by_ingredients({'ingredients': ['chicken'], 'limit': 50, 'excludeRecipeIds': gone})
+        self.assertEqual(fewer['total'], pantry['total'] - 1)
+        self.assertNotIn(gone[0], [item['id'] for item in fewer['items']])
+
+        similar = self.engine.similar_recipes({'recipeIds': [3], 'limit': 3})
+        skipped = similar[0]['id']
+        again = self.engine.similar_recipes({'recipeIds': [3], 'limit': 3, 'excludeRecipeIds': [skipped]})
+        self.assertEqual(len(again), 3)
+        self.assertNotIn(skipped, [item['id'] for item in again])
 
     def _word_engine(self):
         cache = build_cache()

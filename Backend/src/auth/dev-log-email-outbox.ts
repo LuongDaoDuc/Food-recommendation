@@ -2,6 +2,7 @@ import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   EmailVerificationOutbox,
+  SupportReplyEmailMessage,
   VerificationEmailMessage,
 } from './email-verification-outbox';
 
@@ -55,11 +56,23 @@ export class DevLogEmailVerificationOutbox implements EmailVerificationOutbox {
     );
   }
 
+  /** Ch.132: only the length of the answer goes to the log, not its words. */
+  async enqueueSupportReply(
+    transaction: Prisma.TransactionClient,
+    message: SupportReplyEmailMessage,
+  ): Promise<void> {
+    await this.record(transaction, { ...message, userId: null }, 'support_reply');
+    this.logger.warn(
+      `[DEV ONLY - not an e-mail] Support reply ${message.id} for ${message.recipient} ` +
+        `(${message.reply.length} characters; language ${message.language})`,
+    );
+  }
+
   /** Outbox row recorded as sent with its payload purged: the token is never stored. */
   private async record(
     transaction: Prisma.TransactionClient,
-    message: VerificationEmailMessage,
-    messageType: 'verify_email' | 'password_reset',
+    message: { id: string; userId: string | null; expiresAt: Date },
+    messageType: 'verify_email' | 'password_reset' | 'support_reply',
   ): Promise<void> {
     this.ensureAvailable();
     const now = new Date();

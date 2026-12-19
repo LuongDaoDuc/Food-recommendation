@@ -193,6 +193,12 @@ export class EstimatedMicronutrientsDto {
 }
 
 export class RecipeDetailDto extends RecipeSummaryDto {
+  @ApiProperty({
+    description: 'Ch.131: an administrator hid this recipe after a report: it is not in search, recommendations or new plans. '
+      + 'The page still opens, for saved plans that hold it.',
+  })
+  hiddenByAdmin!: boolean;
+
   @ApiProperty()
   description!: string;
 

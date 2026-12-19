@@ -19,6 +19,9 @@ export interface OutboxPayload {
   rawToken: string;
   /** Ch.95; rows sealed before it have none and are sent in English. */
   language?: EmailLanguage;
+  /** Ch.132 support_reply only (rawToken is empty): the question's subject and the answer. */
+  subject?: string;
+  reply?: string;
 }
 
 export interface SealedPayload {
@@ -128,7 +131,12 @@ export class OutboxCrypto {
       if (typeof parsed.recipient !== 'string' || typeof parsed.rawToken !== 'string') {
         throw new OutboxDecryptError();
       }
-      return { recipient: parsed.recipient, rawToken: parsed.rawToken, language: emailLanguage(parsed.language) };
+      const payload: OutboxPayload = {
+        recipient: parsed.recipient, rawToken: parsed.rawToken, language: emailLanguage(parsed.language),
+      };
+      if (typeof parsed.subject === 'string') payload.subject = parsed.subject;
+      if (typeof parsed.reply === 'string') payload.reply = parsed.reply;
+      return payload;
     } catch (error) {
       if (error instanceof OutboxDecryptError) throw error;
       throw new OutboxDecryptError();

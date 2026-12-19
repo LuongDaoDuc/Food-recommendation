@@ -39,7 +39,7 @@ const OUTBOX_SELECT = {
 
 type OutboxRow = Prisma.EmailOutboxGetPayload<{ select: typeof OUTBOX_SELECT }>;
 
-export type IneligibleReason = 'account_disabled' | 'already_verified' | 'not_verified';
+export type IneligibleReason = 'account_disabled' | 'already_verified' | 'not_verified' | 'guest_answer';
 
 const SERIALIZABLE = { isolationLevel: Prisma.TransactionIsolationLevel.Serializable };
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -47,8 +47,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Why the account can no longer receive this kind of link (null = it can). */
 export function ineligibleReason(
   messageType: string,
-  user: { isActive: boolean; emailVerifiedAt: Date | null },
+  user: { isActive: boolean; emailVerifiedAt: Date | null } | null,
 ): IneligibleReason | null {
+  // Ch.132: the answer to a guest; the address was deleted when it was queued.
+  if (!user || messageType === 'support_reply') return 'guest_answer';
   if (!user.isActive) return 'account_disabled';
   if (messageType === 'verify_email' && user.emailVerifiedAt !== null) return 'already_verified';
   if (messageType === 'password_reset' && user.emailVerifiedAt === null) return 'not_verified';
@@ -164,10 +166,13 @@ export class AdminEmailService {
             details: { reason: ineligible },
           });
         }
-        const recipient = row.user.emailDisplay ?? row.user.emailNormalized;
+        // ineligibleReason has ruled out guest answers (no user) above.
+        const user = row.user as NonNullable<OutboxRow['user']>;
+        const userId = row.userId as string;
+        const recipient = user.emailDisplay ?? user.emailNormalized;
         newId = row.messageType === 'verify_email'
-          ? await this.auth.issueVerificationEmail(tx, row.userId, recipient, now)
-          : await this.auth.issuePasswordResetEmail(tx, row.userId, recipient, now);
+          ? await this.auth.issueVerificationEmail(tx, userId, recipient, now)
+          : await this.auth.issuePasswordResetEmail(tx, userId, recipient, now);
         await tx.auditEvent.create({
           data: {
             id: randomUUID(),
@@ -230,7 +235,7 @@ function toItem(row: OutboxRow, superseded: boolean): EmailOutboxItemDto {
   return {
     id: row.id,
     userId: row.userId,
-    email: row.user.emailDisplay ?? row.user.emailNormalized,
+    email: row.user ? row.user.emailDisplay ?? row.user.emailNormalized : null,
     messageType: row.messageType,
     status: row.status,
     attemptCount: row.attemptCount,

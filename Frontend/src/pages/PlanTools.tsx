@@ -193,6 +193,7 @@ const REASON_TEXT: Record<ReplacedDish['reason'], string> = {
   condition: 'has a food to limit with your health conditions',
   unavailable: 'is no longer in the recipe data',
   targets: 'kept the day from meeting your targets of today',
+  hidden: 'was hidden by an administrator after a report',
 };
 
 export function ReuseNote({ result }: { result: ReuseResult }) {

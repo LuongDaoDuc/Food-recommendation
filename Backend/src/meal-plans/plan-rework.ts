@@ -121,7 +121,8 @@ export async function rebuildDays(
 }
 
 /** Why a dish of the old plan is not in the new one. */
-export type ReplacedReason = 'restrictions' | 'blocked' | 'condition' | 'unavailable' | 'targets';
+/** Ch.131: hidden = an administrator hid the recipe after a report. */
+export type ReplacedReason = 'restrictions' | 'blocked' | 'condition' | 'unavailable' | 'targets' | 'hidden';
 
 export interface ReusedPlan {
   days: BuiltDay[];

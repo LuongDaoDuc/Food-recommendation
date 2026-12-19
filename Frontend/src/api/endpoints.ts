@@ -182,6 +182,8 @@ export interface RecipeTranslation {
 }
 
 export interface RecipeDetail extends RecipeSummary {
+  /** Ch.131: an administrator hid it after a report (not in search, recommendations or new plans). */
+  hiddenByAdmin?: boolean;
   description: string;
   steps: string[];
   yieldText: string | null;
@@ -289,6 +291,8 @@ export interface ItemNutrition {
 }
 
 export interface MealPlanItem {
+  /** Ch.131: an administrator hid this recipe after a report; the saved plan keeps it. */
+  hiddenByAdmin?: boolean;
   id: string;
   position: number;
   slot: string;
@@ -503,7 +507,7 @@ export interface ReplacedDish {
   slot: string;
   from: string;
   to: string;
-  reason: 'restrictions' | 'blocked' | 'condition' | 'unavailable' | 'targets';
+  reason: 'restrictions' | 'blocked' | 'condition' | 'unavailable' | 'targets' | 'hidden';
 }
 
 /** Ch.125: POST /meal-plans/:id/reuse. */
@@ -531,7 +535,7 @@ export interface RecipePlace {
 
 export interface RecipePlaces {
   recipeId: number;
-  refusal: 'in_plan' | 'blocked' | 'no_calories' | 'not_a_meal' | 'restrictions' | null;
+  refusal: 'in_plan' | 'blocked' | 'hidden' | 'no_calories' | 'not_a_meal' | 'restrictions' | null;
   places: RecipePlace[];
 }
 
@@ -585,9 +589,10 @@ export interface AdminStats {
 
 export interface EmailOutboxItem {
   id: string;
-  userId: string;
-  email: string;
-  messageType: 'verify_email' | 'password_reset';
+  /** null: the answer to a guest's support question (ch.132); its address is not kept. */
+  userId: string | null;
+  email: string | null;
+  messageType: 'verify_email' | 'password_reset' | 'support_reply';
   status: string;
   attemptCount: number;
   maxAttempts: number;
@@ -948,6 +953,129 @@ export interface AdminHealthView {
 }
 
 // ---- admin ----
+/** Ch.131: what a recipe report is about. */
+export const REPORT_CATEGORIES = ['ingredients', 'nutrition', 'photo', 'translation', 'other'] as const;
+export type ReportCategory = (typeof REPORT_CATEGORIES)[number];
+export type ReportStatus = 'open' | 'resolved' | 'dismissed';
+
+export interface RecipeReport {
+  id: string;
+  recipeId: number;
+  recipeName: string;
+  category: ReportCategory;
+  message: string;
+  status: ReportStatus;
+  /** The recipe was hidden when the report was resolved. */
+  recipeHidden: boolean;
+  /** The administrator's answer. */
+  reply: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface AdminRecipeReport extends RecipeReport {
+  reporter: 'account' | 'guest';
+  openForRecipe: number;
+  hiddenNow: boolean;
+}
+
+export interface HiddenRecipe { recipeId: number; recipeName: string; reason: string; hiddenAt: string }
+
+/** Ch.131 (U2, G2): accounts and guests. */
+export const recipeReportApi = {
+  create: (recipeId: number, input: { category: ReportCategory; message?: string }) =>
+    api<RecipeReport>(`/recipes/${recipeId}/reports`, { method: 'POST', body: input, guest: true }),
+  openFor: (recipeId: number) =>
+    api<{ report: RecipeReport | null }>(`/recipes/${recipeId}/reports/mine`, { guest: true }),
+  mine: (page = 1) =>
+    api<{ items: RecipeReport[]; page: number; limit: number; total: number }>('/me/recipe-reports', {
+      query: { page }, guest: true,
+    }),
+};
+
+/** Ch.132: what a support question is about. */
+export const SUPPORT_CATEGORIES = ['account', 'meal_plans', 'recipes', 'other'] as const;
+export type SupportCategory = (typeof SUPPORT_CATEGORIES)[number];
+/** open = waits for an administrator; answered = waits for the person. */
+export type SupportStatus = 'open' | 'answered' | 'closed';
+
+export interface SupportTicketSummary {
+  id: string;
+  subject: string;
+  category: SupportCategory;
+  status: SupportStatus;
+  closedBy: 'person' | 'admin' | null;
+  messageCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface SupportTicket extends SupportTicketSummary {
+  messages: Array<{ author: 'person' | 'admin'; body: string; createdAt: string }>;
+  /** A guest's question: the answer goes to the e-mail address given. */
+  answerByEmail: boolean;
+}
+export interface AdminSupportSummary extends SupportTicketSummary { asker: 'account' | 'guest'; language: 'en' | 'vi' }
+export interface AdminSupportTicket extends SupportTicket { asker: 'account' | 'guest'; language: 'en' | 'vi' }
+
+/** Ch.132 (U3, G4): accounts and guests; a guest gives an e-mail address. */
+export const supportApi = {
+  create: (input: { subject: string; category: SupportCategory; message: string; email?: string }) =>
+    // language: a guest's answer e-mail is written in the language of the page.
+    api<SupportTicket>('/support', { method: 'POST', body: { ...input, language: getLang() }, guest: true }),
+  list: (page = 1) =>
+    api<{ items: SupportTicketSummary[]; page: number; limit: number; total: number; open: number; maxOpen: number }>('/support', {
+      query: { page }, guest: true,
+    }),
+  get: (id: string) => api<SupportTicket>(`/support/${id}`, { guest: true }),
+  addMessage: (id: string, message: string) =>
+    api<SupportTicket>(`/support/${id}/messages`, { method: 'POST', body: { message }, guest: true }),
+  close: (id: string) => api<SupportTicket>(`/support/${id}/close`, { method: 'POST', guest: true }),
+};
+
+/** Ch.133 (U4): in-web notices; accounts only. */
+export type NotificationKind = 'report_closed' | 'support_answered' | 'support_closed';
+export interface AppNotification {
+  id: string;
+  kind: NotificationKind;
+  refId: string;
+  createdAt: string;
+  read: boolean;
+  recipeId: number | null;
+  /** The recipe name (report_closed) or the question subject (support). */
+  title: string | null;
+  outcome: 'resolved' | 'dismissed' | null;
+  recipeHidden: boolean;
+}
+export interface Announcement {
+  id: string;
+  titleEn: string;
+  bodyEn: string;
+  titleVi: string;
+  bodyVi: string;
+  createdAt: string;
+  expiresAt: string;
+  read: boolean;
+}
+export interface AdminAnnouncement extends Announcement { withdrawnAt: string | null; state: 'active' | 'expired' | 'withdrawn' }
+export interface NotificationList {
+  announcements: Announcement[];
+  items: AppNotification[];
+  page: number;
+  limit: number;
+  total: number;
+  unread: number;
+}
+/** Kept in step with Backend MAX_ANNOUNCEMENT_DAYS (src/notifications/notifications.ts). */
+export const MAX_ANNOUNCEMENT_DAYS = 30;
+
+export const notificationApi = {
+  list: (page = 1) => api<NotificationList>('/notifications', { query: { page } }),
+  unread: () => api<{ unread: number }>('/notifications/unread'),
+  markRead: (input: { notificationIds?: string[]; announcementIds?: string[] }) =>
+    api<{ unread: number }>('/notifications/read', { method: 'POST', body: input }),
+  markAllRead: () => api<{ unread: number }>('/notifications/read-all', { method: 'POST' }),
+};
+
 export const adminApi = {
   stats: () => api<AdminStats>('/admin/stats'),
   mlStatus: () => api<AdminMlStatus>('/admin/ml-status'),
@@ -971,6 +1099,34 @@ export const adminApi = {
   emailSummary: () => api<EmailOutboxSummary>('/admin/email-outbox/summary'),
   emailOutbox: (query: { status?: string; type?: string; userId?: string; page?: number; limit?: number }) =>
     api<{ items: EmailOutboxItem[]; page: number; limit: number; total: number }>('/admin/email-outbox', { query }),
+  recipeReports: (query: { status?: ReportStatus; page?: number }) =>
+    api<{ items: AdminRecipeReport[]; page: number; limit: number; total: number; open: number }>(
+      '/admin/recipe-reports', { query },
+    ),
+  resolveReport: (id: string, input: { status: 'resolved' | 'dismissed'; hideRecipe?: boolean; reply?: string; reason: string }) =>
+    api<AdminRecipeReport>(`/admin/recipe-reports/${id}/resolve`, { method: 'POST', body: input }),
+  hiddenRecipes: (page = 1) =>
+    api<{ items: HiddenRecipe[]; page: number; limit: number; total: number; max: number }>('/admin/hidden-recipes', {
+      query: { page },
+    }),
+  hideRecipe: (recipeId: number, reason: string) =>
+    api<void>(`/admin/hidden-recipes/${recipeId}`, { method: 'POST', body: { reason } }),
+  unhideRecipe: (recipeId: number, reason: string) =>
+    api<void>(`/admin/hidden-recipes/${recipeId}/unhide`, { method: 'POST', body: { reason } }),
+  support: (query: { status?: SupportStatus; page?: number }) =>
+    api<{ items: AdminSupportSummary[]; page: number; limit: number; total: number; open: number }>('/admin/support', { query }),
+  supportTicket: (id: string) => api<AdminSupportTicket>(`/admin/support/${id}`),
+  supportReply: (id: string, message: string) =>
+    api<AdminSupportTicket>(`/admin/support/${id}/reply`, { method: 'POST', body: { message } }),
+  supportClose: (id: string, reason: string) =>
+    api<AdminSupportTicket>(`/admin/support/${id}/close`, { method: 'POST', body: { reason } }),
+  announcements: (page = 1) =>
+    api<{ items: AdminAnnouncement[]; page: number; limit: number; total: number; active: number; maxActive: number }>(
+      '/admin/announcements', { query: { page } }),
+  publishAnnouncement: (input: { titleEn: string; bodyEn: string; titleVi: string; bodyVi: string; days: number; reason: string }) =>
+    api<AdminAnnouncement>('/admin/announcements', { method: 'POST', body: input }),
+  withdrawAnnouncement: (id: string, reason: string) =>
+    api<AdminAnnouncement>(`/admin/announcements/${id}/withdraw`, { method: 'POST', body: { reason } }),
   resendEmail: (id: string, reason: string) =>
     api<{ previousOutboxId: string; outbox: EmailOutboxItem }>(`/admin/email-outbox/${id}/resend`, {
       method: 'POST', body: { reason },

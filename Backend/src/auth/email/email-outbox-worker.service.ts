@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import { PrismaService } from '../../prisma/prisma.service';
-import { OutboxMessageType, renderEmail } from './email-templates';
+import { OutboxMessageType, renderEmail, renderSupportReply } from './email-templates';
 import { classifyDeliveryError, MailTransport } from './mail-transport';
 import { OutboxCrypto, OutboxDecryptError } from './outbox-crypto';
 
@@ -176,6 +176,8 @@ export class EmailOutboxWorker implements OnApplicationBootstrap, OnModuleDestro
   }
 
   private async tokenStillUsable(row: ClaimedRow): Promise<boolean> {
+    // Ch.132: an answer has no token; it is sent until its payload expires.
+    if (row.message_type === 'support_reply') return true;
     const where = { outboxId: row.id };
     const select = { consumedAt: true, revokedAt: true } as const;
     const token =
@@ -207,13 +209,25 @@ export class EmailOutboxWorker implements OnApplicationBootstrap, OnModuleDestro
       return 'deadLettered';
     }
 
-    const email = renderEmail(row.message_type, {
-      publicUrl: context.publicUrl,
-      rawToken: payload.rawToken,
-      expiresAt: new Date(row.payload_expires_at),
-      timeZone: context.timeZone,
-      language: payload.language,
-    });
+    let email;
+    if (row.message_type === 'support_reply') {
+      if (typeof payload.subject !== 'string' || typeof payload.reply !== 'string') {
+        await this.finish(row.id, 'dead_letter', { lastErrorCode: 'payload_invalid' });
+        this.logger.error(`Outbox ${row.id}: payload_invalid; moved to dead_letter.`);
+        return 'deadLettered';
+      }
+      email = renderSupportReply({
+        publicUrl: context.publicUrl, subject: payload.subject, reply: payload.reply, language: payload.language,
+      });
+    } else {
+      email = renderEmail(row.message_type, {
+        publicUrl: context.publicUrl,
+        rawToken: payload.rawToken,
+        expiresAt: new Date(row.payload_expires_at),
+        timeZone: context.timeZone,
+        language: payload.language,
+      });
+    }
 
     try {
       await context.transport.send(payload.recipient, email);

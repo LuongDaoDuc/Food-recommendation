@@ -3,6 +3,7 @@ import { Link, Navigate, NavLink, NavLinkProps, Outlet, Route, Routes, useLocati
 import { Role, useAuth } from './auth/AuthProvider';
 import { t, useLang } from './i18n';
 import { LanguageSwitch } from './languageSwitch';
+import { NotificationBell } from './notificationBell';
 import { ChunkErrorBoundary, page } from './lazy';
 import { PageTitle, useFocusOnNavigation } from './pageTitle';
 import { GuestBanner } from './pages/GuestBanner';
@@ -35,6 +36,14 @@ const ConditionsPage = page(() => import('./pages/ConditionsPage'), 'ConditionsP
 const PrivacyPage = page(() => import('./pages/PrivacyPage'), 'PrivacyPage');
 const AdminHealthPage = page(() => import('./pages/AdminHealth'), 'AdminHealthPage');
 const MethodsPage = page(() => import('./pages/MethodsPage'), 'MethodsPage');
+const AdminReportsPage = page(() => import('./pages/AdminReports'), 'AdminReportsPage');
+const MyReportsPage = page(() => import('./pages/MyReportsPage'), 'MyReportsPage');
+const SupportPage = page(() => import('./pages/SupportPage'), 'SupportPage');
+const SupportTicketPage = page(() => import('./pages/SupportPage'), 'SupportTicketPage');
+const AdminSupportPage = page(() => import('./pages/AdminSupport'), 'AdminSupportPage');
+const AdminSupportTicketPage = page(() => import('./pages/AdminSupport'), 'AdminSupportTicketPage');
+const NotificationsPage = page(() => import('./pages/NotificationsPage'), 'NotificationsPage');
+const AdminAnnouncementsPage = page(() => import('./pages/AdminAnnouncements'), 'AdminAnnouncementsPage');
 
 /** Nav link that starts downloading its page chunk on hover/focus/touch. */
 function Nav({ preload, ...props }: NavLinkProps & { preload?: () => Promise<unknown> }) {
@@ -144,6 +153,7 @@ function Layout() {
             <>
               {/* The e-mail itself is on the Account page; the bar keeps every link visible. */}
               <span className="visually-hidden">{t('Signed in as {email}.', { email: user.email })}</span>
+              <NotificationBell onPreload={() => void NotificationsPage.preload().catch(() => {})} />
               <button type="button" disabled={leaving} onClick={() => void signOut()}>{t('Sign out')}</button>
             </>
           ) : role === 'guest' ? (
@@ -181,6 +191,8 @@ function Layout() {
             {t('Eating with a health condition')}</Link>
           <Link to="/privacy" onMouseEnter={() => void PrivacyPage.preload().catch(() => {})}>
             {t('Your data and privacy')}</Link>
+          <Link to="/support" onMouseEnter={() => void SupportPage.preload().catch(() => {})}>
+            {t('Help and support')}</Link>
         </p>
       </footer>
     </>
@@ -212,9 +224,17 @@ export function App() {
         <Route path="recommendations" element={<RequireRole allow={ANY_SESSION}><RecommendationsPage /></RequireRole>} />
         <Route path="meal-plans" element={<RequireRole allow={ANY_SESSION}><MealPlansPage /></RequireRole>} />
         <Route path="meal-plans/:id" element={<RequireRole allow={ANY_SESSION}><MealPlanDetailPage /></RequireRole>} />
+        <Route path="reports" element={<RequireRole allow={ANY_SESSION}><MyReportsPage /></RequireRole>} />
+        <Route path="support" element={<RequireRole allow={ANY_SESSION}><SupportPage /></RequireRole>} />
+        <Route path="support/:id" element={<RequireRole allow={ANY_SESSION}><SupportTicketPage /></RequireRole>} />
         <Route path="profile" element={<RequireRole allow={['user']}><ProfilePage /></RequireRole>} />
         <Route path="account" element={<RequireRole allow={['user']}><AccountPage /></RequireRole>} />
+        <Route path="notifications" element={<RequireRole allow={['user']}><NotificationsPage /></RequireRole>} />
+        <Route path="admin/announcements" element={<RequireRole allow={['admin']}><AdminAnnouncementsPage /></RequireRole>} />
         <Route path="admin" element={<RequireRole allow={['admin']}><AdminPage /></RequireRole>} />
+        <Route path="admin/reports" element={<RequireRole allow={['admin']}><AdminReportsPage /></RequireRole>} />
+        <Route path="admin/support" element={<RequireRole allow={['admin']}><AdminSupportPage /></RequireRole>} />
+        <Route path="admin/support/:id" element={<RequireRole allow={['admin']}><AdminSupportTicketPage /></RequireRole>} />
         <Route path="admin/health" element={<RequireRole allow={['admin']}><AdminHealthPage /></RequireRole>} />
         <Route path="admin/users/:id" element={<RequireRole allow={['admin']}><AdminUserPage /></RequireRole>} />
         <Route path="*" element={

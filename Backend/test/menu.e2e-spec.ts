@@ -13,6 +13,7 @@ import { configureApplication } from '../src/app.setup';
 import { JwtTokenService } from '../src/auth/jwt-token.service';
 import { KeyedQueue } from '../src/common/keyed-queue';
 import { MlClientService } from '../src/ml/ml-client.service';
+import { HiddenRecipesService } from '../src/ml/hidden-recipes.service';
 import {
   ESTIMATED_MICRONUTRIENTS,
   EstimatedMicronutrient,
@@ -160,8 +161,11 @@ const translationRows = new Map<string, { recipeId: number; language: string; gl
 /** Ch.117: stands in for DeepL; keeps the number tags and writes "vi " before the text. */
 const deeplMock = { translate: jest.fn(async (xml: string[]) => xml.map((x) => `vi ${x}`)), glossary: jest.fn(async () => 'g1') };
 
+/** Ch.131: recipes an administrator hid. */
+const hiddenRecipeIds: number[] = [];
 const prismaMock = {
   isDatabaseReady: jest.fn(async () => true),
+  hiddenRecipe: { findMany: jest.fn(async () => hiddenRecipeIds.map((recipeId) => ({ recipeId }))) },
   recipeTranslation: {
     findMany: jest.fn(async ({ where }: Row) => [...translationRows.values()].filter((r) =>
       (where.recipeId as { in: number[] }).in.includes(r.recipeId) && r.language === where.language && r.glossary === where.glossary)),
@@ -918,6 +922,18 @@ describe('Menu recommendation API (e2e)', () => {
     (await request(app.getHttpServer()).post('/api/v1/guest/sessions').expect(201)).body.guestToken as string;
   const asGuest = (token: string) => ({ 'X-Guest-Token': token });
   const GUEST_HEALTH = { gender: 'female', age: 25, heightCm: 165, weightKg: 48, activityLevel: 'light', goal: 'gain_weight' };
+
+  it('a guest asking for help must give an email; with no e-mail delivery the question is refused (ch.132)', async () => {
+    const guest = asGuest(await newGuest());
+    const ask = { subject: 'Question', category: 'recipes', message: 'Something to ask', language: 'vi' };
+    const missing = await request(app.getHttpServer()).post('/api/v1/support').set(guest).send(ask).expect(400);
+    expect(missing.body.error.code).toBe('guest_email_required');
+    const bad = await request(app.getHttpServer()).post('/api/v1/support').set(guest).send({ ...ask, email: 'nope' }).expect(400);
+    expect(bad.body.error.details.map((d: { field: string }) => d.field)).toEqual(['email']);
+    // An answer could never reach the guest: 503 now instead of silence later.
+    const off = await request(app.getHttpServer()).post('/api/v1/support').set(guest).send({ ...ask, email: 'g@example.com' }).expect(503);
+    expect(off.body.error.code).toBe('email_delivery_unavailable');
+  });
 
   it('serves stateless recommendations to a guest session (not to anonymous callers)', async () => {
     await request(app.getHttpServer()).post('/api/v1/recommendations/guest').send({}).expect(401);
@@ -2466,6 +2482,30 @@ describe('Menu recommendation API (e2e)', () => {
       await http().post(url).set(auth(user)).send({ startDate: 'tomorrow' }).expect(400);
       await http().post(url).set(auth(randomUUID())).send({}).expect(404);
     });
+
+    it('keeps a recipe hidden later in the saved plan with a flag; reuse and "add to plan" refuse it (ch.131)', async () => {
+      const user = randomUUID();
+      await saveHealth(user);
+      const plan = await makePlan(user);
+      const dish = dishes(plan)[2];
+      expect(dishes(plan).every((i: any) => i.hiddenByAdmin === false)).toBe(true);
+      hiddenRecipeIds.push(dish.recipeId);
+      const hiddenList = app.get(HiddenRecipesService, { strict: false });
+      hiddenList.invalidate();
+      try {
+        const saved = (await http().get(`/api/v1/meal-plans/${plan.id}`).set(auth(user)).expect(200)).body;
+        expect(dishes(saved).map((i: any) => i.recipeId)).toEqual(dishes(plan).map((i: any) => i.recipeId));
+        expect(dishes(saved).filter((i: any) => i.hiddenByAdmin).map((i: any) => i.recipeId)).toEqual([dish.recipeId]);
+        const { body } = await http().post(`/api/v1/meal-plans/${plan.id}/reuse`).set(auth(user)).send({}).expect(201);
+        expect(body.replaced.find((r: any) => r.from === dish.recipeName)).toMatchObject({ reason: 'hidden' });
+        const other = (await http().post('/api/v1/meal-plans').set(auth(user)).send({ days: 1 }).expect(201)).body;
+        const refusal = (await http().get(`/api/v1/meal-plans/${other.id}/places?recipeId=${dish.recipeId}`).set(auth(user)).expect(200)).body.refusal;
+        expect(['hidden', 'in_plan']).toContain(refusal);
+      } finally {
+        hiddenRecipeIds.length = 0;
+        hiddenList.invalidate();
+      }
+    }, 20_000);
 
     it('replaces dishes with a food to limit when a health condition is new (ch.127)', async () => {
       const user = randomUUID();

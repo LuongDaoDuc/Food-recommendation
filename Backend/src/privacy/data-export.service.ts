@@ -19,6 +19,10 @@ export const EXPORTED_MODELS = {
   RecipeRating: 'recipeRatings',
   UserRecipeMark: 'savedAndBlockedRecipes',
   UserRecipeNote: 'recipeNotes',
+  RecipeReport: 'recipeReports',
+  SupportTicket: 'supportQuestions',
+  Notification: 'notifications',
+  AnnouncementRead: 'announcementsRead',
   Session: 'devices',
   AuditEvent: 'accountActivity',
 } as const;
@@ -36,7 +40,7 @@ export class DataExportService {
     const where = { userId };
     // One transaction: the parts of the file belong to the same moment.
     const [account, foodPreferences, healthProfile, healthSharingConsents, mealPlans, recipeRatings,
-      savedAndBlockedRecipes, recipeNotes, devices, events] = await withDatabase(() =>
+      savedAndBlockedRecipes, recipeNotes, recipeReports, supportQuestions, notifications, announcementsRead, devices, events] = await withDatabase(() =>
       this.prisma.$transaction([
         this.prisma.user.findUnique({
           where: { id: userId },
@@ -58,6 +62,24 @@ export class DataExportService {
         this.prisma.recipeRating.findMany({ where, ...OWN, orderBy: { createdAt: 'asc' } }),
         this.prisma.userRecipeMark.findMany({ where, ...OWN, orderBy: { createdAt: 'asc' } }),
         this.prisma.userRecipeNote.findMany({ where, ...OWN, orderBy: { updatedAt: 'asc' } }),
+        // Ch.131: never which administrator closed it.
+        this.prisma.recipeReport.findMany({
+          where, omit: { userId: true, guestSessionId: true, resolvedBy: true }, orderBy: { createdAt: 'asc' },
+        }),
+        // Ch.132: never which administrator answered or closed.
+        this.prisma.supportTicket.findMany({
+          where,
+          omit: { userId: true, guestSessionId: true, contactEmail: true },
+          include: { messages: { select: { author: true, body: true, createdAt: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
+          orderBy: { createdAt: 'asc' },
+        }),
+        // Ch.133: notices and which announcements were read (the announcement text, not who wrote it).
+        this.prisma.notification.findMany({ where, ...OWN, orderBy: { createdAt: 'asc' } }),
+        this.prisma.announcementRead.findMany({
+          where,
+          select: { readAt: true, announcement: { select: { titleEn: true, titleVi: true, createdAt: true } } },
+          orderBy: { readAt: 'asc' },
+        }),
         this.prisma.session.findMany({
           where,
           select: { deviceLabel: true, createdAt: true, lastUsedAt: true, absoluteExpiresAt: true, revokedAt: true, revokeReason: true },
@@ -92,6 +114,10 @@ export class DataExportService {
       recipeRatings,
       savedAndBlockedRecipes,
       recipeNotes,
+      recipeReports,
+      supportQuestions,
+      notifications,
+      announcementsRead,
       devices,
       accountActivity: events.map(({ actorUserId, ...event }) => ({
         ...event, by: actorUserId === null ? 'unknown' : actorUserId === userId ? 'you' : 'administrator',

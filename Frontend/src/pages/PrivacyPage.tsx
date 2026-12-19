@@ -26,6 +26,7 @@ export const SECTIONS: PrivacySection[] = [
       ['Health data', 'Your sex, age, height, weight, activity level, goal and health conditions, and what is calculated from them, such as your BMI and calorie target. This is sensitive personal data.'],
       ['Food preferences', 'Diet, cuisines, ingredients you like or avoid, cooking time, and your blood type if you choose to enter it.'],
       ['Meal plans and recipes', 'Your meal plans, ratings, saved and blocked recipes, names and notes.'],
+      ['Reports and questions', 'Problems you report with recipes, questions you send to the administrators with their answers, and notifications about them, with which announcements you have read.'],
       ['Devices and activity', 'For each sign-in, the browser and system name and the time. Security events, such as a password change or a view of your health data.'],
       ['Trial without an account', 'The meal plans and food preferences of the trial, without your name or email address. A plan keeps the targets, health conditions and preferences it was made for, but not your height and weight.'],
     ],
@@ -43,6 +44,7 @@ export const SECTIONS: PrivacySection[] = [
     title: 'Who can see it',
     text: [
       'Administrators see your email address, the state of your account and its security events. They can view your health data only if you turn on sharing on the Account page. You can turn it off at any time, and you can see who looked, when and why.',
+      'Administrators read recipe reports and support questions, but not who sent them: only whether it came from an account or a trial.',
       'Administrators also see counts over all accounts, such as how many people have a BMI in the normal range. These counts have no names, and groups of fewer than 5 people are hidden. Your account is part of them.',
     ],
   },
@@ -50,7 +52,7 @@ export const SECTIONS: PrivacySection[] = [
     id: 'others',
     title: 'Other services',
     rows: [
-      ['Email', 'Confirmation and password emails go through an email provider, which receives your address.'],
+      ['Email', 'Confirmation and password emails, and the answer to a question sent without an account, go through an email provider, which receives your address.'],
       ['Recipe photos', 'Many recipe photos load from the servers of Food.com. Those servers then receive your IP address, but not the address of the page you are on.'],
       ['Translation', 'In Vietnamese, the text of a recipe is sent to DeepL. Nothing about you is sent.'],
     ],
@@ -63,6 +65,7 @@ export const SECTIONS: PrivacySection[] = [
       ['Sign-in sessions', 'They end after 7 days at most, and are deleted 30 days after they ended.'],
       ['Security events', '180 days. If you delete your account, they stay for that time without a link to you.'],
       ['Trial without an account', 'The trial lasts 3 days. Its data is deleted 7 days later, or at once when you end the trial.'],
+      ['Questions sent during a trial', 'The email address is kept only until the answer is sent or the question is closed. The answer email leaves the sending queue once delivered, or after 7 days if it cannot be. The question itself stays after the trial ends, without your address.'],
       ['IP addresses', 'To limit repeated requests, a hash of your IP address is kept for a little over an hour at most. The address itself is not stored.'],
     ],
   },

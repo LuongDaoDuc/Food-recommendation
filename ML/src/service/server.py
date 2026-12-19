@@ -226,6 +226,7 @@ def make_handler(holder, token=None):
                 '/recommendations/similar': 'similar_recipes',
                 '/recipes/batch': 'recipes_by_ids',
                 '/recipes/by-ingredients': 'recipes_by_ingredients',
+                '/recipes/search': 'search_recipes',
             }
             method_name = routes.get(urlparse(self.path).path)
             if method_name is None:

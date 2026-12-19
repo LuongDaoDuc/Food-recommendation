@@ -173,7 +173,7 @@ export class AdminMlStatusDto {
 export const OUTBOX_STATUSES = [
   'pending', 'processing', 'retry_wait', 'sent', 'dead_letter', 'expired', 'cancelled',
 ] as const;
-export const OUTBOX_MESSAGE_TYPES = ['verify_email', 'password_reset'] as const;
+export const OUTBOX_MESSAGE_TYPES = ['verify_email', 'password_reset', 'support_reply'] as const;
 /** Failed deliveries an admin may answer with a fresh link. */
 export const OUTBOX_RESENDABLE = ['dead_letter', 'expired'] as const;
 
@@ -212,8 +212,13 @@ export class EmailOutboxQueryDto {
 /** Delivery metadata only: never the recipient payload, ciphertext or token. */
 export class EmailOutboxItemDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
-  @ApiProperty({ format: 'uuid' }) userId!: string;
-  @ApiProperty({ description: 'Current account address (not the encrypted payload).' }) email!: string;
+  @ApiProperty({ format: 'uuid', nullable: true, type: String, description: 'null: answer to a guest (ch.132).' })
+  userId!: string | null;
+  @ApiProperty({
+    nullable: true, type: String,
+    description: 'Current account address (not the encrypted payload); null for an answer to a guest.',
+  })
+  email!: string | null;
   @ApiProperty({ enum: OUTBOX_MESSAGE_TYPES }) messageType!: string;
   @ApiProperty({ enum: OUTBOX_STATUSES }) status!: string;
   @ApiProperty() attemptCount!: number;

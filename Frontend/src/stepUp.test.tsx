@@ -78,4 +78,24 @@ describe('useStepUp', () => {
     expect(await screen.findByText('err:last_admin')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+  it('confirming the password never submits a form the prompt sits in (ch.131)', async () => {
+    const action = vi.fn().mockRejectedValueOnce(required()).mockResolvedValueOnce('done');
+    const outer = vi.fn((e: { preventDefault: () => void }) => e.preventDefault());
+    stepUpMock.mockResolvedValue({});
+    function Nested() {
+      const stepUp = useStepUp();
+      return (
+        <form onSubmit={outer}>
+          <button type="button" onClick={() => { void stepUp.run(action); }}>go</button>
+          {stepUp.prompt}
+        </form>
+      );
+    }
+    render(<Nested />);
+    fireEvent.click(screen.getByText('go'));
+    fireEvent.change(await screen.findByLabelText('Your password'), { target: { value: 'secret-pass' } });
+    await act(async () => { fireEvent.click(screen.getByText('Confirm password')); });
+    expect(action).toHaveBeenCalledTimes(2);
+    expect(outer).not.toHaveBeenCalled();
+  });
 });

@@ -1,4 +1,4 @@
-export type OutboxMessageType = 'verify_email' | 'password_reset';
+export type OutboxMessageType = 'verify_email' | 'password_reset' | 'support_reply';
 
 export interface RenderedEmail {
   subject: string;
@@ -18,7 +18,7 @@ function escapeHtml(value: string): string {
 }
 
 /** Link opened by the web app: /verify-email?token=… or /reset-password?token=… */
-export function buildActionLink(publicUrl: string, type: OutboxMessageType, rawToken: string): string {
+export function buildActionLink(publicUrl: string, type: 'verify_email' | 'password_reset', rawToken: string): string {
   // Keep a sub-path in APP_PUBLIC_URL (https://host/app -> https://host/app/verify-email).
   const base = publicUrl.replace(/\/+$/, '');
   const url = new URL(`${base}/${type === 'verify_email' ? 'verify-email' : 'reset-password'}`);
@@ -105,7 +105,7 @@ function words(language: EmailLanguage, isVerify: boolean, expiry: string): Emai
  * inside the link and once as a code to paste (the pages also accept a pasted token).
  */
 export function renderEmail(
-  type: OutboxMessageType,
+  type: 'verify_email' | 'password_reset',
   options: { publicUrl: string; rawToken: string; expiresAt: Date; timeZone: string; language?: EmailLanguage },
 ): RenderedEmail {
   const language = emailLanguage(options.language);
@@ -140,5 +140,53 @@ export function renderEmail(
 <p>— ${APP_NAME}</p>
 </body></html>`;
 
+  return { subject: w.subject, text, html };
+}
+
+/**
+ * Ch.132: the administrators' answer to a guest's support question, in the
+ * language of the page the question came from. No link carries a token; the
+ * support page link only lets the guest ask again.
+ */
+export function renderSupportReply(options: {
+  publicUrl: string; subject: string; reply: string; language?: EmailLanguage;
+}): RenderedEmail {
+  const language = emailLanguage(options.language);
+  const page = `${options.publicUrl.replace(/\/+$/, '')}/support`;
+  const w = language === 'vi'
+    ? {
+        subject: `[${APP_NAME}] Trả lời câu hỏi: ${options.subject}`,
+        hello: 'Xin chào,',
+        intro: 'Quản trị viên đã trả lời câu hỏi bạn gửi:',
+        question: 'Câu hỏi',
+        answer: 'Trả lời',
+        noReply: 'Email này không nhận thư trả lời. Nếu còn thắc mắc, hãy gửi câu hỏi mới tại:',
+        deleted: 'Địa chỉ email của bạn đã được xóa khỏi hệ thống sau khi gửi thư này.',
+      }
+    : {
+        subject: `[${APP_NAME}] Answer to your question: ${options.subject}`,
+        hello: 'Hello,',
+        intro: 'An administrator answered the question you sent:',
+        question: 'Question',
+        answer: 'Answer',
+        noReply: 'Replies to this email are not read. To ask something else, send a new question at:',
+        deleted: 'Your email address was deleted from the system when this email was sent.',
+      };
+  const text = [
+    w.hello, '', w.intro, '', `${w.question}: ${options.subject}`, '', `${w.answer}:`, options.reply, '',
+    `${w.noReply} ${page}`, w.deleted, '', `— ${APP_NAME}`,
+  ].join('\n');
+  const replyHtml = escapeHtml(options.reply).replace(/\r?\n/g, '<br>');
+  const html = `<!doctype html>
+<html lang="${language}"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>${escapeHtml(w.subject)}</title></head>
+<body style="font-family:Arial,Helvetica,sans-serif;line-height:1.5;color:#1f2933;max-width:560px;margin:0 auto;padding:24px">
+<p>${escapeHtml(w.hello)}</p>
+<p>${escapeHtml(w.intro)}</p>
+<p><strong>${escapeHtml(w.question)}:</strong> ${escapeHtml(options.subject)}</p>
+<p><strong>${escapeHtml(w.answer)}:</strong><br>${replyHtml}</p>
+<p style="font-size:13px;color:#52606d">${escapeHtml(w.noReply)} <a href="${escapeHtml(page)}">${escapeHtml(page)}</a></p>
+<p style="font-size:13px;color:#52606d">${escapeHtml(w.deleted)}</p>
+<p>— ${APP_NAME}</p>
+</body></html>`;
   return { subject: w.subject, text, html };
 }

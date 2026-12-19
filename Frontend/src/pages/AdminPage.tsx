@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { adminApi, AdminMlStatus, AdminUser, AuditEvent, EmailOutboxItem } from '../api/endpoints';
 import { useAuth } from '../auth/AuthProvider';
-import { locale, t } from '../i18n';
+import { locale, num, t } from '../i18n';
 import { PageTitle } from '../pageTitle';
 import { Pager } from '../paging';
 import { useStepUp } from '../stepUp';
@@ -191,7 +191,7 @@ const OUTBOX_STATUS_TEXT: Record<string, string> = {
   dead_letter: 'Failed', expired: 'Expired before sending', cancelled: 'Cancelled',
 };
 const MESSAGE_TYPE_TEXT: Record<string, string> = {
-  verify_email: 'Email verification', password_reset: 'Password reset',
+  verify_email: 'Email verification', password_reset: 'Password reset', support_reply: 'Answer to a guest',
 };
 const statusText = (s: string) => (OUTBOX_STATUS_TEXT[s] ? t(OUTBOX_STATUS_TEXT[s]) : s);
 const typeText = (s: string) => (MESSAGE_TYPE_TEXT[s] ? t(MESSAGE_TYPE_TEXT[s]) : s);
@@ -229,7 +229,7 @@ export function EmailOutbox() {
     mutationFn: (item: EmailOutboxItem) => stepUp.run(() => adminApi.resendEmail(item.id, reason.trim())),
     onSuccess: (result, item) => {
       setDone(t('Created a new "{type}" email for {email} ({status}).', {
-        type: typeText(item.messageType), email: item.email, status: statusText(result.outbox.status),
+        type: typeText(item.messageType), email: item.email ?? '', status: statusText(result.outbox.status),
       }));
       setTarget(null);
       setReason('');
@@ -277,7 +277,10 @@ export function EmailOutbox() {
           {list.data?.items.map((m) => (
             <tr key={m.id}>
               <td>{dateTime(m.createdAt)}</td>
-              <td><Link to={`/admin/users/${m.userId}`}>{m.email}</Link></td>
+              <td>
+                {m.userId ? <Link to={`/admin/users/${m.userId}`}>{m.email}</Link>
+                  : <span className="muted">{t('Guest (address deleted)')}</span>}
+              </td>
               <td>{typeText(m.messageType)}</td>
               <td>{statusText(m.status)}</td>
               <td>{m.attemptCount}/{m.maxAttempts}</td>
@@ -303,7 +306,7 @@ export function EmailOutbox() {
       {target && (
         <form onSubmit={submit} className="confirm">
           <p>
-            <b>{t('Resend {type} to {email}', { type: typeText(target.messageType).toLowerCase(), email: target.email })}</b>
+            <b>{t('Resend {type} to {email}', { type: typeText(target.messageType).toLowerCase(), email: target.email ?? '' })}</b>
             {' — '}{t('the reason will be written to the audit log.')}
           </p>
           <input disabled={resend.isPending} required minLength={3} maxLength={200} aria-label={t('Reason')}
@@ -320,6 +323,48 @@ export function EmailOutbox() {
   );
 }
 
+/** Ch.131 (A3): the card on /admin; the work happens on /admin/reports. */
+function RecipeReportsCard() {
+  const open = useQuery({ queryKey: ['admin', 'recipe-reports', 'open', 1], queryFn: () => adminApi.recipeReports({ status: 'open' }) });
+  return (
+    <div className="card">
+      <h2>{t('Recipe reports')}</h2>
+      <ErrorBox error={open.error} />
+      {open.data && (
+        <p>
+          {open.data.open === 0
+            ? t('No report is waiting.')
+            : open.data.open === 1
+              ? t('{n} report is waiting.', { n: num(open.data.open) })
+              : t('{n} reports are waiting.', { n: num(open.data.open) })}
+        </p>
+      )}
+      <p className="links"><Link to="/admin/reports">{t('Open recipe reports')}</Link></p>
+    </div>
+  );
+}
+
+/** Ch.132 (A4): the card on /admin; the work happens on /admin/support. */
+function SupportCard() {
+  const open = useQuery({ queryKey: ['admin', 'support', 'open', 1], queryFn: () => adminApi.support({ status: 'open' }) });
+  return (
+    <div className="card">
+      <h2>{t('Support questions')}</h2>
+      <ErrorBox error={open.error} />
+      {open.data && (
+        <p>
+          {open.data.open === 0
+            ? t('No question is waiting.')
+            : open.data.open === 1
+              ? t('{n} question is waiting.', { n: num(open.data.open) })
+              : t('{n} questions are waiting.', { n: num(open.data.open) })}
+        </p>
+      )}
+      <p className="links"><Link to="/admin/support">{t('Open support questions')}</Link></p>
+    </div>
+  );
+}
+
 export function AdminPage() {
   return (
     <section>
@@ -329,6 +374,13 @@ export function AdminPage() {
         <h2>{t('Health overview')}</h2>
         <p>{t('BMI groups, health conditions and the vitamins and minerals meal plans are often short of, as counts without names.')}</p>
         <p className="links"><Link to="/admin/health">{t('Open the health overview')}</Link></p>
+      </div>
+      <RecipeReportsCard />
+      <SupportCard />
+      <div className="card">
+        <h2>{t('Announcements')}</h2>
+        <p>{t('A notice to every account, in English and Vietnamese, shown on the Notifications page for up to 30 days.')}</p>
+        <p className="links"><Link to="/admin/announcements">{t('Open announcements')}</Link></p>
       </div>
       <MlStatus />
       <Users />

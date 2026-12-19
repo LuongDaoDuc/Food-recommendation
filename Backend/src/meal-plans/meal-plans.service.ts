@@ -3,9 +3,11 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { HiddenRecipesService } from '../ml/hidden-recipes.service';
 import { Principal } from '../auth/access';
 import { GUEST_MAX_PLAN_DAYS, GuestSessionService } from '../auth/guest-session.service';
 import { healthMetricsOrHttpError } from '../nutrition/health-metrics.http';
@@ -437,6 +439,8 @@ export class MealPlansService {
     private readonly ratingsService: RatingsService,
     private readonly guestSessions: GuestSessionService,
     private readonly config: ConfigService,
+    /** Ch.131: optional so services built without a database in tests still work. */
+    @Optional() private readonly hiddenRecipes?: HiddenRecipesService,
   ) {}
 
   /**
@@ -1236,6 +1240,7 @@ export class MealPlansService {
     const [known, preferred] = await Promise.all([this.knownDishes(old), this.preferredRecipes(history)]);
     const allowed = new Set(await this.passingRestrictions([...known.keys()], filters));
     const disliked = new Set(history.disliked);
+    const hidden = new Set(this.hiddenRecipes ? await this.hiddenRecipes.ids() : []);
     // Ch.127: foods to limit with the conditions of today; a dish the old plan already had to keep for them stays.
     const before = parsePlanPreferences(old.preferenceFilters)?.conditions ?? [];
     const limitedNow = (recipe: RecipeSummary) =>
@@ -1243,6 +1248,7 @@ export class MealPlansService {
     const refusal = (item: MealPlanItem): ReplacedReason | null => {
       const recipe = known.get(item.recipeId);
       if (!recipe || recipe.calories === null) return 'unavailable';
+      if (hidden.has(item.recipeId)) return 'hidden';
       if (disliked.has(item.recipeId) || history.blockedNames.has(recipeNameKey(recipe.name))) return 'blocked';
       if (!allowed.has(item.recipeId)) return 'restrictions';
       return limitedNow(recipe) ? 'condition' : null;
@@ -1264,7 +1270,7 @@ export class MealPlansService {
       startDate: input.startDate, timeZone: input.timeZone, goal, strategy: old.strategy, name: old.name, note: old.note,
     });
     return {
-      plan: this.toDto(plan),
+      plan: await this.toDto(plan),
       keptDishes: reused.keptDishes,
       servingsChanged: reused.servingsChanged,
       replaced: reused.replaced.map(({ dayIndex, position, reason }) => {
@@ -1307,6 +1313,7 @@ export class MealPlansService {
       item.recipeId === recipe.id || (name !== '' && recipeNameKey(item.recipeName) === name);
     if (plan.items.some(sameDish)) return 'in_plan';
     if (history.disliked.includes(recipe.id) || history.blockedNames.has(name)) return 'blocked';
+    if (this.hiddenRecipes && (await this.hiddenRecipes.isHidden(recipe.id))) return 'hidden';
     if (!recipe.calories) return 'no_calories';
     if (!RELAXED_CATEGORIES.some((category) => category === (recipe.category ?? 'other'))) return 'not_a_meal';
     return (await this.passingRestrictions([recipe.id], filters)).length > 0 ? null : 'restrictions';
@@ -1645,7 +1652,13 @@ export class MealPlansService {
     return plan;
   }
 
-  private toDto(plan: PlanWithItems): MealPlanDto {
+  /** Ch.131: saved plans keep a recipe an administrator hid; the item says so. */
+  private async toDto(plan: PlanWithItems): Promise<MealPlanDto> {
+    const hidden = new Set(this.hiddenRecipes ? await this.hiddenRecipes.ids() : []);
+    return this.planDto(plan, hidden);
+  }
+
+  private planDto(plan: PlanWithItems, hidden: ReadonlySet<number>): MealPlanDto {
     const targets = planTargets(plan);
     const stored = parseSideFoods(plan.sideFoods);
     const preferences = parsePlanPreferences(plan.preferenceFilters);
@@ -1715,6 +1728,7 @@ export class MealPlansService {
             sugarG: item.sugarG === null ? null : Math.round(item.sugarG * item.servings * 10) / 10,
             nutrition: itemNutrition(item),
             score: item.score,
+            hiddenByAdmin: hidden.has(item.recipeId),
           }),
         ),
       });

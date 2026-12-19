@@ -46,8 +46,35 @@ import {
   UpdateUserStatusDto,
 } from './dto/admin.dto';
 import { AdminHealthViewDto, HealthOverviewDto, PlanNutrientsOverviewDto } from './dto/admin-health.dto';
+import { PositiveIntPipe } from '../common/positive-int.pipe';
+import {
+  AdminRecipeReportDto,
+  AdminRecipeReportListDto,
+  AdminReportQueryDto,
+  HiddenRecipeListDto,
+  PageQueryDto,
+  RecipeReasonDto,
+  ResolveRecipeReportDto,
+} from '../recipe-reports/dto/recipe-report.dto';
+import { RecipeReportsService } from '../recipe-reports/recipe-reports.service';
+import {
+  AdminSupportCloseDto,
+  AdminSupportListDto,
+  AdminSupportQueryDto,
+  AdminSupportReplyDto,
+  AdminSupportTicketDto,
+} from '../support/dto/support.dto';
+import { SupportService } from '../support/support.service';
+import {
+  AdminAnnouncementDto,
+  AdminAnnouncementListDto,
+  PublishAnnouncementDto,
+  WithdrawAnnouncementDto,
+} from '../notifications/dto/notification.dto';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const uuidPipe = new ParseUUIDPipe({ version: '4' });
+const recipeIdPipe = new PositiveIntPipe();
 
 @ApiTags('admin')
 @ApiBearerAuth()
@@ -63,6 +90,9 @@ export class AdminController {
     private readonly adminEmail: AdminEmailService,
     private readonly mlClient: MlClientService,
     private readonly adminHealth: AdminHealthService,
+    private readonly recipeReports: RecipeReportsService,
+    private readonly support: SupportService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   @Get('stats')
@@ -212,6 +242,146 @@ export class AdminController {
     @Body() input: AdminReasonDto,
   ): Promise<EmailResendResultDto> {
     return this.adminEmail.resend(actor.id, id, input.reason);
+  }
+
+  @Get('recipe-reports')
+  @ApiOperation({ summary: 'Reported problems with recipes (ch.131); open ones oldest first' })
+  @ApiOkResponse({ type: AdminRecipeReportListDto })
+  recipeReportList(@Query() query: AdminReportQueryDto): Promise<AdminRecipeReportListDto> {
+    return this.recipeReports.adminList(query);
+  }
+
+  @Post('recipe-reports/:id/resolve')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Resolve or dismiss a report, optionally hiding the recipe (the recipe data is never edited)',
+  })
+  @ApiOkResponse({ type: AdminRecipeReportDto })
+  @ApiNotFoundResponse({ description: 'report_not_found' })
+  @ApiConflictResponse({ description: 'report_closed, report_hide_needs_resolved or hidden_recipes_full.' })
+  resolveRecipeReport(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: ResolveRecipeReportDto,
+  ): Promise<AdminRecipeReportDto> {
+    return this.recipeReports.resolve(actor.id, id, input);
+  }
+
+  @Get('hidden-recipes')
+  @ApiOperation({ summary: 'Recipes hidden from search, recommendations, new plans and swaps (ch.131)' })
+  @ApiOkResponse({ type: HiddenRecipeListDto })
+  hiddenRecipes(@Query() query: PageQueryDto): Promise<HiddenRecipeListDto> {
+    return this.recipeReports.listHidden(query);
+  }
+
+  @Post('hidden-recipes/:recipeId')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Hide a recipe; saved meal plans keep it with a note' })
+  @ApiNotFoundResponse({ description: 'recipe_not_found' })
+  @ApiConflictResponse({ description: 'recipe_already_hidden or hidden_recipes_full.' })
+  async hideRecipe(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('recipeId', recipeIdPipe) recipeId: number,
+    @Body() input: RecipeReasonDto,
+  ): Promise<void> {
+    await this.recipeReports.hide(actor.id, recipeId, input.reason);
+  }
+
+  @Post('hidden-recipes/:recipeId/unhide')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Show a hidden recipe again (reports stay closed)' })
+  @ApiNotFoundResponse({ description: 'recipe_not_hidden' })
+  async unhideRecipe(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('recipeId', recipeIdPipe) recipeId: number,
+    @Body() input: RecipeReasonDto,
+  ): Promise<void> {
+    await this.recipeReports.unhide(actor.id, recipeId, input.reason);
+  }
+
+  @Get('support')
+  @ApiOperation({ summary: 'Support questions (ch.132); waiting ones oldest first. Never who asked.' })
+  @ApiOkResponse({ type: AdminSupportListDto })
+  supportList(@Query() query: AdminSupportQueryDto): Promise<AdminSupportListDto> {
+    return this.support.adminList(query);
+  }
+
+  @Get('support/:id')
+  @ApiOperation({ summary: 'One support question with its messages' })
+  @ApiOkResponse({ type: AdminSupportTicketDto })
+  @ApiNotFoundResponse({ description: 'support_ticket_not_found' })
+  supportTicket(@Param('id', uuidPipe) id: string): Promise<AdminSupportTicketDto> {
+    return this.support.adminGet(id);
+  }
+
+  @Post('support/:id/reply')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Answer a question: accounts read it on the web; a guest gets it by email and the question closes',
+  })
+  @ApiOkResponse({ type: AdminSupportTicketDto })
+  @ApiNotFoundResponse({ description: 'support_ticket_not_found' })
+  @ApiConflictResponse({ description: 'support_ticket_closed' })
+  supportReply(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: AdminSupportReplyDto,
+  ): Promise<AdminSupportTicketDto> {
+    return this.support.adminReply(actor.id, id, input);
+  }
+
+  @Post('support/:id/close')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Close a question without an answer (a guest’s email address is deleted)' })
+  @ApiOkResponse({ type: AdminSupportTicketDto })
+  @ApiNotFoundResponse({ description: 'support_ticket_not_found' })
+  @ApiConflictResponse({ description: 'support_ticket_closed' })
+  supportClose(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: AdminSupportCloseDto,
+  ): Promise<AdminSupportTicketDto> {
+    return this.support.adminClose(actor.id, id, input);
+  }
+
+  @Get('announcements')
+  @ApiOperation({ summary: 'Announcements to every account (ch.133), newest first' })
+  @ApiOkResponse({ type: AdminAnnouncementListDto })
+  announcementList(@Query() query: PageQueryDto): Promise<AdminAnnouncementListDto> {
+    return this.notifications.adminList(query);
+  }
+
+  @Post('announcements')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Publish an announcement in English and Vietnamese, shown to every account for 1–30 days' })
+  @ApiOkResponse({ type: AdminAnnouncementDto })
+  @ApiConflictResponse({ description: 'too_many_announcements' })
+  publishAnnouncement(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() input: PublishAnnouncementDto,
+  ): Promise<AdminAnnouncementDto> {
+    return this.notifications.publish(actor.id, input);
+  }
+
+  @Post('announcements/:id/withdraw')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Stop showing an announcement' })
+  @ApiOkResponse({ type: AdminAnnouncementDto })
+  @ApiNotFoundResponse({ description: 'announcement_not_found' })
+  @ApiConflictResponse({ description: 'announcement_not_active' })
+  withdrawAnnouncement(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: WithdrawAnnouncementDto,
+  ): Promise<AdminAnnouncementDto> {
+    return this.notifications.withdraw(actor.id, id, input.reason);
   }
 
   @Get('audit-events')

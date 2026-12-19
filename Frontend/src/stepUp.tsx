@@ -57,6 +57,8 @@ function StepUpForm({ onConfirmed, onCancel }: { onConfirmed: () => void; onCanc
   const [error, setError] = useState<unknown>(null);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    // React events bubble through the component tree: never submit a form around this one.
+    event.stopPropagation();
     setBusy(true);
     setError(null);
     try {

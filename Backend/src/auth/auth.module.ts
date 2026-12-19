@@ -39,7 +39,11 @@ import { SessionValidator } from './session-validator.service';
 @Module({
   imports: [PrismaModule],
   controllers: [AuthController, GuestController],
-  exports: [AuthService, JwtTokenService, SessionValidator, GuestSessionService, RateLimiter, SharedRateLimiter, RateLimitGuard],
+  exports: [
+    AuthService, JwtTokenService, SessionValidator, GuestSessionService, RateLimiter, SharedRateLimiter, RateLimitGuard,
+    // Ch.132: the support module e-mails a guest the answer through the same outbox.
+    EMAIL_VERIFICATION_OUTBOX,
+  ],
   providers: [
     AuthService,
     AccountService,

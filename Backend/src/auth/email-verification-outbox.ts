@@ -17,6 +17,17 @@ export interface VerificationEmailMessage {
   language?: EmailLanguage;
 }
 
+/** Ch.132: the administrators' answer to a guest's question; the guest has no account. */
+export interface SupportReplyEmailMessage {
+  id: string;
+  recipient: string;
+  subject: string;
+  reply: string;
+  language: EmailLanguage;
+  /** The row is dropped unsent after this. */
+  expiresAt: Date;
+}
+
 export interface EmailVerificationOutbox {
   ensureAvailable(): void;
   enqueueVerification(
@@ -27,6 +38,10 @@ export interface EmailVerificationOutbox {
   enqueuePasswordReset(
     transaction: Prisma.TransactionClient,
     message: VerificationEmailMessage,
+  ): Promise<void>;
+  enqueueSupportReply(
+    transaction: Prisma.TransactionClient,
+    message: SupportReplyEmailMessage,
   ): Promise<void>;
 }
 
@@ -47,6 +62,13 @@ export class PendingEmailVerificationOutbox
   async enqueuePasswordReset(
     _transaction: Prisma.TransactionClient,
     _message: VerificationEmailMessage,
+  ): Promise<void> {
+    throw new ServiceUnavailableException();
+  }
+
+  async enqueueSupportReply(
+    _transaction: Prisma.TransactionClient,
+    _message: SupportReplyEmailMessage,
   ): Promise<void> {
     throw new ServiceUnavailableException();
   }

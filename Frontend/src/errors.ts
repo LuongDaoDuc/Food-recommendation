@@ -25,6 +25,22 @@ export const ERROR_TEXT: Record<string, string> = {
   // health data sharing (ch.130)
   health_not_shared: 'This person does not share their health data with administrators.',
   consent_text_changed: 'The text about sharing has changed. Reload the page and read it again.',
+  // recipe reports (ch.131)
+  report_already_open: 'You already reported this recipe. Your report is still waiting for an administrator.',
+  report_not_found: 'This report was not found.',
+  report_closed: 'This report is already closed.',
+  report_hide_needs_resolved: 'A recipe can only be hidden when the report is resolved.',
+  recipe_already_hidden: 'This recipe is already hidden.',
+  recipe_not_hidden: 'This recipe is not hidden.',
+  hidden_recipes_full: 'The list of hidden recipes is full. Show some recipes again first.',
+  // support questions (ch.132)
+  guest_email_required: 'Give an email address: without an account, the answer is sent there.',
+  support_too_many_open: 'You already have the most open questions at once. Close one you no longer need first.',
+  support_ticket_not_found: 'This question was not found.',
+  support_ticket_closed: 'This question is closed. Ask a new one instead.',
+  too_many_announcements: 'The most announcements are already shown. Withdraw one first.',
+  announcement_not_found: 'This announcement no longer exists. Reload the page.',
+  announcement_not_active: 'This announcement is no longer shown. Reload the page.',
   // step-up (ch.46)
   step_up_required: 'Please re-enter your password to confirm this admin action.',
   step_up_cancelled: 'Password confirmation was cancelled. The action was not performed.',
@@ -79,7 +95,7 @@ export const ERROR_TEXT: Record<string, string> = {
   outbox_not_resendable: 'Only failed (dead_letter) or expired emails can be resent.',
   outbox_superseded: 'The user already has a newer email of this type. This one does not need resending.',
   outbox_recipient_ineligible: 'This account can no longer receive this type of email.',
-  email_delivery_unavailable: 'Email sending is not enabled on the server, so the email cannot be resent.',
+  email_delivery_unavailable: 'Email sending is not enabled on the server, so no email can be sent.',
   // services
   ml_loading: 'The recommendation engine is starting up (about 1–2 minutes). Please try again shortly.',
   ml_unavailable: 'The recommendation engine is temporarily unavailable. Please try again later.',
@@ -102,6 +118,10 @@ export const PLAN_NOTE_TEXT: Record<string, string> = {
 const FIELD_TEXT: Record<string, string> = {
   email: 'Email', password: 'Password', currentPassword: 'Current password', newPassword: 'New password',
   token: 'Code', reason: 'Reason', role: 'Role', isActive: 'Status',
+  message: 'Details', reply: 'Reply', hideRecipe: 'Hide the recipe', chosenRecipeId: 'Chosen dish', subject: 'Subject',
+  titleEn: 'English title', bodyEn: 'English text', titleVi: 'Vietnamese title', bodyVi: 'Vietnamese text',
+  notificationIds: 'Notifications', announcementIds: 'Announcements',
+  potassiumLimitMg: 'Potassium limit', sharesHealth: 'Shares health data', textVersion: 'Text version',
   gender: 'Gender', age: 'Age', heightCm: 'Height', weightKg: 'Weight', activityLevel: 'Activity level',
   goal: 'Goal', days: 'Number of days', mealsPerDay: 'Meals per day', targetDailyCalories: 'Calorie target',
   timeZone: 'Time zone', startDate: 'Start date', rating: 'Rating', limit: 'Limit', q: 'Keyword',
@@ -122,6 +142,7 @@ const FIELD_TEXT: Record<string, string> = {
  * Backend/scripts/validation-text-audit.js lists every field and rule in use.
  */
 const RULE_TEXT: Record<string, string> = {
+  otherNeedsText: 'needs at least 5 characters when you choose “Something else”',
   isLength: 'is too short or too long', arrayUnique: 'has the same item more than once',
   isTimeZone: 'must be a valid time zone', nestedValidation: 'has an invalid format',
   isNotEmpty: 'must not be empty', isDefined: 'is required', isEmail: 'must be a valid email',
@@ -168,6 +189,7 @@ const INELIGIBLE_TEXT: Record<string, string> = {
 export const REFUSAL_TEXT: Record<string, string> = {
   in_plan: 'This recipe is already in this meal plan.',
   blocked: 'You asked not to be suggested this recipe, or rated it 1–2 stars. Change that first.',
+  hidden: 'An administrator hid this recipe after a report, so it cannot go into a meal plan.',
   no_calories: 'This recipe has no calorie data, so it cannot be checked against your targets.',
   not_a_meal: 'This kind of recipe, such as a drink or a sauce, does not count as a meal of a plan.',
   restrictions: 'This recipe does not fit the food restrictions of this plan (diet, ingredients to avoid or cooking time).',

@@ -12,6 +12,9 @@ import { PrivacyModule } from './privacy/privacy.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ProfilesModule } from './profiles/profiles.module';
 import { RecipesModule } from './recipes/recipes.module';
+import { RecipeReportsModule } from './recipe-reports/recipe-reports.module';
+import { SupportModule } from './support/support.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { RecommendationsModule } from './recommendations/recommendations.module';
 
 const isLocalDevelopment =
@@ -33,6 +36,9 @@ const isLocalDevelopment =
     NutritionModule,
     ProfilesModule,
     RecipesModule,
+    RecipeReportsModule,
+    SupportModule,
+    NotificationsModule,
     RecommendationsModule,
     MealPlansModule,
     PrivacyModule,

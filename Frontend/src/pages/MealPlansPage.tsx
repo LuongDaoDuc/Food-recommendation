@@ -435,6 +435,13 @@ export function DayCard({
                       state={{ fromPlan: plan.id, planDay: day.dayIndex + 1, planSlot: item.slot, planServings: item.servings }} lang={vi === null ? 'en' : 'vi'}
                       title={vi === null ? undefined : item.recipeName}>{name}</Link>
                     {item.servings !== 1 && <span className="servings"> × {servingsText(item.servings)}</span>}
+                    {item.hiddenByAdmin && (
+                      <span className="small warn dish-hidden" data-hidden-dish>
+                        {plan.swapAvailable
+                          ? t('Hidden by an administrator after a report. You can swap this dish.')
+                          : t('Hidden by an administrator after a report.')}
+                      </span>
+                    )}
                     <button type="button" className="link small show-ingredients" aria-expanded={open.includes(item.id)}
                       aria-label={t(open.includes(item.id) ? 'Hide ingredients: {name}' : 'Show ingredients: {name}', { name })}
                       onClick={() => toggle(item.id)}>

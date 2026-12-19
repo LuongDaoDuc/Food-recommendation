@@ -25,6 +25,7 @@ import { Access, AuthenticatedUser, CurrentUser } from '../auth/access';
 import { PositiveIntPipe } from '../common/positive-int.pipe';
 import { ML_RATE_LIMITS, RateLimit, RateLimitGuard } from '../common/rate-limit';
 import { MlClientService } from '../ml/ml-client.service';
+import { HiddenRecipesService } from '../ml/hidden-recipes.service';
 import {
   LimitQueryDto,
   ListRatingsQueryDto,
@@ -109,6 +110,7 @@ export class RecipesController {
   constructor(
     private readonly mlClient: MlClientService,
     private readonly ratingsService: RatingsService,
+    private readonly hiddenRecipes: HiddenRecipesService,
   ) {}
 
   @Get('recipes')
@@ -144,8 +146,9 @@ export class RecipesController {
   @ApiOkResponse({ type: RecipeDetailDto })
   @ApiNotFoundResponse({ description: 'Recipe not found.' })
   async get(@Param('id', recipeIdPipe) id: number): Promise<RecipeDetailDto> {
-    const recipe = await this.mlClient.getRecipe(id);
+    const [recipe, hiddenByAdmin] = await Promise.all([this.mlClient.getRecipe(id), this.hiddenRecipes.isHidden(id)]);
     return {
+      hiddenByAdmin,
       ...recipe,
       servings: recipe.servings ?? null,
       imageUrl: recipe.imageUrl ?? null,

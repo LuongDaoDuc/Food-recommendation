@@ -161,6 +161,11 @@ def _string_list(payload, key, max_items=30, max_length=60):
     return result
 
 
+# ch.131: ids a request may leave out: up to 1,000 recipes hidden by admins
+# plus 2,000 of the person's own (blocked, rated 1-2 stars, earlier plans).
+MAX_EXCLUDED_IDS = 3000
+
+
 def _id_list(payload, key, max_items=500):
     value = payload.get(key, [])
     if value is None:
@@ -470,12 +475,25 @@ class RecommendationEngine:
     def search(self, query, limit):
         return self.search_page(query, limit, 0)['items']
 
-    def search_page(self, query, limit, offset=0):
+    def search_recipes(self, payload):
+        """POST /recipes/search: search_page with ids to leave out (ch.131, recipes hidden by admins)."""
+        limit = payload.get('limit', 20)
+        offset = payload.get('offset', 0)
+        for key, value in (('limit', limit), ('offset', offset)):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise EngineInputError('{} must be an integer.'.format(key))
+        return self.search_page(
+            payload.get('q'), limit, offset,
+            exclude_ids=_id_list(payload, 'excludeRecipeIds', MAX_EXCLUDED_IDS),
+        )
+
+    def search_page(self, query, limit, offset=0, exclude_ids=()):
         """One page of name matches plus the total count.
 
         Every query word must be a whole word of the name, in any order
         (recommendation/word_match.py). Names holding the words as one
-        phrase come first, then the most-rated.
+        phrase come first, then the most-rated. ``exclude_ids`` are left out
+        before paging, so pages stay full and the total is right (ch.131).
         """
         if not isinstance(query, str) or not 2 <= len(query.strip()) <= 80:
             raise EngineInputError('q must contain 2 to 80 characters.')
@@ -500,6 +518,10 @@ class RecommendationEngine:
         else:
             phrase = np.ones(len(names), dtype=bool)
         matches = self.ranking_df.loc[names.index, 'id']
+        if len(exclude_ids):
+            keep = ~matches.isin(set(exclude_ids)).to_numpy()
+            matches = matches[keep]
+            phrase = phrase[keep]
         popularity = matches.map(self.n_ratings_map).fillna(0).to_numpy()
         # lexsort is stable; the last key is the primary one.
         ordered = matches.iloc[np.lexsort((-popularity, ~phrase))]
@@ -518,8 +540,14 @@ class RecommendationEngine:
         offset = payload.get('offset', 0)
         if isinstance(offset, bool) or not isinstance(offset, int) or not 0 <= offset <= MAX_SEARCH_OFFSET:
             raise EngineInputError('offset must be between 0 and {}.'.format(MAX_SEARCH_OFFSET))
+        exclude_ids = set(_id_list(payload, 'excludeRecipeIds', MAX_EXCLUDED_IDS))
         index = self.pantry.get()
         rows, matched, per_term = index.rank(terms)
+        if exclude_ids:
+            # ch.131: recipes hidden by admins; left out before paging.
+            ids = self.ranking_df['id'].to_numpy()
+            rows = np.asarray(rows)
+            rows = rows[~np.isin(ids[rows.astype(int)], list(exclude_ids))]
         items = []
         for row in rows[offset:offset + limit]:
             item = self.recipe_summary(self.ranking_df['id'].iat[int(row)])
@@ -561,7 +589,7 @@ class RecommendationEngine:
         if payload.get('onlyRecipeIds') is not None:
             frame = frame[frame['id'].isin(_id_list(payload, 'onlyRecipeIds'))]
 
-        exclude_ids = set(_id_list(payload, 'excludeRecipeIds', 2000))
+        exclude_ids = set(_id_list(payload, 'excludeRecipeIds', MAX_EXCLUDED_IDS))
         if exclude_ids:
             frame = frame[~frame['id'].isin(exclude_ids)]
 
@@ -913,7 +941,9 @@ class RecommendationEngine:
             seen = {int(item['id']) for item in results} | set(seeds) | rated
             top_up = self.profile_recommendations(dict(
                 payload, limit=min(MAX_RESULTS, limit * 2),
-                excludeRecipeIds=sorted(seen)[:2000],
+                # ch.131: keep the caller's ids (hidden recipes, 1-2 star ones) as well.
+                excludeRecipeIds=sorted(
+                    seen | set(_id_list(payload, 'excludeRecipeIds', MAX_EXCLUDED_IDS)))[:MAX_EXCLUDED_IDS],
                 includeMicronutrients=False,
             ))
             results.extend(self._unique_names(
@@ -928,13 +958,15 @@ class RecommendationEngine:
         seeds = _id_list(payload, 'recipeIds', 20)
         if not seeds:
             raise EngineInputError('recipeIds must not be empty.')
+        exclude_ids = set(_id_list(payload, 'excludeRecipeIds', MAX_EXCLUDED_IDS))
         scores = content_based_recommendation(
-            seeds, self.recipes_df, self.data_cache['tfidf_matrix'], limit * 3
+            seeds, self.recipes_df, self.data_cache['tfidf_matrix'],
+            limit * 3 + len(exclude_ids),
         )
         ranked = [
             {'id': recipe_id, 'score': score}
             for recipe_id, score in scores.items()
-            if recipe_id in self.details.index
+            if recipe_id in self.details.index and recipe_id not in exclude_ids
         ]
         return [
             self.recipe_summary(item['id'], item['score'])

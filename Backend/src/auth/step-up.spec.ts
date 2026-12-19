@@ -110,12 +110,15 @@ describe('chapter 46: AccessGuard with @RequireStepUp()', () => {
     await expect(run({ role: 'user', levels: ['user'], stepUp: false })).resolves.toBe(true);
   });
 
-  it('exactly the five admin changes and viewing health data require a step-up; other reads do not', () => {
+  it('exactly the admin changes and viewing health data require a step-up; other reads do not', () => {
     const marked = Object.getOwnPropertyNames(AdminController.prototype)
       .filter((name) => name !== 'constructor')
       .filter((name) => Reflect.getMetadata(STEP_UP_KEY, (AdminController.prototype as never)[name]) === true)
       .sort();
-    expect(marked).toEqual(['resendEmail', 'revokeSessions', 'setRole', 'setStatus', 'unlock', 'viewHealth']);
+    expect(marked).toEqual([
+      'hideRecipe', 'publishAnnouncement', 'resendEmail', 'resolveRecipeReport', 'revokeSessions', 'setRole', 'setStatus',
+      'supportClose', 'supportReply', 'unhideRecipe', 'unlock', 'viewHealth', 'withdrawAnnouncement',
+    ]);
   });
 });
 

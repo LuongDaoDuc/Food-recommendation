@@ -4,6 +4,7 @@ import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { RecipeDetail, RecipeIllustration, RecipeNutrition, RecipeSummary, recipeApi } from '../api/endpoints';
 import { AddToPlan } from '../addToPlan';
 import { useAuth } from '../auth/AuthProvider';
+import { RecipeReportBox } from './RecipeReport';
 import { locale, num, t } from '../i18n';
 import { IngredientItem, RecipeText, Shown, TranslationNote, useRecipeText } from '../recipeText';
 import { PageTitle } from '../pageTitle';
@@ -407,6 +408,11 @@ export function RecipeDetailPage() {
           {text.text(r.name) !== null && <p className="muted small" lang="en" data-original-name>{r.name}</p>}
           <TranslationNote text={text} />
           <RecipeMeta recipe={r} yieldText={r.yieldText} />
+          {r.hiddenByAdmin && (
+            <p className="warn small" data-hidden-recipe>
+              {t('An administrator hid this recipe after a report. It is no longer suggested or found by search. A meal plan that already has it keeps it, and you can swap it there.')}
+            </p>
+          )}
           {r.description && <p><Shown en={r.description} vi={text.text(r.description)} /></p>}
           {r.catalogue === 'foodcom_kaggle' && (
             <ExtendedCatalogueNote missingLines={r.missingIngredientLines ?? 0} hasLines={r.ingredientLines !== null} />
@@ -449,6 +455,7 @@ export function RecipeDetailPage() {
           {r.steps.length > 0
             ? <ol className="steps">{r.steps.map((s, index) => <li key={index}><Shown en={s} vi={text.text(s)} /></li>)}</ol>
             : <p className="muted">{t('This recipe has no step-by-step instructions.')}</p>}
+          <RecipeReportBox key={id} recipeId={id} />
         </div>
         <aside className="recipe-label" aria-label={t('Nutrition')}>
           <h2>{t('Nutrition')}</h2>

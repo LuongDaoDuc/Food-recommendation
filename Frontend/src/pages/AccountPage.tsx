@@ -50,7 +50,13 @@ export function AccountPage() {
           <Link to="/recipes/rated">{t('Rated recipes')}</Link>
           <Link to="/recipes/saved">{t('Saved recipes')}</Link>
           <Link to="/recipes/not-suggested">{t('Recipes not suggested')}</Link>
+          <Link to="/reports">{t('Your reports')}</Link>
         </p>
+      </div>
+      <div className="card">
+        <h2>{t('Help and support')}</h2>
+        <p>{t('Questions to the administrators and their answers.')}</p>
+        <p className="links"><Link to="/support">{t('Your questions')}</Link></p>
       </div>
       <HealthSharing />
       <MyData />

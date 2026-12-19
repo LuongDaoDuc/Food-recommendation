@@ -79,6 +79,113 @@ const prismaMock = {
         ? (ops as (tx: unknown) => Promise<unknown>)(prismaMock as unknown)
         : undefined),
 };
+/** Ch.131: in-memory recipe reports and hidden recipes. */
+type Report = Record<string, any>;
+const reports: Report[] = [];
+const hidden = new Map<number, Report>();
+const matches = (row: Report, where: Report = {}) =>
+  Object.entries(where).every(([key, value]) =>
+    value && typeof value === 'object' && 'in' in value ? (value.in as unknown[]).includes(row[key]) : row[key] === value);
+Object.assign(prismaMock, {
+  recipeReport: {
+    findFirst: jest.fn(async ({ where }: Report) => reports.find((r) => matches(r, where)) ?? null),
+    findUnique: jest.fn(async ({ where }: Report) => reports.find((r) => r.id === where.id) ?? null),
+    findUniqueOrThrow: jest.fn(async ({ where }: Report) => reports.find((r) => r.id === where.id)),
+    create: jest.fn(async ({ data }: Report) => {
+      const row = { status: 'open', recipeHidden: false, reply: null, resolvedBy: null, resolvedAt: null, createdAt: new Date(),
+        userId: null, guestSessionId: null, ...data };
+      reports.push(row);
+      return row;
+    }),
+    count: jest.fn(async ({ where }: Report = {}) => reports.filter((r) => matches(r, where)).length),
+    findMany: jest.fn(async ({ where }: Report = {}) => reports.filter((r) => matches(r, where))),
+    groupBy: jest.fn(async ({ where }: Report) => {
+      const counts = new Map<number, number>();
+      for (const r of reports.filter((row) => matches(row, where))) counts.set(r.recipeId, (counts.get(r.recipeId) ?? 0) + 1);
+      return [...counts].map(([recipeId, n]) => ({ recipeId, _count: { _all: n } }));
+    }),
+    update: jest.fn(async ({ where, data }: Report) => Object.assign(reports.find((r) => r.id === where.id)!, data)),
+    updateMany: jest.fn(async ({ where, data }: Report) => {
+      const rows = reports.filter((r) => matches(r, where));
+      rows.forEach((r) => Object.assign(r, data));
+      return { count: rows.length };
+    }),
+  },
+  hiddenRecipe: {
+    findMany: jest.fn(async ({ where }: Report = {}) => [...hidden.values()].filter((r) => matches(r, where))),
+    findUnique: jest.fn(async ({ where }: Report) => hidden.get(where.recipeId) ?? null),
+    count: jest.fn(async () => hidden.size),
+    create: jest.fn(async ({ data }: Report) => { hidden.set(data.recipeId, data); return data; }),
+    deleteMany: jest.fn(async ({ where }: Report) => ({ count: hidden.delete(where.recipeId) ? 1 : 0 })),
+  },
+});
+/** Ch.132: in-memory support questions. */
+const tickets: Report[] = [];
+const ticketMessages: Report[] = [];
+const ticketMatches = (row: Report, where: Report = {}) => matches(row, where);
+const withMessages = (row: Report | undefined) => row && {
+  ...row,
+  messages: ticketMessages.filter((m) => m.ticketId === row.id),
+  _count: { messages: ticketMessages.filter((m) => m.ticketId === row.id).length },
+};
+Object.assign(prismaMock, {
+  supportTicket: {
+    count: jest.fn(async ({ where }: Report = {}) => tickets.filter((t) => ticketMatches(t, where)).length),
+    create: jest.fn(async ({ data }: Report) => {
+      const { messages, ...rest } = data;
+      const row = { userId: null, guestSessionId: null, closedBy: null, closedAt: null, status: 'open', ...rest };
+      tickets.push(row);
+      ticketMessages.push({ ticketId: row.id, authorId: null, ...messages.create });
+      return row;
+    }),
+    findMany: jest.fn(async ({ where }: Report = {}) => tickets.filter((t) => ticketMatches(t, where)).map(withMessages)),
+    findFirst: jest.fn(async ({ where }: Report) => withMessages(tickets.find((t) => ticketMatches(t, where))) ?? null),
+    findUnique: jest.fn(async ({ where }: Report) => withMessages(tickets.find((t) => t.id === where.id)) ?? null),
+    update: jest.fn(async ({ where, data }: Report) => Object.assign(tickets.find((t) => t.id === where.id)!, data)),
+  },
+  supportMessage: {
+    create: jest.fn(async ({ data }: Report) => { ticketMessages.push({ authorId: null, ...data }); return data; }),
+  },
+});
+/** Ch.133: in-memory notices and announcements. */
+const notices: Report[] = [];
+const announcements: Report[] = [];
+const announcementReads: Report[] = [];
+const announcementMatches = (row: Report, where: Report = {}) => Object.entries(where).every(([key, value]) => {
+  if (key === 'expiresAt') return row.expiresAt > (value as { gt: Date }).gt;
+  if (key === 'reads') {
+    const { userId } = (value as { none: { userId: string } }).none;
+    return !announcementReads.some((r) => r.announcementId === row.id && r.userId === userId);
+  }
+  return matches(row, { [key]: value });
+});
+Object.assign(prismaMock, {
+  notification: {
+    createMany: jest.fn(async ({ data }: Report) => { notices.push(...data.map((d: Report) => ({ readAt: null, ...d }))); return { count: data.length }; }),
+    count: jest.fn(async ({ where }: Report = {}) => notices.filter((n) => matches(n, where)).length),
+    findMany: jest.fn(async ({ where }: Report = {}) => notices.filter((n) => matches(n, where))),
+    updateMany: jest.fn(async ({ where, data }: Report) => {
+      const rows = notices.filter((n) => matches(n, where));
+      rows.forEach((n) => Object.assign(n, data));
+      return { count: rows.length };
+    }),
+  },
+  announcement: {
+    count: jest.fn(async ({ where }: Report = {}) => announcements.filter((r) => announcementMatches(r, where)).length),
+    create: jest.fn(async ({ data }: Report) => { announcements.push({ withdrawnAt: null, ...data }); return data; }),
+    findMany: jest.fn(async ({ where, include }: Report = {}) => announcements.filter((r) => announcementMatches(r, where))
+      .map((r) => (include ? { ...r, reads: announcementReads.filter((x) => x.announcementId === r.id && x.userId === include.reads.where.userId) } : r))),
+    findUnique: jest.fn(async ({ where }: Report) => announcements.find((r) => r.id === where.id) ?? null),
+    update: jest.fn(async ({ where, data }: Report) => Object.assign(announcements.find((r) => r.id === where.id)!, data)),
+  },
+  announcementRead: {
+    createMany: jest.fn(async ({ data }: Report) => {
+      const fresh = data.filter((d: Report) => !announcementReads.some((r) => r.userId === d.userId && r.announcementId === d.announcementId));
+      announcementReads.push(...fresh);
+      return { count: fresh.length };
+    }),
+  },
+});
 const hasherMock = { verify: jest.fn(async (_hash: string, password: string) => password === 'right-password') };
 
 describe('Admin API authorization (e2e)', () => {
@@ -321,6 +428,181 @@ describe('Admin API authorization (e2e)', () => {
       const resend = await request(server).post(`/api/v1/admin/email-outbox/${randomUUID()}/resend`)
         .set({ Authorization: `Bearer ${ok.body.accessToken}` }).send({ reason: 'after step-up' }).expect(503);
       expect(resend.body.error.code).toBe('email_delivery_unavailable');
+    });
+  });
+
+  describe('recipe reports and hidden recipes (ch.131)', () => {
+    it('an account reports a recipe once; an admin hides it with step-up and the reporter sees the reply', async () => {
+      const server = app.getHttpServer();
+      const ml = app.get(MlClientService, { strict: false });
+      const getRecipe = jest.spyOn(ml, 'getRecipe').mockResolvedValue({ id: 42, name: 'Lentil soup' } as never);
+      try {
+        await request(server).post('/api/v1/recipes/42/reports').send({ category: 'photo' }).expect(401);
+        const user = bearer(USER, 'user');
+        await request(server).post('/api/v1/recipes/42/reports').set(user).send({ category: 'other' }).expect(400);
+        await request(server).post('/api/v1/recipes/42/reports').set(user).send({ category: 'other', message: ' ab ' }).expect(400);
+        await request(server).post('/api/v1/recipes/42/reports').set(user).send({ category: 'photo', message: 'x'.repeat(1001) }).expect(400);
+        await request(server).post('/api/v1/recipes/42/reports').set(user).send({ category: 'smell' }).expect(400);
+        const made = await request(server).post('/api/v1/recipes/42/reports').set(user)
+          .send({ category: 'photo', message: 'The photo is a cake' }).expect(201);
+        expect(made.body).toMatchObject({ recipeId: 42, recipeName: 'Lentil soup', status: 'open', reply: null });
+        const twice = await request(server).post('/api/v1/recipes/42/reports').set(user).send({ category: 'photo' }).expect(409);
+        expect(twice.body.error.code).toBe('report_already_open');
+        expect((await request(server).get('/api/v1/recipes/42/reports/mine').set(user).expect(200)).body.report.id).toBe(made.body.id);
+
+        await request(server).get('/api/v1/admin/recipe-reports').set(user).expect(403);
+        const queue = await request(server).get('/api/v1/admin/recipe-reports').set(bearer(ADMIN, 'admin')).expect(200);
+        expect(queue.body).toMatchObject({ total: 1, open: 1 });
+        expect(queue.body.items[0]).toMatchObject({ reporter: 'account', openForRecipe: 1, hiddenNow: false });
+        expect(JSON.stringify(queue.body)).not.toContain(USER);
+
+        const url = `/api/v1/admin/recipe-reports/${made.body.id}/resolve`;
+        const noStep = await request(server).post(url).set(bearer(ADMIN, 'admin'))
+          .send({ status: 'resolved', hideRecipe: true, reason: 'Wrong photo' }).expect(403);
+        expect(noStep.body.error.code).toBe('step_up_required');
+        const done = await request(server).post(url).set(stepped(ADMIN, 'admin'))
+          .send({ status: 'resolved', hideRecipe: true, reason: 'Wrong photo', reply: 'We hid it, thank you.' }).expect(200);
+        expect(done.body).toMatchObject({ status: 'resolved', recipeHidden: true, hiddenNow: true, reply: 'We hid it, thank you.' });
+        await request(server).post(url).set(stepped(ADMIN, 'admin')).send({ status: 'resolved', reason: 'again' }).expect(409);
+
+        const mine = await request(server).get('/api/v1/me/recipe-reports').set(user).expect(200);
+        expect(mine.body.items[0]).toMatchObject({ status: 'resolved', recipeHidden: true, reply: 'We hid it, thank you.' });
+        expect(mine.body.items[0]).not.toHaveProperty('resolvedBy');
+
+        const list = await request(server).get('/api/v1/admin/hidden-recipes').set(bearer(ADMIN, 'admin')).expect(200);
+        expect(list.body).toMatchObject({ total: 1, max: 1000, items: [{ recipeId: 42, recipeName: 'Lentil soup', reason: 'Wrong photo' }] });
+        const again = await request(server).post('/api/v1/admin/hidden-recipes/42').set(stepped(ADMIN, 'admin')).send({ reason: 'twice' }).expect(409);
+        expect(again.body.error.code).toBe('recipe_already_hidden');
+        await request(server).post('/api/v1/admin/hidden-recipes/42/unhide').set(bearer(ADMIN, 'admin')).send({ reason: 'fixed' }).expect(403);
+        await request(server).post('/api/v1/admin/hidden-recipes/42/unhide').set(stepped(ADMIN, 'admin')).send({ reason: 'fixed' }).expect(204);
+        const gone = await request(server).post('/api/v1/admin/hidden-recipes/42/unhide').set(stepped(ADMIN, 'admin')).send({ reason: 'fixed' }).expect(404);
+        expect(gone.body.error.code).toBe('recipe_not_hidden');
+        const events = prismaMock.auditEvent.create.mock.calls.map((call: any[]) => call[0].data.eventType);
+        expect(events).toEqual(expect.arrayContaining(['admin.recipe_hidden', 'admin.recipe_report_resolved', 'admin.recipe_unhidden']));
+      } finally {
+        getRecipe.mockRestore();
+      }
+    });
+  });
+
+  describe('support questions (ch.132)', () => {
+    it('an account asks, an admin answers with step-up without learning who asked, the account replies and closes', async () => {
+      const server = app.getHttpServer();
+      const user = bearer(USER, 'user');
+      const ask = { subject: 'Plan too salty', category: 'meal_plans', message: 'Why so much sodium?' };
+      await request(server).post('/api/v1/support').send(ask).expect(401);
+      const bad = await request(server).post('/api/v1/support').set(user)
+        .send({ ...ask, message: 'hi', category: 'billing', subject: '' }).expect(400);
+      expect(bad.body.error.details.map((d: { field: string }) => d.field).sort()).toEqual(['category', 'message', 'subject']);
+      const made = await request(server).post('/api/v1/support').set(user).send({ ...ask, email: 'kept.nowhere@example.com' }).expect(201);
+      expect(made.body).toMatchObject({ subject: 'Plan too salty', status: 'open', answerByEmail: false, messageCount: 1 });
+      expect(tickets[0].contactEmail).toBeNull();
+      const list = await request(server).get('/api/v1/support').set(user).expect(200);
+      expect(list.body).toMatchObject({ total: 1, open: 1, maxOpen: 3 });
+      // Someone else's question does not exist for them.
+      const other = await request(server).get(`/api/v1/support/${made.body.id}`).set(bearer(randomUUID(), 'user')).expect(404);
+      expect(other.body.error.code).toBe('support_ticket_not_found');
+
+      await request(server).get('/api/v1/admin/support').set(user).expect(403);
+      const queue = await request(server).get('/api/v1/admin/support').set(bearer(ADMIN, 'admin')).expect(200);
+      expect(queue.body).toMatchObject({ total: 1, open: 1, items: [{ asker: 'account', language: 'en' }] });
+      expect(JSON.stringify(queue.body)).not.toContain(USER);
+      const url = `/api/v1/admin/support/${made.body.id}/reply`;
+      const noStep = await request(server).post(url).set(bearer(ADMIN, 'admin')).send({ message: 'Pick low sodium' }).expect(403);
+      expect(noStep.body.error.code).toBe('step_up_required');
+      const answered = await request(server).post(url).set(stepped(ADMIN, 'admin')).send({ message: 'Pick low sodium' }).expect(200);
+      expect(answered.body).toMatchObject({ status: 'answered', asker: 'account' });
+      expect(JSON.stringify(answered.body)).not.toContain(USER);
+
+      const seen = await request(server).get(`/api/v1/support/${made.body.id}`).set(user).expect(200);
+      expect(seen.body.messages.map((m: { author: string }) => m.author)).toEqual(['person', 'admin']);
+      expect(JSON.stringify(seen.body)).not.toContain(ADMIN);
+      const back = await request(server).post(`/api/v1/support/${made.body.id}/messages`).set(user).send({ message: 'Still salty' }).expect(200);
+      expect(back.body.status).toBe('open');
+      const closed = await request(server).post(`/api/v1/support/${made.body.id}/close`).set(user).expect(200);
+      expect(closed.body).toMatchObject({ status: 'closed', closedBy: 'person' });
+      const late = await request(server).post(`/api/v1/support/${made.body.id}/messages`).set(user).send({ message: 'One more' }).expect(409);
+      expect(late.body.error.code).toBe('support_ticket_closed');
+      const events = prismaMock.auditEvent.create.mock.calls.map((call: any[]) => call[0].data)
+        .filter((data: Report) => data.eventType === 'admin.support_replied');
+      expect(events).toHaveLength(1);
+      expect(events[0].targetUserId).toBeNull();
+    });
+
+    it('an admin closes with a reason; three open questions at most', async () => {
+      const server = app.getHttpServer();
+      const me = randomUUID();
+      const user = bearer(me, 'user');
+      const ask = { subject: 'Question', category: 'other', message: 'Something to ask' };
+      const ids: string[] = [];
+      for (let i = 0; i < 3; i += 1) ids.push((await request(server).post('/api/v1/support').set(user).send(ask).expect(201)).body.id);
+      const full = await request(server).post('/api/v1/support').set(user).send(ask).expect(409);
+      expect(full.body.error).toMatchObject({ code: 'support_too_many_open', details: { max: 3 } });
+      const url = `/api/v1/admin/support/${ids[0]}/close`;
+      const noReason = await request(server).post(url).set(stepped(ADMIN, 'admin')).send({}).expect(400);
+      expect(noReason.body.error.details.map((d: { field: string }) => d.field)).toEqual(['reason']);
+      await request(server).post(url).set(stepped(ADMIN, 'admin')).send({ reason: 'Duplicate' }).expect(200);
+      await request(server).post('/api/v1/support').set(user).send(ask).expect(201);
+    });
+  });
+
+  describe('notifications and announcements (ch.133)', () => {
+    it('an answered account question becomes an unread notice; guests have no bell; reading clears it', async () => {
+      const server = app.getHttpServer();
+      const me = randomUUID();
+      const user = bearer(me, 'user');
+      const made = await request(server).post('/api/v1/support').set(user)
+        .send({ subject: 'Bell test', category: 'other', message: 'Will I be told?' }).expect(201);
+      await request(server).post(`/api/v1/admin/support/${made.body.id}/reply`).set(stepped(ADMIN, 'admin')).send({ message: 'Yes' }).expect(200);
+      await request(server).get('/api/v1/notifications/unread').expect(401);
+      const count = await request(server).get('/api/v1/notifications/unread').set(user).expect(200);
+      expect(count.body).toEqual({ unread: 1 });
+      const list = await request(server).get('/api/v1/notifications').set(user).expect(200);
+      expect(list.body.items).toEqual([expect.objectContaining({ kind: 'support_answered', refId: made.body.id, title: 'Bell test', read: false })]);
+      expect(JSON.stringify(list.body)).not.toContain(ADMIN);
+      // Someone else sees nothing of it, and cannot mark it read.
+      const stranger = bearer(randomUUID(), 'user');
+      expect((await request(server).get('/api/v1/notifications').set(stranger).expect(200)).body.total).toBe(0);
+      await request(server).post('/api/v1/notifications/read').set(stranger).send({ notificationIds: [list.body.items[0].id] }).expect(200);
+      expect((await request(server).get('/api/v1/notifications/unread').set(user).expect(200)).body.unread).toBe(1);
+      const bad = await request(server).post('/api/v1/notifications/read').set(user).send({ notificationIds: ['nope'] }).expect(400);
+      expect(bad.body.error.details.map((d: { field: string }) => d.field)).toEqual(['notificationIds']);
+      const read = await request(server).post('/api/v1/notifications/read').set(user).send({ notificationIds: [list.body.items[0].id] }).expect(200);
+      expect(read.body).toEqual({ unread: 0 });
+    });
+
+    it('an announcement needs step-up and a reason, reaches every account until withdrawn, at most 5 at once', async () => {
+      const server = app.getHttpServer();
+      const user = bearer(randomUUID(), 'user');
+      const body = { titleEn: 'Maintenance', bodyEn: 'Down at 9', titleVi: 'Bảo trì', bodyVi: 'Tạm dừng lúc 9 giờ', days: 3, reason: 'Server move' };
+      await request(server).post('/api/v1/admin/announcements').set(user).send(body).expect(403);
+      const noStep = await request(server).post('/api/v1/admin/announcements').set(bearer(ADMIN, 'admin')).send(body).expect(403);
+      expect(noStep.body.error.code).toBe('step_up_required');
+      const bad = await request(server).post('/api/v1/admin/announcements').set(stepped(ADMIN, 'admin'))
+        .send({ ...body, days: 31, reason: '', titleVi: ' ' }).expect(400);
+      expect(bad.body.error.details.map((d: { field: string }) => d.field).sort()).toEqual(['days', 'reason', 'titleVi']);
+      const made = await request(server).post('/api/v1/admin/announcements').set(stepped(ADMIN, 'admin')).send(body).expect(201);
+      expect(made.body).toMatchObject({ state: 'active', titleVi: 'Bảo trì' });
+      const seen = await request(server).get('/api/v1/notifications').set(user).expect(200);
+      expect(seen.body.announcements).toEqual([expect.objectContaining({ id: made.body.id, read: false })]);
+      expect(JSON.stringify(seen.body)).not.toContain(ADMIN);
+      expect((await request(server).post('/api/v1/notifications/read-all').set(user).expect(200)).body.unread).toBe(0);
+      for (let i = 0; i < 4; i += 1) await request(server).post('/api/v1/admin/announcements').set(stepped(ADMIN, 'admin')).send(body).expect(201);
+      const full = await request(server).post('/api/v1/admin/announcements').set(stepped(ADMIN, 'admin')).send(body).expect(409);
+      expect(full.body.error).toMatchObject({ code: 'too_many_announcements', details: { max: 5 } });
+      const url = `/api/v1/admin/announcements/${made.body.id}/withdraw`;
+      await request(server).post(url).set(bearer(ADMIN, 'admin')).send({ reason: 'Done early' }).expect(403);
+      const gone = await request(server).post(url).set(stepped(ADMIN, 'admin')).send({ reason: 'Done early' }).expect(200);
+      expect(gone.body.state).toBe('withdrawn');
+      const again = await request(server).post(url).set(stepped(ADMIN, 'admin')).send({ reason: 'Again' }).expect(409);
+      expect(again.body.error.code).toBe('announcement_not_active');
+      await request(server).post(`/api/v1/admin/announcements/${randomUUID()}/withdraw`).set(stepped(ADMIN, 'admin')).send({ reason: 'x x x' }).expect(404);
+      const after = await request(server).get('/api/v1/notifications').set(user).expect(200);
+      expect(after.body.announcements.map((a: { id: string }) => a.id)).not.toContain(made.body.id);
+      const events = prismaMock.auditEvent.create.mock.calls.map((call: any[]) => call[0].data)
+        .filter((data: Report) => data.eventType.startsWith('admin.announcement_'));
+      expect(events.map((e: Report) => e.eventType)).toEqual([...Array(5).fill('admin.announcement_published'), 'admin.announcement_withdrawn']);
+      expect(events.every((e: Report) => e.targetUserId === null && e.metadata.reason)).toBe(true);
     });
   });
 });

@@ -157,6 +157,11 @@ export class MealPlanItemDto {
 
   @ApiProperty({ nullable: true, type: Number })
   score!: number | null;
+
+  @ApiProperty({
+    description: 'Ch.131: an administrator hid this recipe after a report. The saved plan keeps it; swapping is offered.',
+  })
+  hiddenByAdmin!: boolean;
 }
 
 export class SetServingsDto {
@@ -910,11 +915,11 @@ export class ReplacedDishDto {
   @ApiProperty() from!: string;
   @ApiProperty() to!: string;
   @ApiProperty({
-    enum: ['restrictions', 'blocked', 'condition', 'unavailable', 'targets'],
+    enum: ['restrictions', 'blocked', 'condition', 'unavailable', 'targets', 'hidden'],
     description: 'restrictions: diet, excluded ingredients or cooking time of now; blocked: not suggested or rated '
       + '1-2 stars; unavailable: no longer in the catalogue; targets: its day could not meet today\'s targets with it.',
   })
-  reason!: 'restrictions' | 'blocked' | 'condition' | 'unavailable' | 'targets';
+  reason!: 'restrictions' | 'blocked' | 'condition' | 'unavailable' | 'targets' | 'hidden';
 }
 
 export class ReusedMealPlanDto {
@@ -924,7 +929,7 @@ export class ReusedMealPlanDto {
   @ApiProperty({ type: [ReplacedDishDto] }) replaced!: ReplacedDishDto[];
 }
 
-export const PLACEMENT_REFUSALS = ['in_plan', 'blocked', 'no_calories', 'not_a_meal', 'restrictions'] as const;
+export const PLACEMENT_REFUSALS = ['in_plan', 'blocked', 'hidden', 'no_calories', 'not_a_meal', 'restrictions'] as const;
 export type PlacementRefusal = (typeof PLACEMENT_REFUSALS)[number];
 
 /** Ch.125: GET /meal-plans/:id/places. */

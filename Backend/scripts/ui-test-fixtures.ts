@@ -8,6 +8,7 @@
  *   exists <email>                (ch.43) print {email, exists}
  *   state <email>                 print sessions by revoke reason + audit event types of one account
  *   cleanup <run> [guestId ...]   delete demo.user.<run>* / demo.admin.<run>* and the given guest sessions
+ *                                 (ch.131: and the recipes those admins hid)
  *   dead-letter <email>           (ch.42) create an UNVERIFIED demo user whose verification e-mail is a
  *                                 dead_letter outbox row (smtp_550, payload purged, as the worker leaves
  *                                 it); print {email, password, outboxId}
@@ -101,18 +102,37 @@ async function main() {
       const run = (args[0] ?? '').toLowerCase();
       if (!RUN.test(run)) throw new Error('bad run id');
       const guestIds = args.slice(1).filter((g) => /^[0-9a-f-]{36}$/i.test(g));
-      const g = guestIds.length ? await prisma.guestSession.deleteMany({ where: { id: { in: guestIds } } }) : { count: 0 };
       const users = await prisma.user.findMany({
         where: { OR: [{ emailNormalized: { startsWith: `demo.user.${run}` } }, { emailNormalized: { startsWith: `demo.admin.${run}` } }] },
         select: { id: true, emailNormalized: true },
       });
       const ids = users.filter((u) => DEMO.test(u.emailNormalized)).map((u) => u.id);
+      // Ch.132: guest questions of this run. Account questions go with the account (cascade). A guest
+      // question is found by its session, by a demo.guest.<run> address while open, or by the
+      // ticket id in the audit event of a demo administrator who answered or closed it.
+      const handled = await prisma.auditEvent.findMany({
+        where: { actorUserId: { in: ids }, eventType: { in: ['admin.support_replied', 'admin.support_closed'] } },
+        select: { metadata: true },
+      });
+      const handledIds = handled.map((e) => (e.metadata as { ticketId?: unknown } | null)?.ticketId)
+        .filter((id): id is string => typeof id === 'string');
+      const q = await prisma.supportTicket.deleteMany({
+        where: {
+          userId: null,
+          OR: [{ id: { in: handledIds } }, { guestSessionId: { in: guestIds } }, { contactEmail: { startsWith: `demo.guest.${run}` } }],
+        },
+      });
+      const g = guestIds.length ? await prisma.guestSession.deleteMany({ where: { id: { in: guestIds } } }) : { count: 0 };
       await prisma.$transaction([
         prisma.auditEvent.deleteMany({ where: { OR: [{ targetUserId: { in: ids } }, { actorUserId: { in: ids } }] } }),
+        // Ch.131: a recipe a demo admin hid and the test did not unhide (hidden_by has no foreign key).
+        prisma.hiddenRecipe.deleteMany({ where: { hiddenBy: { in: ids } } }),
+        // Ch.133: announcements a demo admin published (created_by has no foreign key); reads go with them.
+        prisma.announcement.deleteMany({ where: { createdBy: { in: ids } } }),
         prisma.mealPlan.deleteMany({ where: { userId: { in: ids } } }),
         prisma.user.deleteMany({ where: { id: { in: ids } } }),
       ]);
-      console.log(JSON.stringify({ guestSessions: g.count, users: ids.length }));
+      console.log(JSON.stringify({ guestSessions: g.count, users: ids.length, guestQuestions: q.count }));
     } else if (command === 'dead-letter') {
       const email = demoEmail(args[0]);
       if (!email.startsWith('demo.user.')) throw new Error('dead-letter email must start with demo.user.');

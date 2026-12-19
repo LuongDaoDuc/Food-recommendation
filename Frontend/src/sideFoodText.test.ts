@@ -17,7 +17,7 @@ describe('side food text (ch.117)', () => {
   it('lists every side food name and portion of the Backend, and only those', () => {
     expect(new Set(SIDE_FOOD_NAMES)).toEqual(field('name'));
     expect(new Set(SIDE_FOOD_PORTIONS)).toEqual(field('portion'));
-    expect(SIDE_FOOD_NAMES).toHaveLength(95);
+    expect(SIDE_FOOD_NAMES).toHaveLength(100);
   });
 
   it('has a Vietnamese text for each, keeping the numbers', () => {

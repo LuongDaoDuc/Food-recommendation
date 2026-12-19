@@ -9,7 +9,7 @@ describe('RecommendationsService seeds (ch.57)', () => {
       profileRecommendations: jest.fn(async () => []),
     };
     const profiles = { preferenceFilters: jest.fn(async () => ({})) };
-    const ratings = { history: jest.fn(async () => ({ liked, disliked: [2001], rated })) };
+    const ratings = { history: jest.fn(async () => ({ liked, disliked: [2001], blockedNames: new Set(), rated })) };
     const service = new RecommendationsService(ml as any, profiles as any, ratings as any);
 
     const result = await service.forUser('user-1', {} as any);
@@ -40,7 +40,7 @@ describe('RecommendationsService calorie target (ch.58 #2)', () => {
         return { targetDailyCalories: health!.targetDailyCalories };
       }),
     };
-    const ratings = { history: jest.fn(async () => ({ liked, disliked: [], rated: liked })) };
+    const ratings = { history: jest.fn(async () => ({ liked, disliked: [], blockedNames: new Set(), rated: liked })) };
     return { ml, profiles, service: new RecommendationsService(ml as any, profiles as any, ratings as any) };
   };
 

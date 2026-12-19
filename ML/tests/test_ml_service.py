@@ -712,6 +712,53 @@ class EngineTests(unittest.TestCase):
         plain = [item['id'] for item in self.engine.profile_recommendations(request)]
         self.assertEqual(plain, [item['id'] for item in self.engine.profile_recommendations({'limit': 3})])
 
+    def test_potassium_limit_and_fibre_minimum_per_1000_kcal(self):
+        # ch.129: only trusted recipes with a figure pass, and only with a limit may a list be longer than 200.
+        from recommendation.recipe_extras import MICRONUTRIENT_COLUMNS, RecipeExtras
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, 'micros.sqlite')
+        columns = ['sodium_mg'] + [column for column, _ in MICRONUTRIENT_COLUMNS]
+        potassium = columns.index(next(column for column, key in MICRONUTRIENT_COLUMNS if key == 'potassium'))
+        db = sqlite3.connect(path)
+        db.execute('CREATE TABLE micros (id INTEGER PRIMARY KEY, trusted INTEGER, used_keys INTEGER, '
+                   'unmatched_lines INTEGER, method TEXT, {})'.format(', '.join(c + ' REAL' for c in columns)))
+        marks = ', '.join('?' * (5 + len(columns)))
+        # calories = 200 + 15 * id, so recipe 4 has 260 kcal and recipe 8 has 320.
+        for recipe_id, (trusted, amount) in {4: (1, 130.0), 8: (1, 640.0), 10: (0, 10.0), 14: (1, None)}.items():
+            values = [None] * len(columns)
+            values[potassium] = amount
+            db.execute('INSERT INTO micros VALUES ({})'.format(marks), [recipe_id, trusted, 9, 0, None] + values)
+        db.commit()
+        db.close()
+        extras = RecipeExtras(micronutrients_path=path)
+        self.addCleanup(extras._micros.close)
+        cache = build_cache()
+        cache['recipe_extras'] = extras
+        engine = RecommendationEngine(cache)
+
+        def ids(**payload):
+            return {item['id'] for item in engine.profile_recommendations(dict({'limit': 20}, **payload))}
+
+        self.assertEqual(ids(maxPotassiumMgPer1000Kcal=500), {4})
+        self.assertEqual(ids(maxPotassiumMgPer1000Kcal=499), set())
+        self.assertEqual(ids(maxPotassiumMgPer1000Kcal=2000), {4, 8})
+        every = ids(limit=200)
+        for minimum in (1, 10, 30):
+            found = ids(limit=200, minFiberGPer1000Kcal=minimum)
+            self.assertEqual(found, {
+                recipe_id for recipe_id in every
+                for nutrition in [engine.recipe_summary(recipe_id)['nutrition']]
+                if nutrition and nutrition['fiberG'] is not None
+                and nutrition['fiberG'] * 1000 >= minimum * engine.recipe_summary(recipe_id)['calories']})
+        for bad in (0, -1, True, 'x'):
+            for key in ('maxPotassiumMgPer1000Kcal', 'minFiberGPer1000Kcal'):
+                with self.assertRaises(EngineInputError):
+                    ids(**{key: bad})
+        with self.assertRaises(EngineInputError):
+            ids(limit=201)
+        self.assertEqual(self.engine.profile_recommendations({'limit': 5, 'maxPotassiumMgPer1000Kcal': 500}), [])
+
     def test_svd_strategy_also_uses_the_calorie_target(self):
         # ch.71: only blend_rrf used targetCaloriesPerMeal before.
         from recipe_app.config import CONFIG
@@ -1221,6 +1268,50 @@ class EngineTests(unittest.TestCase):
         self.assertTrue({9, 10, 11, 14, 19, 20}.isdisjoint(both))
         self.assertIn(12, both)
         self.assertLessEqual(len(engine._exclusion_cache), 64)
+
+    def test_only_recipe_ids_checks_dishes_against_every_filter(self):
+        ask = lambda **more: {i['id'] for i in self.engine.profile_recommendations(
+            {'limit': 5, 'onlyRecipeIds': [3, 5, 7, 999], **more})}
+        self.assertEqual(ask(), {3, 5, 7})
+        self.assertEqual(ask(dietary=['vegetarian']), {5, 7})
+        self.assertEqual(ask(excludedIngredients=['peanut']), {3, 7})
+        self.assertEqual(ask(maxCookMinutes=14), {3})
+        self.assertEqual(ask(onlyRecipeIds=[]), set())   # not "no limit"
+        with self.assertRaises(EngineInputError):
+            ask(onlyRecipeIds=['3'])
+
+    def test_recipes_by_ingredients_at_hand(self):
+        answer = self.engine.recipes_by_ingredients({'ingredients': ['Rice', 'beans', 'unicorn'], 'limit': 50})
+        self.assertEqual(answer['unknown'], ['unicorn'])
+        self.assertEqual(answer['withAll'], 0)
+        self.assertEqual(answer['total'], 20)
+        first = answer['items'][0]
+        self.assertEqual((first['matchedTerms'], first['atHand'], first['toBuy']), (2, ['beans', 'rice'], []))
+        last = answer['items'][-1]
+        self.assertEqual((last['matchedTerms'], last['toBuy']), (1, ['peanut']))
+        # Salt is never missing; the most rated of equal recipes comes first.
+        soups = self.engine.recipes_by_ingredients({'ingredients': ['chicken'], 'limit': 3})
+        self.assertEqual((soups['total'], soups['withAll']), (10, 10))
+        self.assertEqual(soups['items'][0]['toBuy'], [])
+        self.assertEqual([i['id'] % 7 for i in soups['items']], [6, 6, 5])
+        second = self.engine.recipes_by_ingredients({'ingredients': ['chicken'], 'limit': 3, 'offset': 3})
+        self.assertTrue({i['id'] for i in soups['items']}.isdisjoint({i['id'] for i in second['items']}))
+        for bad in ({}, {'ingredients': []}, {'ingredients': ['x'] * 16}, {'ingredients': ['rice'], 'offset': -1}):
+            with self.assertRaises(EngineInputError):
+                self.engine.recipes_by_ingredients(bad)
+
+    def test_a_food_is_not_what_is_made_from_it(self):
+        from recommendation.pantry import term_matches
+        for term, name in (('egg', 'eggs'), ('eggs', 'egg'), ('chicken', 'boneless chicken breasts'),
+                           ('lemon', 'lemon juice'), ('tomato sauce', 'tomato sauce'), ('milk', 'skim milk'),
+                           ('peanut butter', 'creamy peanut butter'), ('coconut milk', 'coconut milk'),
+                           ('butter', 'unsalted butter'), ('soy sauce', 'low sodium soy sauce')):
+            self.assertTrue(term_matches(term, name), (term, name))
+        for term, name in (('egg', 'eggplant'), ('egg', 'egg noodles'), ('tomato', 'tomato paste'),
+                           ('chicken', 'chicken broth'), ('milk', 'coconut milk'), ('butter', 'peanut butter'),
+                           ('cream', 'cream cheese'), ('garlic', 'garlic powder'), ('rice', 'rice vinegar'),
+                           ('milk', 'buttermilk'), ('tomato', 'potato'), ('tomato', 'tomato juice')):
+            self.assertFalse(term_matches(term, name), (term, name))
 
     def test_exclusion_lists_never_skip_the_ingredient_itself(self):
         from recommendation.ingredient_exclusion import _COMPILED

@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ArrayUnique, IsArray, IsIn, IsInt, IsNumber, IsOptional, Max, Min } from 'class-validator';
-import { HEALTH_CONDITIONS, HealthCondition } from '../health-conditions';
+import { HEALTH_CONDITIONS, HealthCondition, POTASSIUM_LIMIT_MG } from '../health-conditions';
 import {
   ACTIVITY_LEVELS,
   ActivityLevel,
@@ -57,7 +57,7 @@ export class HealthInputDto {
     enum: HEALTH_CONDITIONS,
     isArray: true,
     description:
-      'Ch.122: health conditions. Some change the daily targets or the dishes, the others only add a note '
+      'Ch.122: health conditions. Each changes the daily targets or the dishes of a plan; no plan is made with ckd_dialysis '
       + '(health-conditions.ts). Left out on /me/health-profile: the stored list is kept. Not medical advice.',
   })
   @IsOptional()
@@ -65,4 +65,16 @@ export class HealthInputDto {
   @ArrayUnique()
   @IsIn(HEALTH_CONDITIONS, { each: true })
   conditions?: HealthCondition[];
+
+  @ApiPropertyOptional({
+    type: 'integer', nullable: true, minimum: POTASSIUM_LIMIT_MG.min, maximum: POTASSIUM_LIMIT_MG.max, example: 2000,
+    description:
+      'Ch.129: the most potassium a day (mg) the person was told by a doctor; used only with ckd_limit_potassium. '
+      + 'null = no amount. Left out on /me/health-profile: the stored amount is kept.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(POTASSIUM_LIMIT_MG.min)
+  @Max(POTASSIUM_LIMIT_MG.max)
+  potassiumLimitMg?: number | null;
 }

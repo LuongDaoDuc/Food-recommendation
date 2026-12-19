@@ -1,27 +1,19 @@
 import { FormEvent, useState } from 'react';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
 import { setSession } from '../api/client';
 import { flash } from '../flash';
-import { authApi, recipeApi } from '../api/endpoints';
+import { authApi } from '../api/endpoints';
 import { PageTitle } from '../pageTitle';
-import { Pager, usePage } from '../paging';
 import { t } from '../i18n';
 import { passwordHint, PasswordField } from '../passwordField';
-import { dateTime, ErrorBox, kcal, label } from '../ui';
+import { dateTime, ErrorBox, label } from '../ui';
 
 export const ACCOUNT_DELETED_NOTICE = 'Your account and all of its data have been deleted.';
 
 export function AccountPage() {
   const navigate = useNavigate();
   const me = useQuery({ queryKey: ['me'], queryFn: authApi.me });
-  // The page is in the address, so Back from a recipe returns to the same page.
-  const [page, go] = usePage();
-  const ratings = useQuery({
-    queryKey: ['my-ratings', page],
-    queryFn: () => recipeApi.myRatings(page),
-    placeholderData: keepPreviousData,
-  });
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const change = useMutation({
@@ -51,23 +43,13 @@ export function AccountPage() {
       </form>
       <Devices />
       <div className="card">
-        <h2>{t('Recipes you have rated')}</h2>
-        <ErrorBox error={ratings.error} />
-        {ratings.data?.total === 0 && <p className="muted">{t('None yet. Rate recipes on a recipe page.')}</p>}
-        <table className="table">
-          <tbody>
-            {ratings.data?.items.map((r) => (
-              <tr key={r.recipeId}>
-                <td><Link to={`/recipes/${r.recipeId}`}>{r.recipeName ?? `#${r.recipeId}`}</Link></td>
-                <td>{'★'.repeat(r.rating)}</td>
-                <td>{label(r.category)}</td>
-                <td>{kcal(r.calories)}</td>
-                <td className="muted">{dateTime(r.updatedAt)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <Pager name={t('Rating pages')} page={page} data={ratings.data} busy={ratings.isFetching} go={go} />
+        <h2>{t('Your recipes')}</h2>
+        <p>{t('The recipes you rated, saved or do not want suggested are with the other recipes.')}</p>
+        <p className="links">
+          <Link to="/recipes/rated">{t('Rated recipes')}</Link>
+          <Link to="/recipes/saved">{t('Saved recipes')}</Link>
+          <Link to="/recipes/not-suggested">{t('Recipes not suggested')}</Link>
+        </p>
       </div>
       <DeleteAccount />
     </section>
@@ -164,7 +146,7 @@ function DeleteAccount() {
     <form className="card narrow" onSubmit={submit} aria-labelledby="delete-title">
       <h2 id="delete-title" className="error">{t('Delete account')}</h2>
       <p className="small">
-        {t('Permanently deletes your account, health profile, preferences, meal plans and recipe ratings. This cannot be undone. All devices will be signed out. Security logs are kept but no longer linked to the account.')}
+        {t('Permanently deletes your account, health profile, preferences, meal plans, ratings, saved recipes and notes. This cannot be undone. All devices will be signed out. Security logs are kept but no longer linked to the account.')}
       </p>
       <PasswordField label={t('Current password')} autoComplete="current-password" value={password} onChange={setPassword} />
       <label className="small">

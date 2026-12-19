@@ -68,9 +68,13 @@ const mlMock = {
     const target = payload.targetCaloriesPerMeal;
     return catalogue
       .filter((r) => !excluded.has(r.id))
+      .filter((r) => !payload.onlyRecipeIds || payload.onlyRecipeIds.includes(r.id))
       .filter((r) => !payload.categories || payload.categories.includes(r.category ?? ''))
       .filter((r) => !(payload.dietary ?? []).includes('vegetarian') || r.dietary.vegetarian)
       .filter((r) => !(payload.excludedIngredients ?? []).some((x) => r.ingredients.includes(x)))
+      .filter((r) => !payload.maxPotassiumMgPer1000Kcal
+        || ((r.estimatedMicronutrients?.perServing.potassium ?? Infinity) * 1000) / r.calories! <= payload.maxPotassiumMgPer1000Kcal)
+      .filter((r) => !payload.minFiberGPer1000Kcal || ((r.nutrition?.fiberG ?? 0) * 1000) / r.calories! >= payload.minFiberGPer1000Kcal)
       .sort((a, b) =>
         target === undefined
           ? b.ratingsCount - a.ratingsCount
@@ -83,6 +87,10 @@ const mlMock = {
     const excluded = new Set([...(payload.ratedRecipeIds ?? []), ...payload.seedRecipeIds]);
     return catalogue.filter((r) => !excluded.has(r.id)).slice(0, payload.limit);
   }),
+  recipesByIngredients: jest.fn(async (_ingredients: string[], _limit: number, _offset: number) => ({
+    items: [{ ...catalogue[0], matchedTerms: 1, atHand: ['egg'], toBuy: ['flour'], unlistedIngredients: 0 }],
+    total: 1, withAll: 0, unknown: ['rice'],
+  })),
   assertAvailable() {
     if (!mlMock.available) throw new ServiceUnavailableException();
   },
@@ -98,6 +106,32 @@ const db = {
   ratings: [] as Row[],
   plans: [] as Row[],
   items: [] as Row[],
+  marks: [] as Row[],
+  notes: [] as Row[],
+};
+
+/** A table whose key is (userId, recipeId): saved/blocked recipes and notes (ch.124). */
+const perRecipeTable = (table: 'marks' | 'notes') => {
+  const matches = (row: Row, where: Row) => row.userId === where.userId
+    && (where.recipeId === undefined || (where.recipeId.in ? where.recipeId.in.includes(row.recipeId) : row.recipeId === where.recipeId))
+    && (where.kind === undefined || row.kind === where.kind);
+  return {
+    findUnique: jest.fn(async ({ where }: Row) => db[table].find((row) => matches(row, where.userId_recipeId)) ?? null),
+    findMany: jest.fn(async ({ where }: Row) => db[table].filter((row) => matches(row, where))),
+    count: jest.fn(async ({ where }: Row) => db[table].filter((row) => matches(row, where)).length),
+    upsert: jest.fn(async ({ where, create, update }: Row) => {
+      const existing = db[table].find((row) => matches(row, where.userId_recipeId));
+      if (existing) return Object.assign(existing, update);
+      const row = { createdAt: new Date(), ...create };
+      db[table].push(row);
+      return row;
+    }),
+    deleteMany: jest.fn(async ({ where }: Row) => {
+      const before = db[table].length;
+      db[table] = db[table].filter((row) => !matches(row, where));
+      return { count: before - db[table].length };
+    }),
+  };
 };
 
 function stamp<T extends Row>(row: T, existing?: Row): T {
@@ -207,6 +241,8 @@ const prismaMock = {
       return row;
     }),
   },
+  userRecipeMark: perRecipeTable('marks'),
+  userRecipeNote: perRecipeTable('notes'),
   recipeRating: {
     upsert: jest.fn(async ({ where, create, update }: Row) => {
       const key = where.userId_recipeId;
@@ -227,10 +263,10 @@ const prismaMock = {
     }),
     count: jest.fn(async ({ where }: Row) => db.ratings.filter((r) => r.userId === where.userId).length),
     /** Sorts by the requested columns (all descending in the code under test), then applies skip/take. */
-    findMany: jest.fn(async ({ where, orderBy, skip = 0, take }: Row) => {
+    findMany: jest.fn(async ({ where, orderBy = [], skip = 0, take }: Row) => {
       const columns = [orderBy].flat().map((o) => Object.keys(o)[0]);
       const rows = db.ratings
-        .filter((r) => r.userId === where.userId)
+        .filter((r) => r.userId === where.userId && (where.rating === undefined || r.rating <= where.rating.lte))
         .sort((a, b) => {
           const column = columns.find((c) => +(a[c] > b[c]) - +(a[c] < b[c]) !== 0);
           return column ? (a[column] < b[column] ? 1 : -1) : 0;
@@ -259,13 +295,14 @@ const prismaMock = {
       return { ...row, items: created };
     }),
     // Newest first, ties by id, then skip/take (what the list asks PostgreSQL for).
-    findMany: jest.fn(async ({ where, skip = 0, take, select }: Row) =>
+    findMany: jest.fn(async ({ where, skip = 0, take, select, include }: Row) =>
       db.plans
-        .filter((p) => owns(p, where))
+        .filter((p) => owns(p, where)
+          && (where.startDate === undefined || (p.startDate >= where.startDate.gte && p.startDate <= where.startDate.lte)))
         .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1))
         .slice(skip, take === undefined ? undefined : skip + take)
         // select.items (ch.107: dishes of the latest plans)
-        .map((p) => (select?.items ? { ...p, items: db.items.filter((i) => i.mealPlanId === p.id) } : p)),
+        .map((p) => (select?.items || include?.items ? { ...p, items: db.items.filter((i) => i.mealPlanId === p.id) } : p)),
     ),
     count: jest.fn(async ({ where }: Row) => db.plans.filter((p) => owns(p, where)).length),
     // ch.111: side foods of a day chosen again after a swap.
@@ -1336,6 +1373,7 @@ describe('Menu recommendation API (e2e)', () => {
       expect(res.body).toEqual({
         cuisineMatches: null,
         bloodTypeFoods: null,
+        limitedFoods: null,
         // ch.112: needs come from the goals stored with the side foods; this plan has none.
         micronutrientNeeds: null,
         items: [
@@ -1346,7 +1384,7 @@ describe('Menu recommendation API (e2e)', () => {
           dayIndex: 0,
           dishes: 3,
           dishesWithEstimate: 2,
-          sideFoods: 0,
+          sideFoods: 0, potassium: null,
           estimatedFromDishesWithEstimate: Object.fromEntries(ESTIMATED_MICRONUTRIENTS.map((key) =>
             [key, key === 'vitaminD' ? 0 : Math.round(1.5 * servings * 100) / 100])),
         }],
@@ -1449,7 +1487,92 @@ describe('Menu recommendation API (e2e)', () => {
       expect((await put(HEALTH)).body.conditions).toEqual(['hypertension', 'gout']);
       const plan = await server().post('/api/v1/meal-plans').set(user).send({ days: 1 }).expect(201);
       expect(plan.body.healthConditions).toEqual(['hypertension', 'gout']);
+      // Ch.127: what to limit is named under the dishes; without a condition that limits foods there is no list.
+      const photos = await server().get(`/api/v1/meal-plans/${plan.body.id}/photos`).set(user).expect(200);
+      expect(Array.isArray(photos.body.limitedFoods)).toBe(true);
+      const bones = await server().post('/api/v1/meal-plans').set(headers)
+        .send({ days: 1, health: { ...HEALTH, conditions: ['osteoporosis'] }, preferences: {} }).expect(201);
+      const plain = await server().get(`/api/v1/meal-plans/${bones.body.id}/photos`).set(headers).expect(200);
+      expect(plain.body.limitedFoods).toBeNull();
+      mlMock.profileRecommendations.mockClear();
+      const stones = await server().post('/api/v1/meal-plans').set(headers)
+        .send({ days: 1, health: { ...HEALTH, conditions: ['kidney_stones', 'calcium_oxalate_stones'] }, preferences: {} }).expect(201);
+      expect(stones.body.healthConditions).toEqual(['kidney_stones', 'calcium_oxalate_stones']);
+      expect(JSON.stringify(mlMock.profileRecommendations.mock.calls)).toContain('"spinach","rhubarb","sorrel","swiss chard","nuts","wheat bran"');
       expect((await put({ ...HEALTH, conditions: [] })).body).toMatchObject({ conditions: [], macroTargets: { sodiumMaxMg: 2000 } });
+    });
+
+    it('sets protein by the stage of kidney disease, and makes no plan with dialysis (ch.128)', async () => {
+      const server = () => request(app.getHttpServer());
+      const headers = asGuest(await newGuest());
+      const protein = async (...conditions: string[]) => (await server().post('/api/v1/nutrition/calculate')
+        .send({ ...HEALTH, conditions }).expect(200)).body.macroTargets.proteinG;
+      expect(await protein('chronic_kidney_disease', 'ckd_stage_3_5')).toEqual({
+        min: expect.closeTo(0.7 * HEALTH.weightKg, -0.5), max: expect.closeTo(0.8 * HEALTH.weightKg, -0.5),
+      });
+      expect((await protein('chronic_kidney_disease')).max).toBeLessThanOrEqual(Math.round(1.3 * HEALTH.weightKg));
+      mlMock.profileRecommendations.mockClear();
+      const told = await server().post('/api/v1/meal-plans').set(headers).send({
+        days: 1, preferences: {},
+        health: { ...HEALTH, conditions: ['chronic_kidney_disease', 'ckd_limit_potassium', 'ckd_limit_phosphorus'] },
+      }).expect(201);
+      expect(told.body.healthConditions).toEqual(['chronic_kidney_disease', 'ckd_limit_potassium', 'ckd_limit_phosphorus']);
+      const calls = mlMock.profileRecommendations.mock.calls.map(([payload]: any[]) => payload);
+      expect(calls[0].excludedIngredients).toEqual(['dairy', 'nuts']);
+      expect(calls[0].micronutrientRich?.needs).not.toHaveProperty('potassium');
+      mlMock.profileRecommendations.mockClear();
+      const plans = db.plans.length;
+      const refused = await server().post('/api/v1/meal-plans').set(headers)
+        .send({ days: 1, health: { ...HEALTH, conditions: ['chronic_kidney_disease', 'ckd_dialysis'] }, preferences: {} }).expect(422);
+      expect(refused.body.error.code).toBe('dialysis_needs_dietitian');
+      expect(mlMock.profileRecommendations).not.toHaveBeenCalled();
+      expect(db.plans).toHaveLength(plans);
+    });
+
+    it('keeps the days within the potassium a doctor allowed (ch.129)', async () => {
+      const server = () => request(app.getHttpServer());
+      const conditions = ['chronic_kidney_disease', 'ckd_limit_potassium'];
+      // A third of the dishes has little potassium, a third a lot, a third no figure.
+      catalogue.forEach((r, i) => {
+        const block = Math.floor(i / 6) % 3;
+        if (block < 2) {
+          r.estimatedMicronutrients = { source: 'usda_fdc_estimate', perServing: { potassium: r.calories! * (block === 0 ? 0.7 : 4) } } as any;
+        }
+      });
+      try {
+        const headers = asGuest(await newGuest());
+        const create = (health: object) => server().post('/api/v1/meal-plans').set(headers)
+          .send({ days: 2, preferences: {}, health: { ...HEALTH, conditions, ...health } });
+        await create({ potassiumLimitMg: 900 }).expect(400);
+        await create({ potassiumLimitMg: 5001 }).expect(400);
+        const plan = (await create({ potassiumLimitMg: 2000 }).expect(201)).body;
+        expect(plan.potassiumLimitMg).toBe(2000);
+        const days = async () => (await server().get(`/api/v1/meal-plans/${plan.id}/photos`).set(headers).expect(200))
+          .body.micronutrients.map((day: any) => day.potassium);
+        const made = await days();
+        expect(made).toHaveLength(2);
+        for (const day of made) expect(day).toMatchObject({ limitMg: 2000, dishesWithoutFigure: 0, status: 'within' });
+        // A swapped dish keeps the limit.
+        await server().post(`/api/v1/meal-plans/${plan.id}/items/${plan.dayPlans[0].items[1].id}/replace`).set(headers).send({}).expect(200);
+        expect((await days())[0].status).toBe('within');
+        // Without an amount nothing is compared.
+        const told = (await create({}).expect(201)).body;
+        expect(told.potassiumLimitMg).toBeNull();
+        const photos = await server().get(`/api/v1/meal-plans/${told.id}/photos`).set(headers).expect(200);
+        expect(photos.body.micronutrients[0].potassium).toBeNull();
+
+        const user = auth('00000000-0000-4000-8000-0000000c0129');
+        const put = async (body: object) => (await server().put('/api/v1/me/health-profile').set(user).send({ ...HEALTH, ...body }).expect(200)).body;
+        expect((await put({ conditions, potassiumLimitMg: 2500 })).potassiumLimitMg).toBe(2500);
+        // An older client that does not send it keeps it; null, or no advice to eat less, clears it.
+        expect((await put({ conditions })).potassiumLimitMg).toBe(2500);
+        expect((await put({ conditions, potassiumLimitMg: null })).potassiumLimitMg).toBeNull();
+        await put({ conditions, potassiumLimitMg: 2500 });
+        expect((await put({ conditions: ['chronic_kidney_disease'] })).potassiumLimitMg).toBeNull();
+        expect((await put({ conditions })).potassiumLimitMg).toBeNull();
+      } finally {
+        catalogue.forEach((r) => { delete r.estimatedMicronutrients; });
+      }
     });
 
     it('is only for the owner of the plan', async () => {
@@ -2104,6 +2227,325 @@ describe('Menu recommendation API (e2e)', () => {
       const tooMany = Array.from({ length: 61 }, (_, i) => i + 1).join(',');
       await request(app.getHttpServer()).get(`/api/v1/recipe-translations?ids=${tooMany}`).expect(400);
       await request(app.getHttpServer()).get('/api/v1/recipes/99999/translation').expect(404);
+    });
+  });
+
+  describe('my recipes: saved, not suggested, notes (ch.124)', () => {
+    const http = () => request(app.getHttpServer());
+    const api = '/api/v1/me/recipes';
+    const mark = (user: string, id: number, kind: string) =>
+      http().put(`${api}/${id}/mark`).set(auth(user)).send({ kind });
+
+    it('gives a recipe one mark at most, saves notes and lists both', async () => {
+      const user = randomUUID();
+      const [a, b, c] = catalogue;
+      expect((await http().get(`${api}/${a.id}`).set(auth(user)).expect(200)).body)
+        .toEqual({ recipeId: a.id, mark: null, note: null });
+      expect((await mark(user, a.id, 'favourite').expect(200)).body.mark).toBe('favourite');
+      expect((await mark(user, a.id, 'blocked').expect(200)).body.mark).toBe('blocked');
+      await mark(user, b.id, 'favourite').expect(200);
+      await http().put(`${api}/${b.id}/note`).set(auth(user)).send({ note: '  less salt ' }).expect(200);
+      const saved = await http().get(`${api}?kind=favourite`).set(auth(user)).expect(200);
+      expect(saved.body).toMatchObject({ total: 1, page: 1, items: [{ recipeId: b.id, recipeName: b.name, note: 'less salt' }] });
+      const blocked = await http().get(`${api}?kind=blocked`).set(auth(user)).expect(200);
+      expect(blocked.body.items.map((i: any) => i.recipeId)).toEqual([a.id]);
+      // Low ratings are in the same list, as ratings; nobody else sees any of it.
+      await http().put(`/api/v1/recipes/${c.id}/rating`).set(auth(user)).send({ rating: 1 }).expect(200);
+      const both = await http().get(`${api}?kind=blocked`).set(auth(user)).expect(200);
+      expect(both.body.items.find((i: any) => i.recipeId === c.id)).toMatchObject({ marked: false, rating: 1 });
+      expect((await http().get(`${api}?kind=blocked`).set(auth(randomUUID())).expect(200)).body.total).toBe(0);
+      await http().delete(`${api}/${a.id}/mark`).set(auth(user)).expect(204);
+      await http().delete(`${api}/${a.id}/mark`).set(auth(user)).expect(204);
+      await http().delete(`${api}/${b.id}/note`).set(auth(user)).expect(204);
+      expect((await http().delete(`${api}/${b.id}/note`).set(auth(user)).expect(404)).body.error.code).toBe('recipe_note_not_found');
+      await mark(user, 99999999, 'favourite').expect(404);
+      await mark(user, b.id, 'love').expect(400);
+      await http().get(api).set(auth(user)).expect(400);
+      await http().put(`${api}/${b.id}/note`).set(auth(user)).send({ note: '   ' }).expect(400);
+    });
+
+    it('never keeps a recipe both saved and rated 1-2 stars', async () => {
+      const user = randomUUID();
+      const [a, b] = catalogue;
+      await mark(user, a.id, 'favourite').expect(200);
+      await http().put(`/api/v1/recipes/${a.id}/rating`).set(auth(user)).send({ rating: 2 }).expect(200);
+      expect((await http().get(`${api}/${a.id}`).set(auth(user)).expect(200)).body.mark).toBeNull();
+      expect((await mark(user, a.id, 'favourite').expect(409)).body.error.code).toBe('recipe_rated_low');
+      await http().put(`/api/v1/recipes/${b.id}/rating`).set(auth(user)).send({ rating: 5 }).expect(200);
+      await mark(user, b.id, 'favourite').expect(200);
+    });
+
+    it('leaves blocked recipes and their copies out of recommendations, new plans, swaps and choices', async () => {
+      const user = randomUUID();
+      await saveHealth(user);
+      const first = (await http().post('/api/v1/meal-plans').set(auth(user)).send({ days: 1 }).expect(201)).body;
+      const item = first.dayPlans[0].items[1];
+      const other = first.dayPlans[0].items[2];
+      await mark(user, item.recipeId, 'blocked').expect(200);
+      // The stored plan keeps the dish until the person swaps it.
+      const same = (await http().get(`/api/v1/meal-plans/${first.id}`).set(auth(user)).expect(200)).body;
+      expect(same.dayPlans[0].items[1].recipeId).toBe(item.recipeId);
+      const recommended = (await http().get('/api/v1/recommendations?limit=50').set(auth(user)).expect(200)).body;
+      expect(recommended.items.map((r: any) => r.id)).not.toContain(item.recipeId);
+      // A copy: another recipe with the blocked name.
+      const copy = catalogue.find((r) => r.category === 'main_dish' && r.id !== item.recipeId && r.id !== other.recipeId)!;
+      const name = copy.name;
+      copy.name = item.recipeName.toUpperCase();
+      try {
+        const next = (await http().post('/api/v1/meal-plans').set(auth(user)).send({ days: 3 }).expect(201)).body;
+        const ids = next.dayPlans.flatMap((d: any) => d.items.map((i: any) => i.recipeId));
+        expect(ids).not.toContain(item.recipeId);
+        expect(ids).not.toContain(copy.id);
+        const choices = (await http().get(`/api/v1/meal-plans/${first.id}/items/${other.id}/choices`).set(auth(user)).expect(200)).body;
+        expect(choices.choices.map((c: any) => c.recipeId)).not.toContain(copy.id);
+        const swapped = (await http().post(`/api/v1/meal-plans/${first.id}/items/${other.id}/replace`).set(auth(user)).expect(200)).body;
+        expect([item.recipeId, copy.id]).not.toContain(swapped.dayPlans[0].items[2].recipeId);
+      } finally {
+        copy.name = name;
+      }
+    });
+
+    it('is for accounts only', async () => {
+      await http().get(`${api}?kind=favourite`).expect(401);
+      const guest = await http().post('/api/v1/guest/sessions').expect(201);
+      await http().get(`${api}?kind=favourite`).set('X-Guest-Token', guest.body.guestToken).expect(403);
+    });
+  });
+
+  describe('names, rebuilding, adding a dish, using a plan again (ch.124-125)', () => {
+    const http = () => request(app.getHttpServer());
+    const makePlan = async (user: string, body: Row = { days: 2 }) =>
+      (await http().post('/api/v1/meal-plans').set(auth(user)).send({ startDate: '2026-12-01', ...body }).expect(201)).body;
+    const dishes = (plan: any) => plan.dayPlans.flatMap((d: any) => d.items);
+
+    beforeAll(() => { testConfig.PLAN_SIDE_FOODS = '1'; });
+    afterAll(() => { testConfig.PLAN_SIDE_FOODS = '0'; });
+
+    it('names a plan and notes on it; a field left out stays', async () => {
+      const user = randomUUID();
+      await saveHealth(user);
+      const plan = await makePlan(user, { days: 1 });
+      expect([plan.name, plan.note]).toEqual([null, null]);
+      const url = `/api/v1/meal-plans/${plan.id}`;
+      expect((await http().patch(url).set(auth(user)).send({ name: ' Exam week ', note: 'Cook on Sunday' }).expect(200)).body)
+        .toMatchObject({ name: 'Exam week', note: 'Cook on Sunday' });
+      expect((await http().patch(url).set(auth(user)).send({ note: '' }).expect(200)).body)
+        .toMatchObject({ name: 'Exam week', note: null });
+      expect((await http().get('/api/v1/meal-plans').set(auth(user)).expect(200)).body.items[0].name).toBe('Exam week');
+      await http().patch(url).set(auth(user)).send({ name: 'x'.repeat(81) }).expect(400);
+      await http().patch(url).set(auth(randomUUID())).send({ name: 'mine' }).expect(404);
+    });
+
+    it('rebuilds the plan around the kept dishes, on target and without repeats', async () => {
+      const user = randomUUID();
+      await saveHealth(user);
+      const plan = await makePlan(user);
+      const keep = [plan.dayPlans[0].items[1], plan.dayPlans[1].items[0]];
+      const url = `/api/v1/meal-plans/${plan.id}/rebuild`;
+      const { body } = await http().post(url).set(auth(user)).send({ keepItemIds: keep.map((i) => i.id) }).expect(200);
+      expect([...body.changedDays, ...body.unchangedDays].sort()).toEqual([0, 1]);
+      expect(body.changedDays.length).toBeGreaterThan(0);
+      const before = new Map<string, any>(dishes(plan).map((i: any) => [i.id, i]));
+      const after = dishes(body.plan);
+      expect(new Set(after.map((i: any) => i.recipeId)).size).toBe(after.length);
+      for (const item of after) {
+        const kept = keep.some((k) => k.id === item.id);
+        const day = body.plan.dayPlans.findIndex((d: any) => d.items.includes(item));
+        if (kept || body.unchangedDays.includes(day)) {
+          expect(item).toMatchObject({ recipeId: before.get(item.id).recipeId, servings: before.get(item.id).servings });
+        } else expect(dishes(plan).map((i: any) => i.recipeId)).not.toContain(item.recipeId);
+      }
+      for (const day of body.changedDays) expect(body.plan.dayPlans[day].withinTolerance).toBe(true);
+    });
+
+    it('rebuilds one day and leaves the others alone', async () => {
+      const user = randomUUID();
+      await saveHealth(user);
+      const plan = await makePlan(user);
+      const url = `/api/v1/meal-plans/${plan.id}/rebuild`;
+      const { body } = await http().post(url).set(auth(user)).send({ keepItemIds: [], dayIndex: 1 }).expect(200);
+      expect(body.changedDays).toEqual([1]);
+      expect(body.plan.dayPlans[0]).toEqual(plan.dayPlans[0]);
+      const old = plan.dayPlans[1].items.map((i: any) => i.recipeId);
+      expect(body.plan.dayPlans[1].items.some((i: any) => old.includes(i.recipeId))).toBe(false);
+      const all = dishes(plan).map((i: any) => i.id);
+      const now = dishes(body.plan).map((i: any) => i.id);
+      expect(now).toEqual(all);
+      expect((await http().post(url).set(auth(user)).send({ keepItemIds: all }).expect(400)).body.error.code).toBe('nothing_to_rebuild');
+      expect((await http().post(url).set(auth(user)).send({ keepItemIds: [randomUUID()] }).expect(409)).body.error.code)
+        .toBe('meal_plan_changed');
+      await http().post(url).set(auth(user)).send({}).expect(400);
+      await http().post(url).set(auth(randomUUID())).send({ keepItemIds: [] }).expect(404);
+    });
+
+    it('says where a recipe fits, puts it there, and refuses what a swap would refuse', async () => {
+      const user = randomUUID();
+      await saveHealth(user);
+      const plan = await makePlan(user, { days: 1 });
+      const base = `/api/v1/meal-plans/${plan.id}`;
+      const inPlan = new Set(dishes(plan).map((i: any) => i.recipeId));
+      const places = (id: number) => http().get(`${base}/places?recipeId=${id}`).set(auth(user));
+      let placed = false;
+      let refused = false;
+      for (const recipe of catalogue.filter((r) => r.category === 'main_dish' && !inPlan.has(r.id))) {
+        const { body } = await places(recipe.id).expect(200);
+        expect(body.refusal).toBeNull();
+        expect(body.places.map((p: any) => p.slot)).toEqual(['breakfast', 'lunch', 'dinner']);
+        const fit = body.places.find((p: any) => p.fits);
+        const misfit = body.places.find((p: any) => !p.fits);
+        if (misfit && !refused) {
+          const answer = await http().post(`${base}/items/${misfit.itemId}/place`).set(auth(user))
+            .send({ recipeId: misfit.recipeId, newRecipeId: recipe.id }).expect(422);
+          expect(answer.body.error).toMatchObject({ code: 'dish_breaks_targets', details: { dayCalories: misfit.dayCalories } });
+          refused = true;
+        }
+        if (fit && !placed) {
+          const before = (await http().get(base).set(auth(user))).body;
+          const answer = await http().post(`${base}/items/${fit.itemId}/place`).set(auth(user))
+            .send({ recipeId: fit.recipeId, newRecipeId: recipe.id }).expect(200);
+          const item = dishes(answer.body).find((i: any) => i.id === fit.itemId);
+          expect(item).toMatchObject({ recipeId: recipe.id, servings: fit.servings });
+          if (before.dayPlans[0].withinTolerance) expect(answer.body.dayPlans[0].withinTolerance).toBe(true);
+          expect(answer.body.dayPlans[0].totalCalories).toBe(fit.dayCalories);
+          expect((await places(recipe.id).expect(200)).body).toMatchObject({ refusal: 'in_plan', places: [] });
+          const stale = await http().post(`${base}/items/${fit.itemId}/place`).set(auth(user))
+            .send({ recipeId: fit.recipeId, newRecipeId: recipe.id }).expect(409);
+          expect(stale.body.error.code).toBe('meal_plan_changed');
+          placed = true;
+        }
+        if (placed && refused) break;
+        if (placed) break;
+      }
+      expect(placed).toBe(true);
+      const free = catalogue.find((r) => r.category === 'main_dish'
+        && !dishes(plan).some((i: any) => i.recipeId === r.id))!;
+      await http().put(`/api/v1/me/recipes/${free.id}/mark`).set(auth(user)).send({ kind: 'blocked' }).expect(200);
+      const blockedOrIn = (await places(free.id).expect(200)).body.refusal;
+      expect(['blocked', 'in_plan']).toContain(blockedOrIn);
+      // A restriction added to the profile later applies to the stored plan too.
+      const meat = catalogue.find((r) => !r.dietary.vegetarian && r.id !== free.id && r.category === 'main_dish'
+        && !dishes(plan).some((i: any) => i.recipeId === r.id));
+      if (meat) {
+        await http().put('/api/v1/me/profile').set(auth(user)).send({ dietaryFlags: ['vegetarian'] }).expect(200);
+        const { body } = await places(meat.id).expect(200);
+        expect(['restrictions', 'in_plan']).toContain(body.refusal);
+      }
+      await places(99999999).expect(404);
+      await http().get(`${base}/places?recipeId=x`).set(auth(user)).expect(400);
+    });
+
+    it('uses a plan again for a new date, checked against the account as it is now', async () => {
+      const user = randomUUID();
+      await saveHealth(user);
+      const plan = await makePlan(user);
+      await http().patch(`/api/v1/meal-plans/${plan.id}`).set(auth(user)).send({ name: 'Good week' }).expect(200);
+      const url = `/api/v1/meal-plans/${plan.id}/reuse`;
+      const same = (await http().post(url).set(auth(user)).send({ startDate: '2027-01-04' }).expect(201)).body;
+      expect(same).toMatchObject({ keptDishes: 6, servingsChanged: 0, replaced: [] });
+      expect(same.plan).toMatchObject({ name: 'Good week', startDate: '2027-01-04', days: 2 });
+      expect(same.plan.id).not.toBe(plan.id);
+      expect(dishes(same.plan).map((i: any) => [i.recipeId, i.servings])).toEqual(dishes(plan).map((i: any) => [i.recipeId, i.servings]));
+
+      const blocked = dishes(plan)[1];
+      await http().put(`/api/v1/me/recipes/${blocked.recipeId}/mark`).set(auth(user)).send({ kind: 'blocked' }).expect(200);
+      const peanut = dishes(plan).filter((i: any) => i.id !== blocked.id
+        && catalogue.find((r) => r.id === i.recipeId)!.ingredients.includes('peanut'));
+      await http().put('/api/v1/me/profile').set(auth(user)).send({ excludedIngredients: ['peanut'] }).expect(200);
+      const next = (await http().post(url).set(auth(user)).send({}).expect(201)).body;
+      expect(next.replaced.find((r: any) => r.from === blocked.recipeName)).toMatchObject({ dayIndex: 0, slot: 'lunch', reason: 'blocked' });
+      for (const item of peanut) {
+        expect(next.replaced.find((r: any) => r.from === item.recipeName)).toMatchObject({ reason: 'restrictions' });
+      }
+      expect(next.keptDishes + next.replaced.length).toBe(6);
+      const ids = dishes(next.plan).map((i: any) => i.recipeId);
+      expect(new Set(ids).size).toBe(6);
+      expect(ids).not.toContain(blocked.recipeId);
+      for (const id of ids) expect(catalogue.find((r) => r.id === id)!.ingredients).not.toContain('peanut');
+      // The old plan is not touched.
+      expect(dishes((await http().get(`/api/v1/meal-plans/${plan.id}`).set(auth(user))).body)).toEqual(dishes(plan));
+      await http().post(url).set(auth(user)).send({ startDate: 'tomorrow' }).expect(400);
+      await http().post(url).set(auth(randomUUID())).send({}).expect(404);
+    });
+
+    it('replaces dishes with a food to limit when a health condition is new (ch.127)', async () => {
+      const user = randomUUID();
+      await saveHealth(user);
+      const plan = await makePlan(user);
+      const dish = dishes(plan)[0];
+      const recipe = catalogue.find((r) => r.id === dish.recipeId)!;
+      const plain = recipe.ingredients;
+      recipe.ingredients = ['beef', 'rice'];
+      try {
+        await http().put('/api/v1/me/health-profile').set(auth(user)).send({ ...HEALTH, conditions: ['gout'] }).expect(200);
+        const { body } = await http().post(`/api/v1/meal-plans/${plan.id}/reuse`).set(auth(user)).send({}).expect(201);
+        expect(body.replaced.find((r: any) => r.from === dish.recipeName)).toMatchObject({ dayIndex: 0, reason: 'condition' });
+        expect(dishes(body.plan).map((i: any) => i.recipeId)).not.toContain(dish.recipeId);
+        expect(body.plan.healthConditions).toEqual(['gout']);
+      } finally {
+        recipe.ingredients = plain;
+      }
+    }, 15_000);
+
+    it('plans a used-again plan for the targets of today', async () => {
+      const user = randomUUID();
+      await saveHealth(user);
+      const plan = await makePlan(user, { days: 1 });
+      await http().put('/api/v1/me/health-profile').set(auth(user)).send({ ...HEALTH, weightKg: 64, activityLevel: 'active' }).expect(200);
+      const { body } = await http().post(`/api/v1/meal-plans/${plan.id}/reuse`).set(auth(user)).send({}).expect(201);
+      expect(body.plan.targetDailyCalories).toBeGreaterThan(plan.targetDailyCalories);
+      expect(body.plan.dayPlans[0].withinTolerance).toBe(true);
+    });
+
+    it('keeps these functions from guests', async () => {
+      const guest = await http().post('/api/v1/guest/sessions').expect(201);
+      const id = randomUUID();
+      const header = { 'X-Guest-Token': guest.body.guestToken };
+      await http().patch(`/api/v1/meal-plans/${id}`).set(header).send({ name: 'x' }).expect(403);
+      await http().post(`/api/v1/meal-plans/${id}/rebuild`).set(header).send({ keepItemIds: [] }).expect(403);
+      await http().post(`/api/v1/meal-plans/${id}/reuse`).set(header).send({}).expect(403);
+      await http().get(`/api/v1/meal-plans/${id}/places?recipeId=1`).set(header).expect(403);
+      await http().get('/api/v1/me/overview').set(header).expect(403);
+    });
+  });
+
+  describe('home overview and recipes by ingredients (ch.126)', () => {
+    const http = () => request(app.getHttpServer());
+
+    it('shows what is left to set up, then the planned day of today', async () => {
+      const user = randomUUID();
+      const read = async () => (await http().get('/api/v1/me/overview?timeZone=Asia/Ho_Chi_Minh').set(auth(user)).expect(200)).body;
+      const empty = await read();
+      expect(empty).toMatchObject({
+        today: null, latestPlan: null,
+        checklist: { healthProfile: false, preferences: false, mealPlan: false, taste: false },
+      });
+      await saveHealth(user);
+      await http().put('/api/v1/me/profile').set(auth(user)).send({ maxCookMinutes: 60 }).expect(200);
+      await http().put(`/api/v1/me/recipes/${catalogue[0].id}/mark`).set(auth(user)).send({ kind: 'favourite' }).expect(200);
+      const start = new Date(new Date(`${empty.date}T00:00:00Z`).getTime() - 86_400_000).toISOString().slice(0, 10);
+      const plan = (await http().post('/api/v1/meal-plans').set(auth(user)).send({ days: 2, startDate: start }).expect(201)).body;
+      const full = await read();
+      expect(full.checklist).toEqual({ healthProfile: true, preferences: true, mealPlan: true, taste: true });
+      expect(full.today).toMatchObject({ planId: plan.id, days: 2, day: { dayIndex: 1, date: empty.date } });
+      // A plan that is over: no day today, but it can be opened.
+      const other = randomUUID();
+      await saveHealth(other);
+      await http().post('/api/v1/meal-plans').set(auth(other)).send({ days: 1, startDate: start }).expect(201);
+      const past = (await http().get('/api/v1/me/overview').set(auth(other)).expect(200)).body;
+      expect(past.today).toBeNull();
+      expect(past.latestPlan).toMatchObject({ startDate: start, days: 1 });
+      await http().get('/api/v1/me/overview?timeZone=Nowhere').set(auth(user)).expect(400);
+      const nutrients = (await http().get('/api/v1/me/overview/nutrients').set(auth(user)).expect(200)).body;
+      expect(nutrients).toMatchObject({ plans: 1, days: 0, nutrients: [] });
+    });
+
+    it('passes the ingredients on and is open to everyone', async () => {
+      const { body } = await http().get('/api/v1/recipes/by-ingredients?ingredients=Egg, rice,,egg&limit=5&offset=5').expect(200);
+      expect(mlMock.recipesByIngredients).toHaveBeenLastCalledWith(['egg', 'rice'], 5, 5);
+      expect(body).toMatchObject({ total: 1, withAll: 0, unknown: ['rice'], limit: 5, offset: 5 });
+      await http().get('/api/v1/recipes/by-ingredients').expect(400);
+      await http().get('/api/v1/recipes/by-ingredients?ingredients=,').expect(400);
+      await http().get(`/api/v1/recipes/by-ingredients?ingredients=${Array.from({ length: 16 }, (_, i) => `food${i}`).join(',')}`).expect(400);
     });
   });
 

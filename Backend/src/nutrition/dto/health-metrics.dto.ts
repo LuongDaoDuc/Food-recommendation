@@ -175,4 +175,7 @@ export class HealthMetricsDto {
 
   @ApiProperty({ enum: HEALTH_CONDITIONS, isArray: true, description: 'Ch.122: the health conditions the targets were made for.' })
   conditions!: HealthCondition[];
+
+  @ApiProperty({ type: 'integer', nullable: true, description: 'Ch.129: the daily potassium limit a doctor gave (mg); null = none.' })
+  potassiumLimitMg!: number | null;
 }

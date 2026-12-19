@@ -36,6 +36,8 @@ import {
   RecipeNutritionDto,
   RecipeRatingListDto,
   RecipeSearchDto,
+  RecipesByIngredientsDto,
+  RecipesByIngredientsQueryDto,
   SearchRecipesQueryDto,
 } from './dto/recipe.dto';
 import { RatingsService } from './ratings.service';
@@ -118,6 +120,22 @@ export class RecipesController {
     const limit = query.limit ?? 20;
     const offset = query.offset ?? 0;
     const page = await this.mlClient.searchRecipes(query.q, limit, offset);
+    return { ...page, offset, limit };
+  }
+
+  @Get('recipes/by-ingredients')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(ML_RATE_LIMITS.search)
+  @ApiOperation({
+    summary: 'Find recipes by the ingredients at hand (ch.126)',
+    description: 'Most given ingredients first, then fewest others. A search, not a recommendation: the '
+      + 'restrictions of a profile are not applied.',
+  })
+  @ApiOkResponse({ type: RecipesByIngredientsDto })
+  async byIngredients(@Query() query: RecipesByIngredientsQueryDto): Promise<RecipesByIngredientsDto> {
+    const limit = query.limit ?? 20;
+    const offset = query.offset ?? 0;
+    const page = await this.mlClient.recipesByIngredients(query.ingredients, limit, offset);
     return { ...page, offset, limit };
   }
 

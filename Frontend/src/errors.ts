@@ -50,6 +50,15 @@ export const ERROR_TEXT: Record<string, string> = {
   meal_plan_changed: 'This meal plan was changed elsewhere, for example in another tab. Check the latest version below and try again.',
   invalid_servings: 'Servings can only be 0.5, 1, 1.5 or 2.',
   recipe_not_found: 'Recipe not found.',
+  recipe_rated_low: 'You rated this recipe 1–2 stars, so it is not suggested. Change the rating before you save it.',
+  recipe_list_full: 'This list is full (1,000 recipes). Remove some recipes first.',
+  recipe_note_not_found: 'This recipe has no note any more.',
+  nothing_to_rebuild: 'Every dish is kept, so there is nothing to rebuild. Leave out at least one dish.',
+  dialysis_needs_dietitian: 'No meal plan is made for people on dialysis. Please follow the diet of your kidney care team.',
+  no_rebuild_keeps_targets: 'No other dishes around the ones you kept meet every target. Keep fewer dishes and try again.',
+  meal_plan_targets_missing: 'This plan has no stored targets, so it cannot be rebuilt. Create a new meal plan.',
+  dish_not_allowed: 'This recipe cannot go into this meal plan.',
+  dish_breaks_targets: 'With this recipe the day would miss its targets. Choose another meal.',
   rating_not_found: 'You have not rated this recipe yet.',
   health_profile_not_found: 'You do not have a health profile yet.',
   goal_not_allowed: 'This goal is not suitable for your BMI.',
@@ -101,7 +110,8 @@ const FIELD_TEXT: Record<string, string> = {
   recipeId: 'Recipe', category: 'Category', calorieAware: 'Calorie matching',
   targetCaloriesPerMeal: 'Calories per meal', health: 'Body metrics', preferences: 'Preferences',
   refreshToken: 'Session', language: 'Language', adjustOthers: 'Adjust other dishes',
-  dayIndex: 'Day', key: 'Side food', ids: 'Recipes', lang: 'Language',
+  dayIndex: 'Day', key: 'Side food', note: 'Note', name: 'Name', kind: 'List', ingredients: 'Ingredients', keepItemIds: 'Dishes to keep',
+  newRecipeId: 'Recipe', ids: 'Recipes', lang: 'Language',
 };
 
 /**
@@ -149,6 +159,15 @@ const INELIGIBLE_TEXT: Record<string, string> = {
   account_disabled: 'the account is disabled',
   already_verified: 'the account has already verified its email',
   not_verified: 'the account has not verified its email, so it cannot receive password reset emails',
+};
+
+/** Why a recipe cannot go anywhere in a plan (ch.125); also shown by the "Add to a meal plan" panel. */
+export const REFUSAL_TEXT: Record<string, string> = {
+  in_plan: 'This recipe is already in this meal plan.',
+  blocked: 'You asked not to be suggested this recipe, or rated it 1–2 stars. Change that first.',
+  no_calories: 'This recipe has no calorie data, so it cannot be checked against your targets.',
+  not_a_meal: 'This kind of recipe, such as a drink or a sauce, does not count as a meal of a plan.',
+  restrictions: 'This recipe does not fit the food restrictions of this plan (diet, ingredients to avoid or cooking time).',
 };
 
 interface FieldError { field?: string; rules?: string[] }
@@ -224,6 +243,9 @@ export function errorText(error: unknown): string {
     if (error.code === 'not_enough_recipes' && details && !Array.isArray(details) && details.slot) {
       const slot = SLOT_TEXT[String(details.slot)] ? t(SLOT_TEXT[String(details.slot)]) : String(details.slot);
       return t('Not enough {slot} recipes match your preferences. Try relaxing the diet, excluded ingredients or cooking time.', { slot });
+    }
+    if (error.code === 'dish_not_allowed' && details && !Array.isArray(details) && REFUSAL_TEXT[String(details.reason)]) {
+      return t(REFUSAL_TEXT[String(details.reason)]);
     }
     return ERROR_TEXT[error.code] ? t(ERROR_TEXT[error.code]) : byStatus(error.status);
   }

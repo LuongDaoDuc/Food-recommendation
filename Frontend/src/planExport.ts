@@ -14,29 +14,17 @@
  */
 import { portionLines } from './amounts';
 import {
-  DayFiberSugar, MealPlan, MealPlanDay, OffTarget, RecipeDetail, SideFood, SideFoodAlternative,
+  DayFiberSugar, MealPlan, MealPlanDay, RecipeDetail, SideFood, SideFoodAlternative,
 } from './api/endpoints';
 import { conditionNoteTexts } from './conditions';
 import { planNotes } from './errors';
-import { locale, t } from './i18n';
+import { locale, num, t } from './i18n';
 import { RecipeText } from './recipeText';
 import { sideText } from './sideFoodText';
+import { missedTargets } from './targetText';
 import { kcal, label, servingsText } from './ui';
 
-const NUTRIENT_TEXT: Record<OffTarget['nutrient'], string> = {
-  protein: 'protein', fat: 'fat', carbohydrate: 'carbohydrate', saturatedFat: 'saturated fat', sodium: 'sodium',
-  fiber: 'fibre',
-};
-const tooText = (direction: OffTarget['direction']) => (direction === 'below' ? t('too low') : t('too high'));
-
-/** Every target the day misses, calories (withinTolerance from the API) included. */
-export function missedTargets(day: MealPlanDay): string[] {
-  const missed = (day.nutrition?.offTargets ?? [])
-    .map((o) => `${t(NUTRIENT_TEXT[o.nutrient])} ${tooText(o.direction)}`);
-  return day.withinTolerance
-    ? missed
-    : [`${t('calories')} ${tooText(day.totalCalories < day.targetCalories ? 'below' : 'above')}`, ...missed];
-}
+export { missedTargets };
 
 /** Dishes of a day whose servings differ from what the planner suggested (ch.108, from the saved plan). */
 export function changedServings(day: MealPlanDay) {
@@ -216,6 +204,11 @@ function ingredientLinesOf(recipe: RecipeDetail, servings: number, text?: Recipe
 const stepLines = (recipe: RecipeDetail, text?: RecipeText) =>
   recipe.steps.length ? recipe.steps.map((step, i) => `${i + 1}. ${text?.text(step) ?? step}`) : [t('No steps in the data.')];
 
+/** Ch.129: the amounts per day are only on the plan page, with the estimates they come from. */
+const potassiumLimitNote = (plan: MealPlan): string[] => (plan.potassiumLimitMg == null ? [] : [
+  t('Potassium limit from your doctor: {mg} mg a day. The plan page shows the estimated potassium of each day.', { mg: num(plan.potassiumLimitMg) }),
+]);
+
 export function planToText(plan: MealPlan, recipes?: PlanRecipes, texts?: PlanTexts): string {
   const tg = plan.nutritionTargets;
   const lines = [
@@ -223,7 +216,7 @@ export function planToText(plan: MealPlan, recipes?: PlanRecipes, texts?: PlanTe
     `${plural(plan.days, '{n} day', '{n} days')} x ${plural(plan.mealsPerDay, '{n} meal', '{n} meals')}, `
       + `${t('target {kcal}/day', { kcal: kcal(plan.targetDailyCalories) })}, ${label(plan.goal)}`,
   ];
-  const notes = [...conditionNoteTexts(plan.healthConditions ?? []), ...planNotes(plan.noteCodes, plan.notes)];
+  const notes = [...potassiumLimitNote(plan), ...conditionNoteTexts(plan.healthConditions ?? []), ...planNotes(plan.noteCodes, plan.notes)];
   if (notes.length) lines.push('', t('Notes:'), ...notes.map((note) => `- ${note}`));
   for (const day of plan.dayPlans) {
     lines.push(
@@ -363,7 +356,7 @@ export function planSheets(plan: MealPlan, recipes?: PlanRecipes, texts?: PlanTe
       ];
     }),
   };
-  const notes = [...conditionNoteTexts(plan.healthConditions ?? []), ...planNotes(plan.noteCodes, plan.notes)];
+  const notes = [...potassiumLimitNote(plan), ...conditionNoteTexts(plan.healthConditions ?? []), ...planNotes(plan.noteCodes, plan.notes)];
   const about: Sheet = {
     name: t('Plan'),
     header: [t('Meal plan'), ''],

@@ -16,7 +16,7 @@ const day = (i, total, items, sides, nutrition, within = true) => ({
 const dn = (p, f, s, c, na, off = []) => ({ proteinG: p, fatG: f, saturatedFatG: s, carbohydrateG: c, sodiumMg: na, proteinPct: 20, fatPct: 30, carbohydratePct: 50, withinTargets: off.length === 0, offTargets: off });
 const PLAN = {
   id: 'p1', startDate: '2026-12-17', days: 3, mealsPerDay: 3, targetDailyCalories: 2150, goal: 'maintain', strategy: 'slot-greedy+liked+macro+portions',
-  swapAvailable: true, healthConditions: ['hypertension', 'type2_diabetes', 'iron_deficiency', 'chronic_kidney_disease'], sideFoodShare: 0.1, createdAt: '2026-12-17T00:00:00.000Z', notes: [], noteCodes: [],
+  swapAvailable: true, healthConditions: process.env.CONDITIONS?.split(',') ?? ['hypertension', 'type2_diabetes', 'iron_deficiency', 'chronic_kidney_disease'], sideFoodShare: 0.1, createdAt: '2026-12-17T00:00:00.000Z', notes: [], noteCodes: [],
   nutritionTargets: { proteinG: { min: 81, max: 161 }, proteinUpperLimitG: 175, fatG: { min: 48, max: 84 }, carbohydrateG: { min: 242, max: 349 }, saturatedFatMaxG: 24, sodiumMaxMg: 2300, fiberMinG: 30 },
   dayPlans: [
     day(0, 2104, [
@@ -45,7 +45,28 @@ PHOTOS.bloodTypeFoods = { bloodType: 'A', items: [
   { recipeId: 102, recommended: ['Romaine lettuce', 'Carrots'], avoid: [] },
   { recipeId: 103, recommended: ['Dark meat fish'], avoid: [] },
 ] };
+// Ch.127: SHOT_CONDITIONS=a,b for the plan and the stored profile; foods to limit under two dishes.
+if (process.env.SHOT_CONDITIONS) PLAN.healthConditions = process.env.SHOT_CONDITIONS.split(',');
+PHOTOS.limitedFoods = PLAN.healthConditions.includes('gout')
+  ? [{ recipeId: 102, condition: 'gout', foods: ['Beef', 'Alcohol'] }, { recipeId: 103, condition: 'gout', foods: ['Shellfish'] }] : null;
+// Ch.129: a potassium limit on the plan page, one day of each result.
+if (PLAN.healthConditions.includes('ckd_limit_potassium')) {
+  PLAN.potassiumLimitMg = 2000;
+  PHOTOS.micronutrients = [['within', 1840, 0], ['unknown', 1310, 1], ['above', 2260, 0]].map(([status, mg, dishesWithoutFigure], dayIndex) => ({
+    dayIndex, dishes: 3, dishesWithEstimate: 3 - dishesWithoutFigure, sideFoods: 1, estimatedFromDishesWithEstimate: { potassium: mg },
+    potassium: { limitMg: 2000, mg, dishesWithoutFigure, status },
+  }));
+}
+const HEALTH = {
+  gender: 'female', age: 28, heightCm: 160, weightKg: 55, activityLevel: 'moderate', goal: 'maintain', conditions: PLAN.healthConditions,
+};
+const HEALTH_METRICS = {
+  ...HEALTH, bmi: 21.5, bmiCategory: 'Normal', bodyFatPercentage: 26.8, bodyFatCategory: 'Average', bmrKcal: 1249, tdeeKcal: 1936,
+  targetDailyCalories: 1936, calorieFloorApplied: false, macroTargets: { ...PLAN.nutritionTargets, fiberMinG: 27, sugarMaxG: 48 },
+  weightProjection: { eventualChangeKg: 0, firstYearChangeKg: 0, eventualBmi: 21.5, warning: null }, updatedAt: '2026-12-01T00:00:00.000Z',
+};
 const PROFILE = { displayName: null, dietaryFlags: [], cuisines: [], favoriteIngredients: [], excludedIngredients: [], maxCookMinutes: null, bloodType: 'A', updatedAt: null };
+let stored = false;
 const browser = await chromium.launch();
 for (const [w, h] of [[1280, 1400], [390, 2400]]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h } });
@@ -55,8 +76,9 @@ for (const [w, h] of [[1280, 1400], [390, 2400]]) {
     if (url.endsWith('/auth/refresh')) return json({ accessToken: 'fake', tokenType: 'Bearer', expiresIn: 900, expiresAt: '2099-01-01T00:00:00.000Z', user: { email: 'demo.user@example.test', role: 'user' } });
     if (url.endsWith('/meal-plans/p1/photos')) return json(PHOTOS);
     if (url.endsWith('/meal-plans/p1')) return json(PLAN);
+    if (url.endsWith('/meal-plans')) return json({ items: [], page: 1, limit: 10, total: 0 });
     if (url.endsWith('/me/profile')) return json(PROFILE);
-    if (url.endsWith('/me/health-profile')) return json({ code: 'health_profile_not_found', message: 'x' }, 404);
+    if (url.endsWith('/me/health-profile')) return stored ? json(HEALTH_METRICS) : json({ code: 'health_profile_not_found', message: 'x' }, 404);
     if (url.includes('/translations') || url.endsWith('/recipe-translations')) return json({ items: [] });
     return json({});
   });
@@ -70,11 +92,36 @@ for (const [w, h] of [[1280, 1400], [390, 2400]]) {
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${OUT}/${process.env.SHOT_TAG ?? "ch122"}_conditions_plan_${w}.png`, fullPage: true });
   console.log(w, 'plan overflowPx', await over(), 'errors', errors.length, errors.slice(0, 2));
+  if (PLAN.potassiumLimitMg) {
+    for (const i of [0, 1, 2]) {
+      await page.locator(`#day-tab-${i}`).click();
+      await page.locator(`#day-panel-${i} .day-label`).screenshot({ path: `${OUT}/${process.env.SHOT_TAG}_potassium_day${i}_${w}.png` });
+    }
+    stored = true;
+    HEALTH_METRICS.potassiumLimitMg = 2000;
+    await page.goto(`${BASE}/profile`);
+    await page.locator('[data-potassium-limit]').first().waitFor();
+    await page.locator('.profile-health').screenshot({ path: `${OUT}/${process.env.SHOT_TAG}_potassium_profile_${w}.png` });
+    console.log(w, 'potassium overflowPx', await over(), 'errors', errors.length, errors.slice(0, 2));
+    await ctx.close();
+    stored = false;
+    continue;
+  }
   await page.goto(`${BASE}/profile`);
   await page.locator('[data-conditions-field]').scrollIntoViewIfNeeded();
-  for (const i of [0, 3, 4, 7]) await page.locator('[data-conditions-field] button').nth(i).click();
+  for (const i of [4, 7, 11]) await page.locator('[data-conditions-field] button').nth(i).click();
   await page.locator('[data-conditions-field]').locator('xpath=ancestor::form').screenshot({ path: `${OUT}/${process.env.SHOT_TAG ?? "ch122"}_conditions_form_${w}.png` });
   console.log(w, 'profile overflowPx', await over(), 'errors', errors.length, errors.slice(0, 2));
+  if (process.env.SHOT_CONDITIONS) {
+    await page.locator('.condition-subtypes select').last().selectOption('calcium_oxalate_stones');
+    await page.locator('[data-blood-type-field]').locator('xpath=ancestor::form').screenshot({ path: `${OUT}/${process.env.SHOT_TAG}_blood_type_${w}.png` });
+    stored = true;
+    await page.goto(`${BASE}/meal-plans`);
+    await page.locator('[data-doctor-consent]').waitFor({ timeout: 8000 });
+    await page.locator('form.card').first().screenshot({ path: `${OUT}/${process.env.SHOT_TAG}_create_${w}.png` });
+    console.log(w, 'create overflowPx', await over(), 'errors', errors.length, errors.slice(0, 2));
+    stored = false;
+  }
   await ctx.close();
 }
 await browser.close();

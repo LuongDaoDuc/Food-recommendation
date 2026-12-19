@@ -527,6 +527,46 @@
    "license": "CC BY-SA 2.0",
    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
    "pageUrl": "https://commons.wikimedia.org/wiki/File:Sliced_Watermelon.jpg"
+  },
+  "applesauce": {
+   "file": "/side-food-photos/applesauce.jpg",
+   "title": "Apple-sauce-544676",
+   "author": "Taken",
+   "license": "CC0",
+   "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Apple-sauce-544676.jpg"
+  },
+  "pasta": {
+   "file": "/side-food-photos/pasta.jpg",
+   "title": "(Pasta) by David Adam Kess (pic.2)",
+   "author": "David Adam Kess",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:(Pasta)_by_David_Adam_Kess_(pic.2).jpg"
+  },
+  "rice-noodles": {
+   "file": "/side-food-photos/rice-noodles.jpg",
+   "title": "Whole-grain rice vermicelli noodles (Thai)",
+   "author": "Susan Slater",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Whole-grain_rice_vermicelli_noodles_(Thai).jpg"
+  },
+  "white-bread": {
+   "file": "/side-food-photos/white-bread.jpg",
+   "title": "Sliced sandwich breads 2021-8-28",
+   "author": "Baoothersks",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:Sliced_sandwich_breads_2021-8-28.jpg"
+  },
+  "white-rice": {
+   "file": "/side-food-photos/white-rice.jpg",
+   "title": "A bowl of rice",
+   "author": "Douglas Perkins",
+   "license": "CC0",
+   "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "pageUrl": "https://commons.wikimedia.org/wiki/File:A_bowl_of_rice.jpg"
   }
  },
  "foods": {
@@ -534,6 +574,7 @@
   "almonds": "almonds",
   "amaranth_leaves_cooked": "amaranth-leaves",
   "apple": "apple",
+  "applesauce": "applesauce",
   "atlantic_herring_cooked": "herring",
   "atlantic_salmon_cooked": "salmon-fillet",
   "avocado": "avocado",
@@ -580,6 +621,7 @@
   "orange_juice_d": "orange-juice",
   "pacific_rockfish_cooked": "rockfish",
   "papaya": "papaya",
+  "pasta": "pasta",
   "peach": "peach",
   "peanuts": "peanuts",
   "pear": "pear",
@@ -590,6 +632,7 @@
   "prunes": "prunes",
   "pumpkin_seeds": "pumpkin-seeds",
   "red_pepper": "red-pepper",
+  "rice_noodles": "rice-noodles",
   "sardines": "sardines",
   "skim_milk_calcium_added": "milk",
   "smoked_salmon": "smoked-salmon",
@@ -613,7 +656,9 @@
   "uv_mushrooms": "mushrooms",
   "walnuts": "walnuts",
   "watermelon": "watermelon",
+  "white_bread": "white-bread",
   "white_mushrooms_uv": "mushrooms",
+  "white_rice": "white-rice",
   "yogurt_d": "yogurt",
   "yogurt_lowfat": "yogurt"
  }

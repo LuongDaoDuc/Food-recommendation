@@ -115,6 +115,8 @@ export interface PreferenceFilters {
   excludedIngredients?: string[];
   maxCookMinutes?: number | null;
   excludeRecipeIds?: number[];
+  /** Rank these recipes only (ch.125), e.g. to check whether a dish passes the filters; at most 500. */
+  onlyRecipeIds?: number[];
   categories?: string[];
 }
 
@@ -141,6 +143,10 @@ export interface ProfileRecommendationRequest extends PreferenceFilters {
    * nutrient) after the usual list (ch.110).
    */
   micronutrientRich?: { limit: number; needs: Partial<Record<string, number>> };
+  /** Only recipes with a trusted estimate of potassium, at most this much per 1,000 kcal (ch.129). */
+  maxPotassiumMgPer1000Kcal?: number;
+  /** Ch.129: only dishes with at least this much published fibre. */
+  minFiberGPer1000Kcal?: number;
 }
 
 export interface HybridRecommendationRequest extends PreferenceFilters {
@@ -150,6 +156,28 @@ export interface HybridRecommendationRequest extends PreferenceFilters {
   ratedRecipeIds?: number[];
   /** ch.58: re-rank the hybrid candidates by closeness to this per-meal calorie target. */
   targetCaloriesPerMeal?: number;
+}
+
+/** A recipe found by the ingredients a person has (ch.126). */
+export interface PantryRecipe extends RecipeSummary {
+  /** How many of the asked ingredients it uses. */
+  matchedTerms: number;
+  /** Its ingredient names that were asked for. */
+  atHand: string[];
+  /** Its other ingredient names, without water, salt and pepper. */
+  toBuy: string[];
+  /** Further ingredient lines whose names the source lost. */
+  unlistedIngredients: number;
+}
+
+export interface PantryResult {
+  items: PantryRecipe[];
+  /** Recipes with at least one of the ingredients. */
+  total: number;
+  /** Recipes with all of them. */
+  withAll: number;
+  /** Asked ingredients no recipe lists. */
+  unknown: string[];
 }
 
 /** unreachable: no valid answer from the ML service. */

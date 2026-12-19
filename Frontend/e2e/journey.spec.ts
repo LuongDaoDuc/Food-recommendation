@@ -249,17 +249,20 @@ test('User: lưu hồ sơ sức khỏe rồi lập thực đơn từ hồ sơ', 
   await shot(page, '06_user_plan');
 });
 
-test('User: chấm 5 sao một món, xem lại ở trang Tài khoản', async () => {
+test('User: chấm 5 sao một món, xem lại ở mục Món ăn', async () => {
   const link = page.locator('article.day').first().locator('tbody tr').first().getByRole('link');
   const name = (await link.textContent())?.trim();
   await link.click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(name ?? '');
   await page.getByRole('button', { name: '5 stars' }).click();
   await expect(page.locator('.rating .star.on')).toHaveCount(5);
+  // Ch.124: the rated recipes moved from Account to Recipes; Account links to them.
   await page.getByRole('navigation').getByRole('link', { name: 'Account', exact: true }).click();
-  const row = page.locator('table.table tbody tr', { hasText: name ?? '' });
+  await page.getByRole('link', { name: 'Rated recipes' }).click();
+  await expect(page).toHaveURL(/\/recipes\/rated$/);
+  const row = page.locator('li.my-recipe', { hasText: name ?? '' });
   await expect(row).toContainText('★★★★★');
-  facts.set('ratingShownOnAccount', true);
+  facts.set('ratingShownInRecipes', true);
 });
 
 test('User: trang Gợi ý hiển thị chiến lược và danh sách món', async () => {

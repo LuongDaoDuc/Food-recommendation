@@ -79,6 +79,8 @@ export class ProfilesService {
       goal: input.goal,
       // Left out = keep the stored list: a condition is never dropped by accident (ch.122).
       conditions: input.conditions,
+      // Ch.129: the same; null clears it, and so does a list without the doctor's advice it belongs to.
+      potassiumLimitMg: input.conditions && !input.conditions.includes('ckd_limit_potassium') ? null : input.potassiumLimitMg,
       bmi: metrics.bmi,
       bmiCategory: metrics.bmiCategory,
       bodyFatPercentage: metrics.bodyFatPercentage,
@@ -148,6 +150,7 @@ export class ProfilesService {
       activityLevel: health.activityLevel as ActivityLevel,
       goal: health.goal as Goal,
       conditions: healthConditions(health.conditions),
+      potassiumLimitMg: health.potassiumLimitMg,
     }, { stored: !checked });
   }
 

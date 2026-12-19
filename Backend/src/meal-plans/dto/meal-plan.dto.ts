@@ -1,13 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
-  IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsTimeZone, Matches, Max, Min, ValidateNested,
+  ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsTimeZone, IsUUID,
+  Matches, Max, MaxLength, Min, ValidateNested,
 } from 'class-validator';
 import { HealthInputDto } from '../../nutrition/dto/health-input.dto';
 import { PreferencesDto } from '../../profiles/dto/user-profile.dto';
 import { RecipeIllustrationDto } from '../../recipes/dto/recipe.dto';
 import { ADJUSTABLE_SERVING_OPTIONS } from '../meal-planner';
 import { HEALTH_CONDITIONS, HealthCondition } from '../../nutrition/health-conditions';
+import { POTASSIUM_STATUSES, PotassiumStatus } from '../potassium-limit';
 import { BLOOD_TYPES, BloodType } from '../blood-type-foods';
 
 export class CreateMealPlanDto {
@@ -515,6 +517,12 @@ export class MealPlanDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
+  @ApiProperty({ nullable: true, type: String, description: 'Ch.124: given by the account; null = none.' })
+  name!: string | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  note!: string | null;
+
   @ApiProperty({
     nullable: true,
     type: Number,
@@ -559,6 +567,9 @@ export class MealPlanDto {
     description: 'Ch.122: the health conditions the plan was made for (its nutritionTargets follow them).',
   })
   healthConditions!: HealthCondition[];
+
+  @ApiProperty({ type: 'integer', nullable: true, description: 'Ch.129: the daily potassium limit (mg) the plan was made for, given by a doctor; null = none.' })
+  potassiumLimitMg!: number | null;
 
   @ApiProperty({ format: 'date-time' })
   createdAt!: string;
@@ -619,6 +630,20 @@ export class CuisineMatchesDto {
   slots!: SlotCuisineMatchDto[];
 }
 
+export class PlanDayPotassiumDto {
+  @ApiProperty({ example: 2000 })
+  limitMg!: number;
+
+  @ApiProperty({ example: 1840, description: 'Dishes with an estimate and side foods; a lower bound when dishesWithoutFigure > 0.' })
+  mg!: number;
+
+  @ApiProperty()
+  dishesWithoutFigure!: number;
+
+  @ApiProperty({ enum: POTASSIUM_STATUSES, description: 'unknown = the known part fits, but a dish has no figure.' })
+  status!: PotassiumStatus;
+}
+
 export class PlanDayMicronutrientsDto {
   @ApiProperty()
   dayIndex!: number;
@@ -642,6 +667,9 @@ export class PlanDayMicronutrientsDto {
       'a lower bound for the day, never a full count.',
   })
   estimatedFromDishesWithEstimate!: Record<string, number>;
+
+  @ApiProperty({ type: PlanDayPotassiumDto, nullable: true, description: "Ch.129: the day against the doctor's potassium limit; null without one." })
+  potassium!: PlanDayPotassiumDto | null;
 }
 
 /** ch.112: a day's need of one vitamin or mineral, as the plan was made for (sex and age, DRI). */
@@ -705,7 +733,26 @@ export class BloodTypeFoodsDto {
   items!: BloodTypeDishDto[];
 }
 
+/** ch.127: foods in one dish that the sources of a chosen condition say to limit. */
+export class LimitedFoodsDto {
+  @ApiProperty()
+  recipeId!: number;
+
+  @ApiProperty({ enum: HEALTH_CONDITIONS, example: 'gout' })
+  condition!: HealthCondition;
+
+  @ApiProperty({ type: [String], example: ['Beef', 'Alcohol'] })
+  foods!: string[];
+}
+
 export class MealPlanPhotosDto {
+  @ApiProperty({
+    nullable: true,
+    type: [LimitedFoodsDto],
+    description: 'ch.127: dishes with a food to limit (gout, fatty_liver), found by ingredient names; null when the plan has neither condition.',
+  })
+  limitedFoods!: LimitedFoodsDto[] | null;
+
   @ApiProperty({
     nullable: true,
     type: BloodTypeFoodsDto,
@@ -745,6 +792,9 @@ export class MealPlanPhotosDto {
 export class MealPlanSummaryDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
+
+  @ApiProperty({ nullable: true, type: String })
+  name!: string | null;
 
   @ApiProperty({ format: 'date' })
   startDate!: string;
@@ -792,4 +842,132 @@ export class ListMealPlansQueryDto {
   @Min(1)
   @Max(100)
   limit?: number;
+}
+
+/** Text without surrounding spaces; nothing left = null (removes the name or note). */
+const trimmedOrNull = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || null : value);
+
+/** Ch.124: PATCH /meal-plans/:id. */
+export class DescribeMealPlanDto {
+  @ApiPropertyOptional({ nullable: true, type: String, maxLength: 80, description: 'null or empty removes it.' })
+  @Transform(trimmedOrNull)
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  name?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, type: String, maxLength: 1000, description: 'null or empty removes it.' })
+  @Transform(trimmedOrNull)
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  note?: string | null;
+}
+
+/** Ch.125: POST /meal-plans/:id/rebuild. */
+export class RebuildMealPlanDto {
+  @ApiProperty({ type: [String], format: 'uuid', description: 'Items that stay as they are (dish and servings).' })
+  @IsArray()
+  @ArrayMaxSize(42)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  keepItemIds!: string[];
+
+  @ApiPropertyOptional({ minimum: 0, maximum: 6, description: 'Only this day; without it, the whole plan.' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(6)
+  dayIndex?: number;
+}
+
+export class RebuiltMealPlanDto {
+  @ApiProperty({ type: MealPlanDto }) plan!: MealPlanDto;
+  @ApiProperty({ type: [Number] }) changedDays!: number[];
+  @ApiProperty({
+    type: [Number],
+    description: 'Days left as they were: no other dishes around the kept ones meet the targets.',
+  })
+  unchangedDays!: number[];
+}
+
+/** Ch.125: POST /meal-plans/:id/reuse. */
+export class ReuseMealPlanDto {
+  @ApiPropertyOptional({ format: 'date', description: 'First day of the new plan. Defaults to today in timeZone.' })
+  @IsOptional()
+  @IsDateString({ strict: true })
+  startDate?: string;
+
+  @ApiPropertyOptional({ example: 'Asia/Ho_Chi_Minh' })
+  @IsOptional()
+  @IsTimeZone()
+  timeZone?: string;
+}
+
+export class ReplacedDishDto {
+  @ApiProperty() dayIndex!: number;
+  @ApiProperty() slot!: string;
+  @ApiProperty() from!: string;
+  @ApiProperty() to!: string;
+  @ApiProperty({
+    enum: ['restrictions', 'blocked', 'condition', 'unavailable', 'targets'],
+    description: 'restrictions: diet, excluded ingredients or cooking time of now; blocked: not suggested or rated '
+      + '1-2 stars; unavailable: no longer in the catalogue; targets: its day could not meet today\'s targets with it.',
+  })
+  reason!: 'restrictions' | 'blocked' | 'condition' | 'unavailable' | 'targets';
+}
+
+export class ReusedMealPlanDto {
+  @ApiProperty({ type: MealPlanDto }) plan!: MealPlanDto;
+  @ApiProperty() keptDishes!: number;
+  @ApiProperty({ description: 'Kept dishes with other servings than before.' }) servingsChanged!: number;
+  @ApiProperty({ type: [ReplacedDishDto] }) replaced!: ReplacedDishDto[];
+}
+
+export const PLACEMENT_REFUSALS = ['in_plan', 'blocked', 'no_calories', 'not_a_meal', 'restrictions'] as const;
+export type PlacementRefusal = (typeof PLACEMENT_REFUSALS)[number];
+
+/** Ch.125: GET /meal-plans/:id/places. */
+export class RecipePlacesQueryDto {
+  @ApiProperty({ example: 137739 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  recipeId!: number;
+}
+
+export class RecipePlaceDto {
+  @ApiProperty({ format: 'uuid' }) itemId!: string;
+  @ApiProperty() dayIndex!: number;
+  @ApiProperty() slot!: string;
+  @ApiProperty({ description: 'The dish the meal has now.' }) recipeId!: number;
+  @ApiProperty() recipeName!: string;
+  @ApiProperty({ description: 'The day stays on its targets (or gets no further from them if it misses some now).' })
+  fits!: boolean;
+  @ApiProperty({ description: 'Servings the recipe would get; without a fit, the closest try.' }) servings!: number;
+  @ApiProperty({ description: 'Calories of the day with the recipe.' }) dayCalories!: number;
+  @ApiProperty({ description: 'dayCalories is outside ±5 % of the target.' }) caloriesOff!: boolean;
+  @ApiProperty({ type: [OffTargetDto] }) offTargets!: OffTargetDto[];
+}
+
+export class RecipePlacesDto {
+  @ApiProperty() recipeId!: number;
+  @ApiProperty({
+    enum: PLACEMENT_REFUSALS, nullable: true,
+    description: 'Why the recipe cannot be anywhere in the plan; null = see places.',
+  })
+  refusal!: PlacementRefusal | null;
+  @ApiProperty({ type: [RecipePlaceDto] }) places!: RecipePlaceDto[];
+}
+
+/** Ch.125: POST /meal-plans/:id/items/:itemId/place. */
+export class PlaceRecipeDto {
+  @ApiProperty({ description: 'The dish the meal has now. 409 meal_plan_changed when it has another one.' })
+  @IsInt()
+  recipeId!: number;
+
+  @ApiProperty({ description: 'The recipe that takes its place.' })
+  @IsInt()
+  @Min(1)
+  newRecipeId!: number;
 }

@@ -32,14 +32,22 @@ import { Access, CurrentPrincipal, Principal } from '../auth/access';
 import { ML_RATE_LIMITS, RateLimit, RateLimitGuard } from '../common/rate-limit';
 import {
   CreateMealPlanDto,
+  DescribeMealPlanDto,
   ItemChoicesQueryDto,
   ListMealPlansQueryDto,
   MealPlanDto,
   MealPlanItemChoicesDto,
   MealPlanListDto,
   MealPlanPhotosDto,
+  PlaceRecipeDto,
+  RebuildMealPlanDto,
+  RebuiltMealPlanDto,
+  RecipePlacesDto,
+  RecipePlacesQueryDto,
   ReplaceItemDto,
   ReplaceSideFoodDto,
+  ReusedMealPlanDto,
+  ReuseMealPlanDto,
   SetServingsDto,
 } from './dto/meal-plan.dto';
 import { MealPlansService } from './meal-plans.service';
@@ -120,6 +128,105 @@ export class MealPlansController {
     @Param('id', uuidPipe) id: string,
   ): Promise<void> {
     await this.mealPlansService.remove(principal, id);
+  }
+
+  @Patch(':id')
+  @Access('user')
+  @ApiOperation({ summary: 'Name a plan or write a note on it (accounts only, ch.124)' })
+  @ApiOkResponse({ type: MealPlanDto })
+  @ApiBadRequestResponse({ description: 'name is longer than 80 characters or note than 1,000.' })
+  @ApiNotFoundResponse({ description: 'Meal plan not found.' })
+  describe(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: DescribeMealPlanDto,
+  ): Promise<MealPlanDto> {
+    return this.mealPlansService.describe(principal, id, input);
+  }
+
+  @Post(':id/rebuild')
+  @Access('user')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(ML_RATE_LIMITS.createPlan)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Keep some dishes and plan the rest again, for the whole plan or one day (accounts only, ch.125)',
+    description: 'Every dish that is not kept is replaced. A day changes only when its new dishes meet every target '
+      + '(or are no further off than a day that already misses some); the others are listed in unchangedDays.',
+  })
+  @ApiOkResponse({ type: RebuiltMealPlanDto })
+  @ApiBadRequestResponse({ description: 'nothing_to_rebuild: every dish is kept.' })
+  @ApiNotFoundResponse({ description: 'Meal plan not found.' })
+  @ApiUnprocessableEntityResponse({
+    description: 'no_rebuild_keeps_targets: no day could change. not_enough_recipes: too few recipes match.',
+  })
+  @ApiConflictResponse({
+    description: 'meal_plan_changed, meal_plan_filters_missing (see replace); meal_plan_targets_missing: the plan was '
+      + 'made from typed calories.',
+  })
+  rebuild(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: RebuildMealPlanDto,
+  ): Promise<RebuiltMealPlanDto> {
+    return this.mealPlansService.rebuild(principal, id, input);
+  }
+
+  @Post(':id/reuse')
+  @Access('user')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(ML_RATE_LIMITS.createPlan)
+  @ApiOperation({
+    summary: 'A new plan from an old one, for a new date (accounts only, ch.125)',
+    description: 'Checked against the account as it is now: targets from the current health profile, food '
+      + 'restrictions, recipes not suggested. Dishes that no longer fit are replaced and listed.',
+  })
+  @ApiCreatedResponse({ type: ReusedMealPlanDto })
+  @ApiNotFoundResponse({ description: 'Meal plan not found.' })
+  @ApiUnprocessableEntityResponse({ description: 'No health profile, or not enough recipes match the preferences.' })
+  reuse(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: ReuseMealPlanDto,
+  ): Promise<ReusedMealPlanDto> {
+    return this.mealPlansService.reuse(principal, id, input);
+  }
+
+  @Get(':id/places')
+  @Access('user')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(ML_RATE_LIMITS.swapDish)
+  @ApiOperation({ summary: 'The meals of a plan where a recipe fits (accounts only, ch.125)' })
+  @ApiOkResponse({ type: RecipePlacesDto })
+  @ApiNotFoundResponse({ description: 'Meal plan or recipe not found.' })
+  @ApiConflictResponse({ description: 'meal_plan_filters_missing (see replace).' })
+  places(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', uuidPipe) id: string,
+    @Query() query: RecipePlacesQueryDto,
+  ): Promise<RecipePlacesDto> {
+    return this.mealPlansService.places(principal, id, query.recipeId);
+  }
+
+  @Post(':id/items/:itemId/place')
+  @Access('user')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(ML_RATE_LIMITS.swapDish)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Put a recipe in the place of one dish (accounts only, ch.125)' })
+  @ApiOkResponse({ type: MealPlanDto })
+  @ApiNotFoundResponse({ description: 'Meal plan, item or recipe not found.' })
+  @ApiUnprocessableEntityResponse({
+    description: 'dish_not_allowed (details.reason as refusal of places); dish_breaks_targets (details.offTargets).',
+  })
+  @ApiConflictResponse({ description: 'meal_plan_changed, meal_plan_filters_missing (see replace).' })
+  place(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', uuidPipe) id: string,
+    @Param('itemId', uuidPipe) itemId: string,
+    @Body() input: PlaceRecipeDto,
+  ): Promise<MealPlanDto> {
+    return this.mealPlansService.placeRecipe(principal, id, itemId, input);
   }
 
   @Post(':id/items/:itemId/replace')

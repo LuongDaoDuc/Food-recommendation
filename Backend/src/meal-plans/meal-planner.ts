@@ -78,6 +78,7 @@
  * the recipe data reproduces this reference best (median absolute error
  * 2.7 %, Report/report_assets/pdv_reference_check.json).
  */
+import { dayPotassium, potassiumOf } from './potassium-limit';
 import {
   ESTIMATED_MICRONUTRIENTS,
   EstimatedMicronutrient,
@@ -86,8 +87,11 @@ import {
   RecipeCategory,
   RecipeSummary,
 } from '../ml/ml.types';
+import { recipeNameKey } from '../common/recipe-name';
 import { FREE_SUGARS_MAX_ENERGY_SHARE, fiberSugarLimits } from '../nutrition/nutrition.calculator';
 import type { MicronutrientTargets } from '../nutrition/micronutrients';
+
+export { recipeNameKey };
 
 export type MealSlot = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 
@@ -353,6 +357,11 @@ export interface NutritionTargets {
    * plans made before it, which are then not checked on fibre.
    */
   fiberMinG?: number;
+  /**
+   * Ch.129: the most potassium a doctor allowed, mg. Only set while days are
+   * being planned; never stored, and never part of offTargets.
+   */
+  potassiumMaxMg?: number;
 }
 
 /** One nutrient of a day outside the bounds the plan is checked against. */
@@ -467,6 +476,8 @@ export interface PlannedItem {
   recipe: RecipeSummary;
   /** Portions eaten (1 unless servingOptions were given). */
   servings: number;
+  /** Ch.125: a dish the person keeps; no step replaces it. */
+  locked?: boolean;
 }
 
 /** The item as eaten (recipe scaled by servings). */
@@ -501,6 +512,14 @@ export interface PlanInput {
   /** Allowed portions per item (chapter 52); absent = every item is 1 serving. */
   servingOptions?: readonly number[];
   servingTuning?: ServingTuning;
+  /**
+   * Ch.125: dishes that stay, per day index; the other meals are planned around
+   * them. Their portions stay too unless lockedServingsFree.
+   */
+  locked?: ReadonlyArray<ReadonlyArray<{ position: number; recipe: RecipeSummary; servings: number }>>;
+  lockedServingsFree?: boolean;
+  /** Ch.125: dishes that may not be chosen (by id or normalised name), e.g. those of the other days. */
+  usedElsewhere?: readonly RecipeSummary[];
   /** Favourite cuisines (as in RecipeSummary.cuisines); see step 6. */
   cuisines?: readonly string[];
   /** Daily RDA/AI of the 12 estimated nutrients; step 7, a secondary preference (ch.102). */
@@ -624,19 +643,6 @@ export function matchedCuisines(recipe: RecipeSummary, cuisines: readonly string
   return cuisines.filter((cuisine) => recipe.cuisines?.includes(cuisine));
 }
 
-/**
- * Same key as ML recommendation/dedup.normalized_name: lower case, non-ASCII
- * dropped, every run of non-alphanumerics -> one space, trimmed.
- */
-export function recipeNameKey(name: string | null | undefined): string {
-  if (typeof name !== 'string') return '';
-  return name
-    .toLowerCase()
-    .replace(/[^\x00-\x7f]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
 /** Recipe IDs and normalized names already in the plan. */
 class UsedRecipes {
   private readonly names = new Set<string>();
@@ -667,6 +673,12 @@ class UsedRecipes {
     this.ids.delete(recipe.id);
     this.names.delete(recipeNameKey(recipe.name));
   }
+}
+
+/** Ch.125: kept dishes and dishes of other days are taken before any meal is planned. */
+function markLocked(input: Pick<PlanInput, 'locked' | 'usedElsewhere'>, used: UsedRecipes): void {
+  for (const recipe of input.usedElsewhere ?? []) used.add(recipe);
+  for (const item of (input.locked ?? []).flat()) used.add(item.recipe);
 }
 
 export class InsufficientCandidatesError extends Error {
@@ -904,6 +916,15 @@ function calorieTerm(total: number, target: number): number {
  */
 export const UNCHECKED_DISH_PENALTY = 1000;
 
+/** Ch.129: a doctor's limit comes before the other targets of the day. */
+const POTASSIUM_WEIGHT = 5;
+
+function potassiumPenalty(recipes: RecipeSummary[], maxMg: number | undefined): number {
+  if (!maxMg) return 0;
+  const { mg, dishesWithoutFigure } = dayPotassium(recipes, maxMg);
+  return POTASSIUM_WEIGHT * Math.max(0, mg - maxMg) / maxMg + UNCHECKED_DISH_PENALTY * dishesWithoutFigure;
+}
+
 /** Day objective used by the local search when targets are given. */
 export function dayPenalty(
   recipes: RecipeSummary[],
@@ -921,6 +942,7 @@ export function dayPenalty(
   return (
     calorieTerm(total, target) +
     (nutrients ? nutritionPenalty(nutrients, targets) : 0) +
+    potassiumPenalty(recipes, targets.potassiumMaxMg) +
     UNCHECKED_DISH_PENALTY * unchecked
   );
 }
@@ -992,6 +1014,7 @@ export function buildMealPlan(input: PlanInput): PlannedDay[] {
     ),
   );
   let used = new UsedRecipes(new Set<number>(input.excludedRecipeIds ?? []));
+  markLocked(input, used);
   const days: PlannedDay[] = [];
   const cuisines = [...new Set(input.cuisines ?? [])];
   /** One of the portions is within SLOT_SPREAD of the calories of the meal. */
@@ -1012,7 +1035,12 @@ export function buildMealPlan(input: PlanInput): PlannedDay[] {
         input.targetDailyCalories,
         input.nutritionTargets,
         input.servingTuning ?? DEFAULT_SERVING_TUNING,
+        input.lockedServingsFree,
       );
+    }
+    if (input.nutritionTargets?.potassiumMaxMg && !rule) {
+      searchPairs(
+        items, scoredBySlot, usedRecipes, input.servingOptions ?? [1], input.targetDailyCalories, input.nutritionTargets);
     }
   };
 
@@ -1048,7 +1076,7 @@ export function buildMealPlan(input: PlanInput): PlannedDay[] {
       return null;
     };
     items.forEach((item, index) => {
-      if (matchedCuisines(item.recipe, cuisines).length > 0) return;
+      if (item.locked || matchedCuisines(item.recipe, cuisines).length > 0) return;
       const found = replacement(index);
       if (!found) return;
       used.delete(item.recipe);
@@ -1101,6 +1129,7 @@ export function buildMealPlan(input: PlanInput): PlannedDay[] {
       let best: { index: number; item: PlannedItem; shortfall: number } | null = null;
       for (const index of positions) {
         const item = items[index];
+        if (item.locked) continue;
         let stage = 0;
         let smallestRise = Infinity;
         for (const candidate of microBySlot[item.position]) {
@@ -1188,6 +1217,19 @@ export function buildMealPlan(input: PlanInput): PlannedDay[] {
       const slotTarget = slotTargetCalories(input.targetDailyCalories, spec);
       let pick: ScoredCandidate | undefined;
       given[spec.position] = null;
+      const kept = input.locked?.[dayIndex]?.find((item) => item.position === spec.position);
+      if (kept) {
+        for (const cuisine of matchedCuisines(kept.recipe, cuisines)) counts.set(cuisine, counts.get(cuisine)! + 1);
+        return {
+          position: spec.position,
+          slot: spec.slot,
+          targetCalories: slotTarget,
+          score: round4(scored.find((candidate) => candidate.recipe.id === kept.recipe.id)?.score ?? 0),
+          recipe: kept.recipe,
+          servings: kept.servings,
+          locked: true,
+        };
+      }
       // Stable sort: equal counts keep the order in which the cuisines were chosen.
       for (const cuisine of [...cuisines].sort((a, b) => counts.get(a)! - counts.get(b)!)) {
         pick = scored.find(
@@ -1248,6 +1290,7 @@ export function buildMealPlan(input: PlanInput): PlannedDay[] {
         // Last try: the day as it would be planned without cuisines.
         const trial = { items: start.slice(), used: usedBefore };
         for (const spec of layout) {
+          if (start[spec.position].locked) continue;
           const pick = scoredBySlot[spec.position].find((c) => !trial.used.blocks(c.recipe));
           if (!pick) throw new InsufficientCandidatesError(spec.slot, spec.position);
           trial.used.add(pick.recipe);
@@ -1315,13 +1358,15 @@ function balanceDay(
   allowed?: SwapRule,
 ): void {
   for (let step = 0; step < MAX_BALANCE_STEPS; step += 1) {
-    const total = items.reduce((sum, item) => sum + (item.recipe.calories ?? 0), 0);
+    // Only kept dishes have a portion other than 1 here (ch.125).
+    const total = items.reduce((sum, item) => sum + (itemAsEaten(item).calories ?? 0), 0);
     const deviation = Math.abs(total - target);
     if (deviation <= target * DAILY_TOLERANCE) return;
 
     let best: { index: number; candidate: ScoredCandidate; deviation: number } | null =
       null;
     items.forEach((item, index) => {
+      if (item.locked) return;
       const current = item.recipe.calories ?? 0;
       for (const candidate of scoredBySlot[item.position]) {
         if (used.blocks(candidate.recipe, item.recipe)) continue;
@@ -1351,12 +1396,13 @@ function balanceDayNutrition(
   allowed?: SwapRule,
 ): void {
   for (let step = 0; step < MAX_NUTRITION_BALANCE_STEPS; step += 1) {
-    const recipes = items.map((item) => item.recipe);
+    const recipes = items.map(itemAsEaten);
     const current = dayPenalty(recipes, target, targets);
     if (current === 0) return;
 
     let best: { index: number; candidate: ScoredCandidate; penalty: number } | null = null;
     items.forEach((item, index) => {
+      if (item.locked) return;
       for (const candidate of scoredBySlot[item.position]) {
         if (used.blocks(candidate.recipe, item.recipe)) continue;
         const tooLow = candidate.score < item.score - MAX_SCORE_DROP_FOR_BALANCE;
@@ -1409,6 +1455,7 @@ function balanceServings(
   target: number,
   targets: NutritionTargets | undefined,
   tuning: ServingTuning,
+  lockedServingsFree = false,
 ): void {
   for (let step = 0; step < MAX_SERVING_STEPS; step += 1) {
     const eaten = items.map(itemAsEaten);
@@ -1417,6 +1464,7 @@ function balanceServings(
     const currentBase = targetPenalty(eaten, target, targets);
     let best: { index: number; servings: number; value: number } | null = null;
     items.forEach((item, index) => {
+      if (item.locked && !lockedServingsFree) return;
       const kcal = item.recipe.calories ?? 0;
       for (const s of options) {
         if (s === item.servings || !servingAllowed(kcal, s, item.targetCalories)) continue;
@@ -1433,6 +1481,92 @@ function balanceServings(
     if (!best) return;
     const chosen = best as { index: number; servings: number };
     items[chosen.index] = { ...items[chosen.index], servings: chosen.servings };
+  }
+}
+
+const PAIR_SEARCH_ROUNDS = 3;
+
+/**
+ * Ch.129: changes two dishes of the day at once (dish and portion) while the
+ * day misses something. With a potassium limit the targets pull against each
+ * other (fibre against potassium and protein), so changing one dish at a time
+ * got stuck. Only for such plans: a dish may have any score here, which would
+ * change every other plan. Among days that are equally good, the usual portion
+ * and the higher score win.
+ */
+function searchPairs(
+  items: PlannedItem[],
+  scoredBySlot: ScoredCandidate[][],
+  used: UsedRecipes,
+  servingOptions: readonly number[],
+  target: number,
+  targets: NutritionTargets,
+): void {
+  interface Option { candidate: ScoredCandidate; servings: number; kcal: number; potassiumMg: number; n: Nutrients; cost: number }
+  const maxMg = targets.potassiumMaxMg!;
+  const option = (candidate: ScoredCandidate, servings: number): Option | null => {
+    const eaten = scaleRecipe(candidate.recipe, servings);
+    const n = sumNutrients([eaten]);
+    const potassiumMg = potassiumOf(eaten);
+    if (!n || potassiumMg === null || (checksFiber(targets) && typeof n.fiberG !== 'number')) return null;
+    const cost = 0.01 * (1 - candidate.score) + 0.002 * (Math.abs(servings - 1) / 0.5);
+    return { candidate, servings, kcal: eaten.calories ?? 0, potassiumMg, n, cost };
+  };
+  const penaltyNow = () => targetPenalty(items.map(itemAsEaten), target, targets);
+  const free = items.flatMap((item, i) => (item.locked ? [] : [i]));
+  const pairs = free.flatMap((a, i) => free.slice(i + 1).map((b) => [a, b] as const));
+  for (let round = 0; round < PAIR_SEARCH_ROUNDS; round += 1) {
+    let improved = false;
+    for (const [a, b] of pairs) {
+      const before = penaltyNow();
+      if (before <= 1e-9) return;
+      const rest = items.flatMap((item, i) => (i === a || i === b ? [] : [itemAsEaten(item)]));
+      const fixed = sumNutrients(rest);
+      if (!fixed || rest.some((recipe) => potassiumOf(recipe) === null)) return;
+      const fixedKcal = rest.reduce((sum, recipe) => sum + (recipe.calories ?? 0), 0);
+      const fixedMg = rest.reduce((sum, recipe) => sum + potassiumOf(recipe)!, 0);
+      const options = [a, b].map((i) => scoredBySlot[items[i].position].flatMap((candidate) => {
+        // The two dishes being changed are free again.
+        if (used.blocks(candidate.recipe, items[i].recipe) && candidate.recipe.id !== items[a].recipe.id && candidate.recipe.id !== items[b].recipe.id) return [];
+        return servingOptions.flatMap((s) =>
+          (servingAllowed(candidate.recipe.calories, s, items[i].targetCalories) ? option(candidate, s) ?? [] : []));
+      }));
+      // Only days with the right calories: the portions of `b` are in order of kcal, so most are skipped.
+      const [first, second] = [options[0], options[1].sort((x, y) => x.kcal - y.kcal)];
+      const least = target * (1 - DAILY_TOLERANCE) - fixedKcal;
+      const most = target * (1 + DAILY_TOLERANCE) - fixedKcal;
+      const total: Nutrients = { ...fixed };
+      let best: { x: Option; y: Option; value: number } | null = null;
+      for (const x of first) {
+        let low = 0;
+        for (let high = second.length; low < high;) {
+          const middle = (low + high) >> 1;
+          if (second[middle].kcal < least - x.kcal) low = middle + 1;
+          else high = middle;
+        }
+        for (; low < second.length && second[low].kcal <= most - x.kcal; low += 1) {
+          const y = second[low];
+          for (const key of PLANNER_NUTRIENTS) total[key] = fixed[key] + x.n[key] + y.n[key];
+          total.fiberG = typeof fixed.fiberG === 'number' && typeof x.n.fiberG === 'number' && typeof y.n.fiberG === 'number'
+            ? fixed.fiberG + x.n.fiberG + y.n.fiberG : null;
+          const mg = fixedMg + x.potassiumMg + y.potassiumMg;
+          const penalty = nutritionPenalty(total, targets) + POTASSIUM_WEIGHT * Math.max(0, mg - maxMg) / maxMg;
+          if (penalty >= before - 1e-9) continue;
+          const value = penalty + (penalty > 0 ? 1 : 0) + x.cost + y.cost;
+          if (value >= (best?.value ?? Infinity)) continue;
+          if (recipeNameKey(x.candidate.recipe.name) === recipeNameKey(y.candidate.recipe.name)) continue;
+          best = { x, y, value };
+        }
+      }
+      if (!best) continue;
+      improved = true;
+      [a, b].forEach((i) => used.delete(items[i].recipe));
+      ([[a, best.x], [b, best.y]] as const).forEach(([i, { candidate, servings }]) => {
+        used.add(candidate.recipe);
+        items[i] = { ...items[i], recipe: candidate.recipe, score: round4(candidate.score), servings };
+      });
+    }
+    if (!improved) return;
   }
 }
 
@@ -1881,6 +2015,7 @@ export function preferPointsDishes(
     ).map((candidate) => ({ ...candidate, points: points(candidate.recipe) })),
   );
   const used = new UsedRecipes(new Set<number>(input.excludedRecipeIds ?? []));
+  markLocked(input, used);
   for (const day of planned) for (const item of day.items) used.add(item.recipe);
   return planned.map((original) => {
     let day = original;
@@ -1898,6 +2033,7 @@ export function preferPointsDishes(
       const shortfall = goals ? micronutrientShortfall(eaten, goals) : 0;
       const options: Array<{ index: number; item: PlannedItem; gain: number; penalty: number }> = [];
       day.items.forEach((item, index) => {
+        if (item.locked) return;
         const now = points(item.recipe);
         for (const candidate of scored[item.position]) {
           const { recipe } = candidate;

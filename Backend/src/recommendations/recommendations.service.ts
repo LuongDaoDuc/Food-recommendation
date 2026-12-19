@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { MlClientService } from '../ml/ml-client.service';
+import { RecipeSummary } from '../ml/ml.types';
 import { ProfilesService, toPreferenceFilters } from '../profiles/profiles.service';
-import { RatingsService } from '../recipes/ratings.service';
+import { RatingsService, withoutBlockedNames } from '../recipes/ratings.service';
 import {
   GuestRecommendationDto,
   RecommendationListDto,
@@ -9,6 +10,8 @@ import {
 } from './dto/recommendation.dto';
 
 const DEFAULT_LIMIT = 10;
+const MAX_ML_LIMIT = 200;
+const EXTRA_FOR_BLOCKED_NAMES = 20;
 /**
  * Liked recipes sent as seeds (ML API maximum 20). Ch.57 offline tuning
  * (ML/src/evaluation/retrieval_tuning.py): 20 seeds beat 3 on validation NDCG@10.
@@ -56,30 +59,36 @@ export class RecommendationsService {
       }
     }
     const applied = targetCaloriesPerMeal ?? null;
+    // Ch.124: recipes with the name of a blocked one are left out of the answer, so ask for a few more.
+    const { blockedNames } = history;
+    const asked = Math.min(MAX_ML_LIMIT, limit + Math.min(blockedNames.size, EXTRA_FOR_BLOCKED_NAMES));
+    const shown = (recipes: RecipeSummary[]) => withoutBlockedNames(recipes, blockedNames).slice(0, limit);
 
     if (history.liked.length > 0) {
       const items = await this.mlClient.hybridRecommendations({
         ...filters,
         categories,
-        limit,
+        limit: asked,
+        excludeRecipeIds: history.disliked.slice(0, 2000),
         userId,
         seedRecipeIds: history.liked.slice(0, MAX_SEEDS),
         ratedRecipeIds: history.rated,
         targetCaloriesPerMeal,
       });
-      return { strategy: 'hybrid', items, targetCaloriesPerMeal: applied };
+      return { strategy: 'hybrid', items: shown(items), targetCaloriesPerMeal: applied };
     }
 
     const items = await this.mlClient.profileRecommendations({
       ...filters,
       categories,
-      limit,
-      excludeRecipeIds: history.rated,
+      limit: asked,
+      // Blocked and low-rated first: the ML service takes at most 2,000 ids.
+      excludeRecipeIds: [...new Set([...history.disliked, ...history.rated])].slice(0, 2000),
       targetCaloriesPerMeal,
       balanceCuisines: true,
       strict: true,
     });
-    return { strategy: 'profile', items, targetCaloriesPerMeal: applied };
+    return { strategy: 'profile', items: shown(items), targetCaloriesPerMeal: applied };
   }
 
   /** Stateless cold-start recommendations for visitors without an account. */

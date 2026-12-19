@@ -12,7 +12,8 @@ import { ErrorBox, Field, label } from '../ui';
 const sameHealth = (a: HealthInput, b: HealthInput) =>
   a.gender === b.gender && a.age === b.age && a.heightCm === b.heightCm && a.weightKg === b.weightKg
   && a.activityLevel === b.activityLevel && a.goal === b.goal
-  && [...(a.conditions ?? [])].sort().join() === [...(b.conditions ?? [])].sort().join();
+  && [...(a.conditions ?? [])].sort().join() === [...(b.conditions ?? [])].sort().join()
+  && (a.potassiumLimitMg ?? null) === (b.potassiumLimitMg ?? null);
 
 function HealthSection() {
   const queryClient = useQueryClient();
@@ -21,8 +22,8 @@ function HealthSection() {
   const [form, setForm] = useState<HealthInput>(DEFAULT_HEALTH);
   useEffect(() => {
     if (stored.data) {
-      const { gender, age, heightCm, weightKg, activityLevel, goal, conditions } = stored.data;
-      setForm({ gender, age, heightCm, weightKg, activityLevel, goal, conditions: conditions ?? [] });
+      const { gender, age, heightCm, weightKg, activityLevel, goal, conditions, potassiumLimitMg } = stored.data;
+      setForm({ gender, age, heightCm, weightKg, activityLevel, goal, conditions: conditions ?? [], potassiumLimitMg: potassiumLimitMg ?? null });
     }
   }, [stored.data]);
   // Each action clears the other's result, so an old one is never shown next to the new one (L12).

@@ -122,6 +122,12 @@ GROUPS: dict[str, tuple[str, list[str]]] = {
     'mushrooms': ('white button mushrooms', ['uv_mushrooms', 'white_mushrooms_uv']),
     'walnuts': ('walnuts', ['walnuts']),
     'watermelon': ('watermelon slice', ['watermelon']),
+    # ch.128: low-potassium foods, offered only when a doctor advised less potassium.
+    'applesauce': ('applesauce bowl', ['applesauce']),
+    'pasta': ('cooked pasta', ['pasta']),
+    'rice-noodles': ('rice vermicelli noodles', ['rice_noodles']),
+    'white-bread': ('sliced white bread', ['white_bread']),
+    'white-rice': ('cooked white rice bowl', ['white_rice']),
 }
 
 

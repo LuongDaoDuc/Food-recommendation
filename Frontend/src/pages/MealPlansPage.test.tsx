@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
-import type { DayNutrition, MealPlan, MealPlanDay, MealPlanSummary } from '../api/endpoints';
+import type { DayNutrition, DayPotassium, MealPlan, MealPlanDay, MealPlanSummary } from '../api/endpoints';
 
 const session = vi.hoisted(() => ({ role: 'user' }));
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => session }));
@@ -280,6 +280,18 @@ describe('New meal plan: details and daily needs (ch.84)', () => {
     expect(profile.getHealth).not.toHaveBeenCalled();
   });
 
+  it('locks the button with many conditions until the person agrees to ask a doctor (ch.127)', async () => {
+    profile.getHealth.mockResolvedValue({ ...person, ...metrics, conditions: ['hypertension', 'gout', 'fatty_liver'] });
+    show();
+    const tick = await screen.findByRole('checkbox', { name: /I will ask a doctor/ });
+    expect(document.querySelector('[data-doctor-warning]')!.textContent).toContain('You chose 3 health conditions');
+    expect(button().disabled).toBe(true);
+    fireEvent.submit(button().closest('form')!);
+    expect(api.create).not.toHaveBeenCalled();
+    fireEvent.click(tick);
+    expect(button().disabled).toBe(false);
+  });
+
   it('lets a guest plan at most 3 days and an account up to 7 (ch.93)', async () => {
     session.role = 'guest';
     show();
@@ -440,12 +452,39 @@ describe('MealPlanDetailPage adjusts other dishes (ch.94, warning per day from c
   });
 });
 
+describe('DayCard with a potassium limit from a doctor (ch.129)', () => {
+  const show = (potassium: DayPotassium | null) => render(
+    <MemoryRouter>
+      <DayCard plan={plan} day={day} replacing={null} onReplace={() => {}} onServings={() => {}}
+        micronutrients={{ dayIndex: 0, dishes: 2, dishesWithEstimate: 2, estimatedFromDishesWithEstimate: {}, potassium }} />
+    </MemoryRouter>,
+  ).container.querySelector('[data-potassium]');
+
+  it('shows nothing without a limit, and the result of the API with one', () => {
+    expect(show(null)).toBeNull();
+    cleanup();
+    const within = show({ limitMg: 2000, mg: 1840, dishesWithoutFigure: 0, status: 'within' })!;
+    expect(within.textContent).toContain('Potassium 1,840 mg');
+    expect(within.textContent).toContain('Limit 2,000 mg');
+    expect(within.textContent).toContain('estimates');
+    expect(within.querySelector('.warn, .out')).toBeNull();
+    cleanup();
+    const unknown = show({ limitMg: 2000, mg: 900, dishesWithoutFigure: 1, status: 'unknown' })!;
+    expect(unknown.querySelector('.warn')!.textContent).toContain('1 dish has no figure for potassium, so the day has more than this.');
+    cleanup();
+    const above = show({ limitMg: 2000, mg: 2300, dishesWithoutFigure: 2, status: 'above' })!;
+    expect(above.querySelector('.out')).toBeTruthy();
+    expect(above.querySelector('.warn')!.textContent).toContain('above the limit from your doctor');
+    expect(above.textContent).toContain('2 dishes have no figure');
+  });
+});
+
 describe('MealPlanDetailPage export (ch.94)', () => {
   it('lets a Guest download the plan as Excel and as text', async () => {
     session.role = 'guest';
     api.get.mockReset().mockResolvedValue({
       id: 'p1', startDate: '2026-12-01', days: 1, mealsPerDay: 2, targetDailyCalories: 2000, goal: 'maintain',
-      strategy: 'slot-greedy', nutritionTargets: null, swapAvailable: true, notes: [], noteCodes: [], dayPlans: [day],
+      strategy: 'slot-greedy', nutritionTargets: null, swapAvailable: true, notes: [], noteCodes: [], dayPlans: [day], potassiumLimitMg: 2000,
     } as unknown as MealPlan);
     const blobs: Blob[] = [];
     const names: string[] = [];
@@ -478,6 +517,7 @@ describe('MealPlanDetailPage export (ch.94)', () => {
     expect([...zip.subarray(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
     const text = await blobs[1].text();
     expect(text).toContain('Breakfast: Oats, 1.5 servings, 450 kcal');
+    expect(text).toContain('Potassium limit from your doctor: 2,000 mg a day.');
     expect(text).toContain('    Steps:\r\n      1. stir the oats');
     expect(text).toContain('The ingredients and steps of this dish could not be loaded.');
     click.mockRestore();

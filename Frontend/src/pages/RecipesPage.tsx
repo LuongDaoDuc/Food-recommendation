@@ -1,14 +1,18 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { RecipeDetail, RecipeIllustration, RecipeNutrition, RecipeSummary, recipeApi } from '../api/endpoints';
+import { AddToPlan } from '../addToPlan';
 import { useAuth } from '../auth/AuthProvider';
 import { locale, num, t } from '../i18n';
 import { IngredientItem, RecipeText, Shown, TranslationNote, useRecipeText } from '../recipeText';
 import { PageTitle } from '../pageTitle';
 import { EstimatedMicronutrients } from '../recipeMicronutrients';
 import { pageFrom } from '../paging';
+import { RecipeMarkButtons, RecipeNote } from '../recipeMarks';
+import { RecipeSections } from '../recipeSections';
 import { ErrorBox, kcal, label, servingsText } from '../ui';
+import { PantrySearch } from './PantrySearch';
 
 /** Food.com photo, loaded lazily; renders nothing without a URL or after a load error. */
 export function RecipePhoto({ url, className, eager = false }: { url?: string | null; className: string; eager?: boolean }) {
@@ -99,7 +103,8 @@ function RecipeMeta({ recipe, yieldText }: { recipe: RecipeSummary; yieldText?: 
   );
 }
 
-export function RecipeCard({ recipe }: { recipe: RecipeSummary }) {
+/** `children`: facts that only some lists have (what is at hand, ch.126). */
+export function RecipeCard({ recipe, children }: { recipe: RecipeSummary; children?: ReactNode }) {
   const flags = Object.entries(recipe.dietary).filter(([, on]) => on).map(([flag]) => label(flag));
   return (
     <article className="recipe">
@@ -108,6 +113,7 @@ export function RecipeCard({ recipe }: { recipe: RecipeSummary }) {
       <h2 lang="en"><Link to={`/recipes/${recipe.id}`}>{recipe.name}</Link></h2>
       <RecipeMeta recipe={recipe} />
       {flags.length > 0 && <ul className="tags" aria-label={t('Diets')}>{flags.map((f) => <li key={f}>{f}</li>)}</ul>}
+      {children}
     </article>
   );
 }
@@ -124,7 +130,27 @@ const MAX_SEARCH_LENGTH = 80;
 /** Numbers in the current language (1,234 or 1.234). */
 const number = { format: (x: number) => x.toLocaleString(locale()) };
 
+/** Two ways to look for a recipe (ch.126); the choice is in the address. */
 export function RecipesPage() {
+  const byIngredients = useSearchParams()[0].get('by') === 'ingredients';
+  return (
+    <section>
+      <RecipeSections />
+      <PageTitle>{t('Find recipes')}</PageTitle>
+      <nav className="chips search-by" aria-label={t('Search by')}>
+        <Link to="/recipes" className={byIngredients ? 'chip' : 'chip on'} aria-current={byIngredients ? undefined : 'page'}>{t('By name')}</Link>
+        <Link to="/recipes?by=ingredients" className={byIngredients ? 'chip on' : 'chip'} aria-current={byIngredients ? 'page' : undefined}>
+          {t('By ingredients you have')}</Link>
+      </nav>
+      {byIngredients ? <PantrySearch /> : <NameSearch />}
+      <p className="muted small search-note">
+        {t('The search covers every recipe. Your diet and the ingredients you avoid are used in recommendations and meal plans, not here, so check the ingredients yourself.')}
+      </p>
+    </section>
+  );
+}
+
+function NameSearch() {
   // The search is in the address, so Back from a recipe returns to the same results (L14).
   const [params, setParams] = useSearchParams();
   const q = (params.get('q') ?? '').trim().slice(0, MAX_SEARCH_LENGTH);
@@ -148,10 +174,9 @@ export function RecipesPage() {
   };
   const hasNext = !!data && offset + data.items.length < data.total && offset + SEARCH_PAGE_SIZE <= MAX_SEARCH_OFFSET;
   return (
-    <section>
-      <PageTitle>{t('Find recipes')}</PageTitle>
+    <>
       <form className="row" role="search" onSubmit={submit}>
-        <input aria-label={t('Recipe name or ingredient')} placeholder={t('Recipe name or ingredient, e.g. chicken')}
+        <input aria-label={t('Recipe name')} placeholder={t('Recipe name in English, e.g. chicken soup')}
           minLength={2} maxLength={MAX_SEARCH_LENGTH} value={text} onChange={(e) => setText(e.target.value)} />
         <button type="submit" className="primary">{t('Search')}</button>
       </form>
@@ -177,7 +202,7 @@ export function RecipesPage() {
             onClick={() => go(offset + SEARCH_PAGE_SIZE)}>{t('Next')}</button>
         </nav>
       )}
-    </section>
+    </>
   );
 }
 
@@ -335,6 +360,7 @@ export function RecipeDetailPage() {
     queryKey: ['my-rating', id], queryFn: () => recipeApi.myRating(id), enabled: isAccount && Number.isInteger(id),
   });
   const mine = myRating.data?.rating ?? null;
+  const [adding, setAdding] = useState(false);
 
   const rate = useMutation({
     mutationFn: async (value: number | null): Promise<void> => {
@@ -345,6 +371,10 @@ export function RecipeDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ['my-rating', id] });
       void queryClient.invalidateQueries({ queryKey: ['my-ratings'] });
       void queryClient.invalidateQueries({ queryKey: ['recommendations'] });
+      // A 1-2 star rating takes the recipe off the saved list (ch.124).
+      void queryClient.invalidateQueries({ queryKey: ['my-recipe', id] });
+      void queryClient.invalidateQueries({ queryKey: ['my-recipes'] });
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
     },
   });
 
@@ -382,6 +412,11 @@ export function RecipeDetailPage() {
             <ExtendedCatalogueNote missingLines={r.missingIngredientLines ?? 0} hasLines={r.ingredientLines !== null} />
           )}
 
+          {isAccount && (
+            <RecipeMarkButtons recipeId={id}>
+              <button type="button" aria-expanded={adding} onClick={() => setAdding(!adding)}>{t('Add to a meal plan')}</button>
+            </RecipeMarkButtons>
+          )}
           {isAccount ? (
             <div className="rating">
               <span>{t('Your rating:')}</span>
@@ -402,8 +437,10 @@ export function RecipeDetailPage() {
               {t('to rate. Your ratings are used to personalise recommendations and meal plans.')}
             </p>
           )}
+          {isAccount && <RecipeNote key={id} recipeId={id} />}
         </div>
       </div>
+      {isAccount && adding && <AddToPlan key={id} recipeId={id} onClose={() => setAdding(false)} />}
 
       <div className="recipe-body">
         <div className="recipe-main">

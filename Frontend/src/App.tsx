@@ -28,6 +28,10 @@ const ProfilePage = page(() => import('./pages/ProfilePage'), 'ProfilePage');
 const AccountPage = page(() => import('./pages/AccountPage'), 'AccountPage');
 const AdminPage = page(() => import('./pages/AdminPage'), 'AdminPage');
 const AdminUserPage = page(() => import('./pages/AdminPage'), 'AdminUserPage');
+const SavedRecipesPage = page(() => import('./pages/MyRecipesPage'), 'SavedRecipesPage');
+const RatedRecipesPage = page(() => import('./pages/MyRecipesPage'), 'RatedRecipesPage');
+const BlockedRecipesPage = page(() => import('./pages/MyRecipesPage'), 'BlockedRecipesPage');
+const ConditionsPage = page(() => import('./pages/ConditionsPage'), 'ConditionsPage');
 const MethodsPage = page(() => import('./pages/MethodsPage'), 'MethodsPage');
 
 /** Nav link that starts downloading its page chunk on hover/focus/touch. */
@@ -171,6 +175,8 @@ function Layout() {
           {t('Estimates for healthy adults aged 18–45, not medical advice.')}{' '}
           <Link to="/methods" onMouseEnter={() => void MethodsPage.preload().catch(() => {})}>
             {t('How the numbers are calculated')}</Link>
+          <Link to="/conditions" onMouseEnter={() => void ConditionsPage.preload().catch(() => {})}>
+            {t('Eating with a health condition')}</Link>
         </p>
       </footer>
     </>
@@ -193,7 +199,11 @@ export function App() {
         <Route path="reset-password" element={<ResetPasswordPage />} />
         <Route path="recipes" element={<RecipesPage />} />
         <Route path="recipes/:id" element={<RecipeDetailPage />} />
+        <Route path="recipes/saved" element={<RequireRole allow={['user']}><SavedRecipesPage /></RequireRole>} />
+        <Route path="recipes/rated" element={<RequireRole allow={['user']}><RatedRecipesPage /></RequireRole>} />
+        <Route path="recipes/not-suggested" element={<RequireRole allow={['user']}><BlockedRecipesPage /></RequireRole>} />
         <Route path="methods" element={<MethodsPage />} />
+        <Route path="conditions" element={<ConditionsPage />} />
         <Route path="recommendations" element={<RequireRole allow={ANY_SESSION}><RecommendationsPage /></RequireRole>} />
         <Route path="meal-plans" element={<RequireRole allow={ANY_SESSION}><MealPlansPage /></RequireRole>} />
         <Route path="meal-plans/:id" element={<RequireRole allow={ANY_SESSION}><MealPlanDetailPage /></RequireRole>} />

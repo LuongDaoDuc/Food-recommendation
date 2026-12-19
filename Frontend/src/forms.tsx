@@ -33,6 +33,14 @@ export function PreferencesFields({
   const [favorite, setFavorite] = useState(value.favoriteIngredients.join(', '));
   const [excluded, setExcluded] = useState(value.excludedIngredients.join(', '));
   return (
+    <>
+    {/* Ch.127: a section of its own, before the long list; people did not find it as its last field. */}
+    {forPlans && (
+      <fieldset>
+        <legend>{t('Blood type')}</legend>
+        <BloodTypeField value={value.bloodType} onChange={(bloodType) => onChange({ ...value, bloodType })} />
+      </fieldset>
+    )}
     <fieldset>
       <legend>{t('Food preferences')}</legend>
       <FieldGroup label={t('Diet')}>
@@ -68,8 +76,8 @@ export function PreferencesFields({
         <input type="number" min={5} max={1440} value={value.maxCookMinutes ?? ''}
           onChange={(e) => onChange({ ...value, maxCookMinutes: e.target.value === '' ? null : Number(e.target.value) })} />
       </Field>
-      {forPlans && <BloodTypeField value={value.bloodType} onChange={(bloodType) => onChange({ ...value, bloodType })} />}
     </fieldset>
+    </>
   );
 }
 
@@ -179,7 +187,13 @@ export function HealthFields({ value, onChange, needs }: {
         </p>
       )}
       {/* Ch.122. */}
-      <ConditionsField value={value.conditions ?? []} onChange={(conditions) => set('conditions', conditions)} />
+      <ConditionsField value={value.conditions ?? []} potassiumLimitMg={value.potassiumLimitMg}
+        onPotassiumLimit={(potassiumLimitMg) => set('potassiumLimitMg', potassiumLimitMg)}
+        onChange={(conditions) => onChange({
+          ...value, conditions,
+          // The amount goes away with its tick.
+          potassiumLimitMg: conditions.includes('ckd_limit_potassium') ? value.potassiumLimitMg ?? null : null,
+        })} />
       {/* Outside the <label>s: a button inside one would take its clicks. */}
       <div className="info-row">
         <InfoToggle topic="tdee" label={t('Activity levels')} />

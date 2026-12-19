@@ -31,7 +31,7 @@ for (const path of ['/meal-plans', '/recommendations', '/profile', '/account', '
 test('tìm công thức và mở chi tiết (ML thật)', async ({ page }) => {
   watch(page, issues);
   await page.goto('/recipes');
-  await page.getByPlaceholder(/Recipe name or ingredient/).fill('chicken');
+  await page.getByPlaceholder(/Recipe name in English/).fill('chicken');
   await page.getByRole('button', { name: 'Search' }).click();
   const cards = page.locator('article.recipe');
   await expect(cards.first()).toBeVisible();

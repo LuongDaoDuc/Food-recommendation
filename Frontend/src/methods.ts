@@ -24,8 +24,8 @@ export type SourceId =
   | 'medlineplus_iron_deficiency'
   | 'cusack2013'
   | 'wang2014'
-  | 'jones2025' | 'eckel2013' | 'byt5481' | 'ada2027' | 'snook2021' | 'leboff2022' | 'niddk_lactose' | 'kdigo2024'
-  | 'fitzgerald2020' | 'easl2024' | 'niddk_gerd' | 'niddk_stones'
+  | 'jones2025' | 'eckel2013' | 'byt5481' | 'ada2027' | 'snook2021' | 'leboff2022' | 'niddk_lactose' | 'kdigo2024' | 'byt2388' | 'niddk_ckd' | 'nkf_potassium'
+  | 'fitzgerald2020' | 'easl2024' | 'niddk_gerd' | 'niddk_stones' | 'siener2021'
   | 'nhlbi_iron' | 'niams_gout' | 'niddk_gastritis';
 
 export interface Source {
@@ -178,9 +178,21 @@ export const SOURCES: Record<SourceId, Source> = {
     cite: 'National Institute of Diabetes and Digestive and Kidney Diseases. Eating, diet, and nutrition for lactose intolerance (reviewed February 2018).',
     url: 'https://www.niddk.nih.gov/health-information/digestive-diseases/lactose-intolerance/eating-diet-nutrition',
   },
+  byt2388: {
+    cite: 'Ministry of Health of Viet Nam. Decision 2388/QĐ-BYT (12 August 2024): guideline for the diagnosis and treatment of chronic kidney disease and some kidney disorders.',
+    url: 'https://vnras.com/huong-dan-chan-doan-va-dieu-tri-benh-than-man-va-mot-so-benh-ly-than-theo-bo-y-te-quyet-dinh-so-2388-qd-byt-ngay-12-08-2024/',
+  },
   kdigo2024: {
     cite: 'Kidney Disease: Improving Global Outcomes (KDIGO) CKD Work Group. KDIGO 2024 clinical practice guideline for the evaluation and management of chronic kidney disease. Kidney Int 2024;105(4S):S117–S314.',
     url: 'https://doi.org/10.1016/j.kint.2023.10.018',
+  },
+  niddk_ckd: {
+    cite: 'National Institute of Diabetes and Digestive and Kidney Diseases. Healthy eating for adults with chronic kidney disease (reviewed January 2025).',
+    url: 'https://www.niddk.nih.gov/health-information/kidney-disease/chronic-kidney-disease-ckd/healthy-eating-adults-chronic-kidney-disease',
+  },
+  nkf_potassium: {
+    cite: 'National Kidney Foundation. Potassium and your CKD diet (fact sheet, 2011).',
+    url: 'https://www.kidney.org/kidney-topics/potassium-your-ckd-diet',
   },
   fitzgerald2020: {
     cite: 'FitzGerald JD, Dalbeth N, Mikuls T, et al. 2020 American College of Rheumatology guideline for the management of gout. Arthritis Care Res 2020;72:744–760.',
@@ -193,6 +205,10 @@ export const SOURCES: Record<SourceId, Source> = {
   niddk_gerd: {
     cite: 'National Institute of Diabetes and Digestive and Kidney Diseases. Eating, diet, and nutrition for GER and GERD (reviewed July 2020).',
     url: 'https://www.niddk.nih.gov/health-information/digestive-diseases/acid-reflux-ger-gerd-adults/eating-diet-nutrition',
+  },
+  siener2021: {
+    cite: 'Siener R. Nutrition and kidney stone disease. Nutrients 2021;13(6):1917. Supported in part by the Association of German Mineral Water Bottlers.',
+    url: 'https://doi.org/10.3390/nu13061917',
   },
   niddk_stones: {
     cite: 'National Institute of Diabetes and Digestive and Kidney Diseases. Eating, diet, and nutrition for kidney stones (reviewed May 2017).',
@@ -470,23 +486,33 @@ export const TOPICS: Topic[] = [
     formula: 'The strictest limit of the chosen conditions replaces the general one',
     text: [
       'High blood pressure: sodium at 1,500 mg a day or less, the ideal limit of the 2025 AHA/ACC guideline. High blood lipids: saturated fat at 6% of energy or less (the 2013 AHA/ACC guideline advises 5–6% to lower LDL cholesterol). Heart disease: both limits.',
-      'Type 2 diabetes: 50–60% of energy from carbohydrate (at least 130 g), 20–25% from fat and 15–20% from protein, from the guideline of the Ministry of Health of Viet Nam. These ranges also replace the protein range of your goal. Between dishes that meet the targets equally well, plans prefer less sugar.',
-      'Iron-deficiency anaemia and osteoporosis: between dishes that meet the targets equally well, plans prefer more iron, or more calcium and vitamin D. One dish counts for at most half of a daily need, and no day is taken above an upper limit for this.',
+      'These three conditions also avoid red meat and sugary drinks and prefer less sugar, as the 2013 guideline advises to limit both and sweets. With high blood pressure, plans also avoid alcohol and prefer more potassium (2025 guideline), but never more potassium with kidney disease.',
+      'Type 2 diabetes: 50–60% of energy from carbohydrate (at least 130 g), 20–25% from fat and 15–20% from protein, from the guideline of the Ministry of Health of Viet Nam. These ranges also replace the protein range of your goal. Plans avoid red meat, processed meat and sugary drinks (American Diabetes Association, 2027) and alcohol (the Vietnamese guideline allows at most 1–2 units), and prefer less sugar.',
+      'Iron-deficiency anaemia and osteoporosis: between dishes that meet the targets equally well, plans prefer more iron and vitamin C (which helps to absorb iron), or more calcium and vitamin D. One dish counts for at most half of a daily need, and no day is taken above an upper limit for this. With anaemia, dishes with black tea are avoided too. Amounts a day aims for: calcium 1,200 mg and vitamin D 20 µg with osteoporosis (the 2022 guide advises 1,000–1,200 mg, and 800–1,000 units of vitamin D from age 50), calcium 1,200 mg after calcium oxalate stones, potassium 3,500 mg with high blood pressure, and 1.5 times the usual need for iron. No source gives an amount of iron from food, so 1.5 is our own choice. These are preferences: a day may stay below them.',
       'Lactose intolerance: dairy is left out of dishes and side foods.',
-      'Chronic kidney disease, gout, fatty liver, acid reflux or gastritis, and kidney stones: plans do not change. What helps depends on the stage, the tests or the person, so the plan says that it is not adjusted.',
+      'Gout and fatty liver: plans are made from dishes without the foods their sources say to limit. Only a day that cannot reach its targets with these dishes is made from all dishes. For gout these are alcohol, red meat, organ meats, shellfish, sardines, anchovies and sugary drinks. For fatty liver they are processed meat, alcohol and sugary drinks, and less sugar is preferred too. Side foods never include a food to limit.',
+      'Calcium oxalate kidney stones: dishes and side foods with spinach, rhubarb, nuts, peanuts and wheat bran are left out, as NIDDK advises, and also sorrel and Swiss chard, which are also among the four vegetables with the most oxalate in the table of Siener 2021.',
+      'Kidney stones of any type: protein at 0.8–1.0 g per kg of normal body weight a day (your own weight, or the nearest weight with a BMI of 18.5–25), from Siener 2021. That table is for calcium oxalate stones; NIDDK also advises less animal protein for calcium phosphate and uric acid stones. Dishes are made without organ meats, alcohol and sugary drinks (Siener 2021 lists both drinks as unsuitable), and for uric acid stones also without red meat, shellfish, sardines and anchovies. With calcium oxalate stones, dishes with more calcium are preferred.',
+      'Chronic kidney disease, stage 3–5 without dialysis: protein at 0.7–0.8 g per kg of body weight a day. KDIGO 2024 and the Ministry of Health of Viet Nam advise about 0.8 g; the lower end is our own choice, so that a day has some room. Stage 1–2, or a stage you do not know: 1.3 g or less. This replaces the protein range of your goal and of diabetes, and carbohydrate may then go up to 65% of energy. Sodium is at most 2,000 mg, and dishes are made without processed meat, alcohol and sugary drinks. No plan is made for people on dialysis.',
+      'Less potassium or phosphorus with kidney disease: only when you say that a doctor told you to. Less potassium: between dishes that meet the targets equally well, plans prefer less potassium, where a dish without a figure counts as the most. They no longer look for more potassium, and side foods have at most 200 mg as served, because the National Kidney Foundation calls a food with more than that in a portion high in potassium. Nuts, seeds, raw carrots and dried fruit are on its list, so they are never side foods here. White rice, rice noodles, pasta, white bread and applesauce are on its list of foods low in potassium. They can be side foods only with this choice, because fish, eggs and cheese alone would bring too much protein. Less phosphorus: dairy, nuts and peanuts are left out, because the Ministry of Health of Viet Nam advises against dairy and some nuts such as almonds. Leaving out every nut is our own, stricter choice.',
+      'An amount of potassium from your doctor: none of the sources we read gives an amount a day in mg for everyone, so the app never sets one. When you enter it, days are made only from dishes with a figure for potassium, and the limit comes before the other targets of the day, except calories. When no such day can be made, other dishes are used, and the plan page shows which day is above the limit or has a dish without a figure. A dish you choose yourself and portions you change are not stopped, but the day is checked again. The form takes 1,000 to 5,000 mg only to catch typing errors.',
+      'Acid reflux or gastritis: dishes are made without the foods NIDDK often links to reflux, which are citrus fruit, tomatoes, alcohol, chocolate, coffee and other caffeine, mint and spicy food. They do not cause symptoms in everyone. These, and the foods left out for kidney disease and stones, can remain when a day cannot reach its targets otherwise.',
+      'When two conditions disagree, the strictest limit counts, and a food one condition limits is never preferred for the other. With anaemia and a condition that limits red meat, plans look for iron in dishes without it. With anaemia and kidney disease, plans also leave out red meat and organ meats in the same way. That is our own choice: the kidney guideline advises against a lot of protein, but does not name red meat.',
+      'From 3 conditions, when two of them disagree, or with kidney disease, the app shows a red warning and asks you to confirm that you will see a doctor before it makes a plan. The number 3 is our own choice, not from a guideline.',
       'Calories do not change with a condition. Obesity is not in the list because your BMI already sets the goals and the protein rule.',
       'For each condition the app also lists foods to eat more of and foods to limit. The lists only repeat what the sources say, and stay empty where they name no food.',
     ],
     limits: [
       'Meeting a target is not a treatment. The plans were not tested on people with these conditions, and medicine or test results can change what you should eat.',
       'For diabetes the American Diabetes Association says that no split of carbohydrate, fat and protein is best for everyone. The Vietnamese guideline gives both 20–30% and 20–25% for fat; 20–25% meets both. It was amended in 2021, and we have not read the amendment.',
-      'The sugar of a dish is total sugar, so fruit and milk count too. Vitamins and minerals are estimates and many dishes have none.',
-      'The lists of foods do not change plans: a plan can still contain a dish with a food to limit. The advice for two conditions can also disagree.',
+      'Without your choice, potassium and phosphorus are not adjusted for kidney disease. With overweight, 0.8 g per kg of your own weight can be more than your doctor would count.',
+      'The sugar of a dish is total sugar, so fruit and milk count too. Vitamins and minerals are estimates and many dishes have none. Trans fat, refined grains and ultra-processed food have no data, so plans do not check them.',
+      'A plan can still contain a dish with a food to limit, when the day cannot reach its targets without it. The plan names the food under the dish. Foods are found by the names of the ingredients, without amounts, so a little wine counts as much as a glass. The purines of a dish are not known.',
       'Leaving out all dairy is stricter than most people with lactose intolerance need, because recipes do not state their lactose. It also makes calcium and vitamin D harder to reach.',
     ],
     sources: [
-      'jones2025', 'eckel2013', 'byt5481', 'ada2027', 'snook2021', 'leboff2022', 'niddk_lactose', 'kdigo2024',
-      'fitzgerald2020', 'easl2024', 'niddk_gerd', 'niddk_stones', 'nhlbi_iron', 'niams_gout', 'niddk_gastritis', 'medlineplus_potassium',
+      'jones2025', 'eckel2013', 'byt5481', 'ada2027', 'snook2021', 'leboff2022', 'niddk_lactose', 'kdigo2024', 'byt2388', 'niddk_ckd', 'nkf_potassium',
+      'fitzgerald2020', 'easl2024', 'niddk_gerd', 'niddk_stones', 'siener2021', 'nhlbi_iron', 'niams_gout', 'niddk_gastritis', 'medlineplus_potassium',
     ],
   },
   {

@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   HybridRecommendationRequest,
   MlServiceStatus,
+  PantryResult,
   ProfileRecommendationRequest,
   RecipeDetail,
   RecipeSummary,
@@ -75,6 +76,15 @@ export class MlClientService {
       // ch.102: estimatedMicronutrients on every summary (null = no trusted estimate).
       ...(options.includeMicronutrients ? { includeMicronutrients: true } : {}),
     });
+  }
+
+  async recipesByIngredients(ingredients: string[], limit: number, offset: number): Promise<PantryResult> {
+    const body = await this.request<PantryResult>('/recipes/by-ingredients', { ingredients, limit, offset });
+    // An ML service older than ch.126 does not know the route.
+    if (!body) {
+      throw new BadGatewayException({ code: 'ml_error', message: 'Recommendation service error.' });
+    }
+    return body;
   }
 
   async similarRecipes(

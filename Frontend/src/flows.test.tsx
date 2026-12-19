@@ -98,7 +98,7 @@ describe('Back keeps what was searched for (L14, ch.84)', () => {
     wrap(['/recipes'], <>
       <Route path="/recipes" element={<RecipesPage />} /><Route path="/recipes/:id" element={<Back />} />
     </>);
-    const box = () => screen.getByLabelText('Recipe name or ingredient') as HTMLInputElement;
+    const box = () => screen.getByLabelText('Recipe name') as HTMLInputElement;
     fireEvent.change(box(), { target: { value: ' chicken ' } });
     fireEvent.submit(box().closest('form')!);
     expect(await screen.findByText('chicken 0')).toBeTruthy();

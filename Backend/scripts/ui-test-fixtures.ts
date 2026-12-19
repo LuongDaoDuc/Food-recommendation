@@ -39,7 +39,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { provisionAccount } from '../src/auth/account-provisioning';
 
-config({ path: join(__dirname, '..', '..', '.env'), quiet: true } as never);
+// UI_NO_DOTENV=1: everything comes from the environment (a scratch database).
+if (process.env.UI_NO_DOTENV !== '1') config({ path: join(__dirname, '..', '..', '.env'), quiet: true } as never);
 
 const DEMO = /^demo\.(user|admin)\.[a-z0-9]+(\.[a-z0-9]+)?@example\.com$/;
 const RUN = /^[a-z0-9]{4,20}$/;

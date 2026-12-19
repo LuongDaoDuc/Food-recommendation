@@ -200,6 +200,14 @@ test('user pages', async ({ browser }) => {
   await page.getByRole('button', { name: 'Create meal plan' }).click();
   await expect(page).toHaveURL(/\/meal-plans\/[0-9a-f-]{36}$/, { timeout: 90_000 });
   await measure(page, 'meal_plan_detail', async (p) => { await expect(p.locator('.card.day').first()).toBeVisible(); });
+  await page.getByRole('button', { name: 'Keep some dishes, rebuild the rest' }).click();
+  await measure(page, 'meal_plan_rebuild', async (p) => { await expect(p.locator('.keep-dish').first()).toBeVisible(); });
+  await page.goto('/');
+  await measure(page, 'home_signed_in', async (p) => { await expect(p.getByRole('heading', { name: 'Today against your targets' })).toBeVisible(); });
+  await page.goto('/recipes/saved');
+  await measure(page, 'saved_recipes', async (p) => { await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); });
+  await page.goto('/conditions');
+  await measure(page, 'conditions', async (p) => { await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); });
   await page.goto('/meal-plans');
   await measure(page, 'meal_plans', async (p) => { await expect(p.locator('table.plans tr').first()).toBeVisible(); });
   await page.goto('/account');

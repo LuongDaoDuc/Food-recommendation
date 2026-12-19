@@ -158,6 +158,17 @@ class RecipeExtras:
                     int(row[0]) for row in self._micros.execute('SELECT id FROM micros WHERE trusted = 1'))
             return self._trusted_ids
 
+    def potassium_amounts(self):
+        """{id: mg of potassium in one serving} of every trusted recipe (ch.129), read once."""
+        if self._micros is None:
+            return {}
+        column = next(column for column, key in MICRONUTRIENT_COLUMNS if key == 'potassium')
+        with self._lock:
+            if getattr(self, '_potassium', None) is None:
+                self._potassium = {int(row[0]): float(row[1]) for row in self._micros.execute(
+                    'SELECT id, {0} FROM micros WHERE trusted = 1 AND {0} IS NOT NULL'.format(column))}
+            return self._potassium
+
     def micronutrients_many(self, recipe_ids):
         """{recipe id: estimate} of the trusted recipes among ``recipe_ids`` (ch.102).
 

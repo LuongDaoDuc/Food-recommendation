@@ -78,6 +78,11 @@ class EngineHolder:
             logger.info('Food-group masks ready.')
         except Exception:  # the first request that needs a group computes it
             logger.exception('Food-group masks could not be prepared.')
+        try:
+            engine.pantry.get()
+            logger.info('Ingredient index ready.')
+        except Exception:  # the first request builds it
+            logger.exception('Ingredient index could not be prepared.')
 
     def set_engine(self, engine):
         with self._lock:
@@ -220,6 +225,7 @@ def make_handler(holder, token=None):
                 '/recommendations/hybrid': 'hybrid_recommendations',
                 '/recommendations/similar': 'similar_recipes',
                 '/recipes/batch': 'recipes_by_ids',
+                '/recipes/by-ingredients': 'recipes_by_ingredients',
             }
             method_name = routes.get(urlparse(self.path).path)
             if method_name is None:
@@ -241,7 +247,7 @@ def make_handler(holder, token=None):
                 logger.exception('Recommendation request failed.')
                 self._error(HTTPStatus.INTERNAL_SERVER_ERROR, 'internal_error')
                 return
-            self._send(HTTPStatus.OK, {'items': items})
+            self._send(HTTPStatus.OK, items if isinstance(items, dict) else {'items': items})
 
     return Handler
 

@@ -49,6 +49,8 @@ export interface HealthInput {
   goal: string;
   /** Ch.122: health conditions (conditions.tsx). Left out when saving: the stored list is kept. */
   conditions?: string[];
+  /** Ch.129: the most potassium a day a doctor gave, mg; null = none. Left out when saving: the stored one is kept. */
+  potassiumLimitMg?: number | null;
 }
 
 export interface Range { min: number; max: number }
@@ -65,6 +67,7 @@ export interface HealthMetrics {
   calorieFloorApplied: boolean;
   /** Ch.122: the conditions the targets follow; absent from an older Backend. */
   conditions?: string[];
+  potassiumLimitMg?: number | null;
   macroTargets: {
     proteinG: Range;
     proteinUpperLimitG: number;
@@ -210,6 +213,16 @@ export interface PlanDayMicronutrients {
   sideFoods?: number;
   /** Times the servings; dishes without an estimate add nothing (a lower bound for the day). */
   estimatedFromDishesWithEstimate: Partial<Record<(typeof ESTIMATED_MICRONUTRIENTS)[number], number>>;
+  /** Ch.129: the day against the doctor's limit; null without one. */
+  potassium?: DayPotassium | null;
+}
+
+/** within = every dish has a figure and the total fits; unknown = the known part fits, but a dish has no figure. */
+export interface DayPotassium {
+  limitMg: number;
+  mg: number;
+  dishesWithoutFigure: number;
+  status: 'within' | 'unknown' | 'above';
 }
 
 /** Ch.112: a day's need of one vitamin or mineral, as the plan was made for (sex and age). */
@@ -234,6 +247,26 @@ export interface EstimatedMicronutrients {
 export interface RecipeSearchPage {
   items: RecipeSummary[];
   total: number;
+  offset: number;
+  limit: number;
+}
+
+/** Ch.126: a recipe with what the reader has and still needs for it. */
+export interface PantryRecipe extends RecipeSummary {
+  matchedTerms: number;
+  atHand: string[];
+  /** Without water, salt and pepper. */
+  toBuy: string[];
+  /** Further ingredients whose names the dataset lost. */
+  unlistedIngredients: number;
+}
+
+export interface PantryPage {
+  items: PantryRecipe[];
+  total: number;
+  withAll: number;
+  /** Given names that no recipe lists. */
+  unknown: string[];
   offset: number;
   limit: number;
 }
@@ -396,9 +429,14 @@ export interface MealPlan {
   swapAvailable: boolean;
   /** Ch.122: conditions the plan was made for; absent from an older Backend. */
   healthConditions?: string[];
+  /** Ch.129: the daily potassium limit (mg) of a doctor the plan was made for. */
+  potassiumLimitMg?: number | null;
   /** Ch.111: share of the daily calories kept for side foods; null/absent without them. */
   sideFoodShare?: number | null;
   createdAt: string;
+  /** Ch.124: given by the account; null/absent = none. */
+  name?: string | null;
+  note?: string | null;
   dayPlans: MealPlanDay[];
   notes: string[];
   /** Same notes as stable keys (ch.40); shown in Vietnamese via PLAN_NOTE_TEXT. */
@@ -448,6 +486,53 @@ export interface MealPlanSummary {
   mealsPerDay: number;
   targetDailyCalories: number;
   createdAt: string;
+  /** Ch.124; null/absent = none. */
+  name?: string | null;
+}
+
+/** Ch.125: POST /meal-plans/:id/rebuild. */
+export interface RebuiltMealPlan {
+  plan: MealPlan;
+  changedDays: number[];
+  /** No other dishes around the kept ones meet the targets of these days. */
+  unchangedDays: number[];
+}
+
+export interface ReplacedDish {
+  dayIndex: number;
+  slot: string;
+  from: string;
+  to: string;
+  reason: 'restrictions' | 'blocked' | 'condition' | 'unavailable' | 'targets';
+}
+
+/** Ch.125: POST /meal-plans/:id/reuse. */
+export interface ReusedMealPlan {
+  plan: MealPlan;
+  keptDishes: number;
+  servingsChanged: number;
+  replaced: ReplacedDish[];
+}
+
+/** Ch.125: one meal of a plan a recipe could take. */
+export interface RecipePlace {
+  itemId: string;
+  dayIndex: number;
+  slot: string;
+  /** The dish the meal has now. */
+  recipeId: number;
+  recipeName: string;
+  fits: boolean;
+  servings: number;
+  dayCalories: number;
+  caloriesOff: boolean;
+  offTargets: OffTarget[];
+}
+
+export interface RecipePlaces {
+  recipeId: number;
+  refusal: 'in_plan' | 'blocked' | 'no_calories' | 'not_a_meal' | 'restrictions' | null;
+  places: RecipePlace[];
 }
 
 export interface CreateMealPlanInput {
@@ -663,6 +748,9 @@ export const profileApi = {
 export const recipeApi = {
   search: (q: string, offset = 0, limit = 20) =>
     api<RecipeSearchPage>('/recipes', { query: { q, limit, offset } }),
+  /** Ch.126: recipes by what is at hand; ingredient names in English. */
+  byIngredients: (ingredients: string[], offset = 0, limit = 20) =>
+    api<PantryPage>('/recipes/by-ingredients', { query: { ingredients: ingredients.join(','), limit, offset } }),
   get: (id: number) => api<RecipeDetail>(`/recipes/${id}`),
   /** Ch.117: Vietnamese text of a recipe (translated on first request). */
   translation: (id: number) => api<RecipeTranslation>(`/recipes/${id}/translation`, { query: { lang: 'vi' } }),
@@ -684,6 +772,66 @@ export interface MyRecipeRating {
   updatedAt: string | null;
 }
 
+// ---- my recipes (ch.124, accounts) ----
+export type RecipeMark = 'favourite' | 'blocked';
+
+export interface MyRecipe {
+  recipeId: number;
+  mark: RecipeMark | null;
+  note: string | null;
+}
+
+export interface MyRecipeItem {
+  recipeId: number;
+  recipeName: string | null;
+  category: string | null;
+  calories: number | null;
+  minutes: number | null;
+  imageUrl: string | null;
+  illustration: RecipeIllustration | null;
+  since: string;
+  /** False: in the list only because of a 1-2 star rating. */
+  marked: boolean;
+  rating: number | null;
+  note: string | null;
+}
+
+export const myRecipesApi = {
+  list: (kind: RecipeMark, page: number) =>
+    api<{ items: MyRecipeItem[]; page: number; limit: number; total: number }>('/me/recipes', { query: { kind, page } }),
+  one: (id: number) => api<MyRecipe>(`/me/recipes/${id}`),
+  mark: (id: number, kind: RecipeMark) => api<MyRecipe>(`/me/recipes/${id}/mark`, { method: 'PUT', body: { kind } }),
+  unmark: (id: number) => api<void>(`/me/recipes/${id}/mark`, { method: 'DELETE' }),
+  setNote: (id: number, note: string) =>
+    api<{ recipeId: number; note: string }>(`/me/recipes/${id}/note`, { method: 'PUT', body: { note } }),
+  removeNote: (id: number) => api<void>(`/me/recipes/${id}/note`, { method: 'DELETE' }),
+};
+
+// ---- home page of an account (ch.126) ----
+export interface Overview {
+  date: string;
+  /** The newest plan that covers today. */
+  today: {
+    planId: string; planName: string | null; days: number; day: MealPlanDay;
+    /** The targets the plan was made for. */
+    nutritionTargets: MealPlan['nutritionTargets'];
+  } | null;
+  latestPlan: { id: string; name: string | null; startDate: string; days: number } | null;
+  checklist: { healthProfile: boolean; preferences: boolean; mealPlan: boolean; taste: boolean };
+}
+
+/** About the planned food only, never about the person's body. */
+export interface OverviewNutrients {
+  plans: number;
+  days: number;
+  nutrients: Array<{ nutrient: string; shortDays: number; days: number }>;
+}
+
+export const overviewApi = {
+  get: () => api<Overview>('/me/overview', { query: { timeZone: browserTimeZone() } }),
+  nutrients: () => api<OverviewNutrients>('/me/overview/nutrients'),
+};
+
 export interface RecommendationList {
   strategy: string;
   items: RecipeSummary[];
@@ -698,6 +846,9 @@ export const recommendationApi = {
     api<RecommendationList>('/recommendations/guest', { method: 'POST', body: input, guest: true }),
 };
 
+/** Ch.127: foods in a dish that the sources of a chosen condition say to limit. */
+export interface LimitedFoods { recipeId: number; condition: string; foods: string[] }
+
 // ---- meal plans (guest or user) ----
 export const mealPlanApi = {
   list: (page: number) =>
@@ -710,6 +861,8 @@ export const mealPlanApi = {
     cuisineMatches?: CuisineMatches | null;
     /** Ch.122: null when the plan was made without a blood type; absent from an older Backend. */
     bloodTypeFoods?: BloodTypeFoods | null;
+    /** Ch.127: null without gout or fatty liver; absent from an older Backend. */
+    limitedFoods?: LimitedFoods[] | null;
     /** Ch.102; optional: absent from an older Backend. */
     micronutrients?: PlanDayMicronutrients[];
     /** Ch.112: null for older plans and plans without side foods; absent from an older Backend. */
@@ -718,6 +871,19 @@ export const mealPlanApi = {
   create: (input: CreateMealPlanInput) =>
     api<MealPlan>('/meal-plans', { method: 'POST', body: { timeZone: browserTimeZone(), ...input }, guest: true }),
   remove: (id: string) => api<void>(`/meal-plans/${id}`, { method: 'DELETE', guest: true }),
+  // ---- accounts only (ch.124, ch.125): never sent with a Guest token ----
+  describe: (id: string, input: { name?: string | null; note?: string | null }) =>
+    api<MealPlan>(`/meal-plans/${id}`, { method: 'PATCH', body: input }),
+  rebuild: (id: string, keepItemIds: string[], dayIndex?: number) =>
+    api<RebuiltMealPlan>(`/meal-plans/${id}/rebuild`, {
+      method: 'POST', body: dayIndex === undefined ? { keepItemIds } : { keepItemIds, dayIndex },
+    }),
+  reuse: (id: string, startDate: string) =>
+    api<ReusedMealPlan>(`/meal-plans/${id}/reuse`, { method: 'POST', body: { startDate, timeZone: browserTimeZone() } }),
+  places: (id: string, recipeId: number) => api<RecipePlaces>(`/meal-plans/${id}/places`, { query: { recipeId } }),
+  /** `recipeId` is the dish the meal has on screen. */
+  place: (id: string, itemId: string, recipeId: number, newRecipeId: number) =>
+    api<MealPlan>(`/meal-plans/${id}/items/${itemId}/place`, { method: 'POST', body: { recipeId, newRecipeId } }),
   /** `recipeId` is the dish on screen (409 meal_plan_changed if it was already replaced). */
   /** Ch.121: chosenRecipeId = a dish picked from itemChoices; without it the best dish is chosen. */
   replaceItem: (id: string, itemId: string, recipeId: number, chosenRecipeId?: number) =>

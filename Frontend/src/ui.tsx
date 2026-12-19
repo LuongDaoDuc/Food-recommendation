@@ -23,6 +23,11 @@ export const LABELS: Record<string, string> = {
   osteoporosis: 'Osteoporosis', lactose_intolerance: 'Lactose intolerance',
   chronic_kidney_disease: 'Chronic kidney disease', gout: 'Gout', fatty_liver: 'Fatty liver',
   reflux_gastritis: 'Acid reflux or gastritis', kidney_stones: 'Kidney stones',
+  calcium_oxalate_stones: 'Calcium oxalate kidney stones', uric_acid_stones: 'Uric acid kidney stones',
+  ckd_stage_1_2: 'Chronic kidney disease, stage 1–2',
+  ckd_stage_3_5: 'Chronic kidney disease, stage 3–5',
+  ckd_dialysis: 'Kidney disease on dialysis',
+  ckd_limit_potassium: 'Kidney disease, less potassium', ckd_limit_phosphorus: 'Kidney disease, less phosphorus',
   // roles / status
   user: 'User', admin: 'Admin', active_status: 'Active', disabled: 'Disabled', locked: 'Locked', unverified: 'Unverified',
 };
@@ -128,6 +133,20 @@ export const dateText = (date: string): string => {
   return new Date(`${date}T00:00:00Z`).toLocaleDateString(locale('date'), {
     day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
   });
+};
+
+/** Ch.124: the name of a meal plan, or its first day; `full` keeps the date next to a name. */
+export const planTitle = (plan: { name?: string | null; startDate: string }, full = false): string => {
+  const from = t('From {date}', { date: dateText(plan.startDate) });
+  if (!plan.name) return from;
+  return full ? `${plan.name} (${dateText(plan.startDate)})` : plan.name;
+};
+
+/** Today in the browser's time zone, as the API writes dates (YYYY-MM-DD). */
+export const todayIso = (): string => {
+  const now = new Date();
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 };
 
 /** Ch.115: a signed percentage with a real minus sign: +1.2%, −0.1%, 0%. */

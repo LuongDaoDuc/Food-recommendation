@@ -44,7 +44,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /(i18n|admin-outbox|devices|session|password|language|methods|layout-audit)\.spec\.ts/ },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /(i18n|admin-outbox|devices|session|password|language|methods|user-features|layout-audit)\.spec\.ts/ },
     // Runs after the main project: each anonymous page load calls /auth/refresh,
     // and the Backend allows 30 refreshes/min per IP (PostgreSQL since ch.47). Run before the
     // journey, these calls used up the window of the three-tab test (one 429).
@@ -86,6 +86,14 @@ export default defineConfig({
       name: 'chromium-layout',
       use: { ...devices['Desktop Chrome'] },
       testMatch: /layout-audit\.spec\.ts/,
+      dependencies: ['chromium-user-features'],
+    },
+    // Ch.124-126 saved recipes, rebuilding and reusing a plan, home overview.
+    // Alone: UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-user-features --no-deps
+    {
+      name: 'chromium-user-features',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /user-features\.spec\.ts/,
       dependencies: ['chromium-methods'],
     },
     // Ch.80-81 password rules, Show/Hide, duplicate registration; needs no ML.

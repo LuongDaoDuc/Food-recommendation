@@ -1,11 +1,17 @@
 /**
  * Ch.117: names and portions of the side foods (Backend src/meal-plans/side-foods.data.ts, USDA), listed
  * here so their Vietnamese text in locales/vi.ts is kept (i18n-check) and checked against the Backend data
- * (sideFoodText.test.ts). Translated by hand (Claude), not by DeepL: 95 short names do not need it.
+ * (sideFoodText.test.ts). Translated by hand (Claude), not by DeepL: 100 short names do not need it.
  */
 import { getLang, t } from './i18n';
 
 export const SIDE_FOOD_NAMES: readonly string[] = [
+  // Ch.128: offered only when a doctor advised less potassium.
+  "White rice, cooked",
+  "Rice noodles, cooked",
+  "Pasta, cooked",
+  "White bread",
+  "Applesauce, unsweetened",
   "Unsweetened almond milk, vitamin D added",
   "Almonds",
   "Amaranth leaves, cooked",
@@ -104,6 +110,9 @@ export const SIDE_FOOD_NAMES: readonly string[] = [
 ];
 
 export const SIDE_FOOD_PORTIONS: readonly string[] = [
+  "1/2 cup cooked",
+  "1 slice (25 g)",
+  "1/2 cup",
   "1 cup",
   "1 oz (23 almonds)",
   "1 medium apple",

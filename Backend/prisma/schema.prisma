@@ -31,6 +31,8 @@ model User {
   profile               UserProfile?
   healthProfile         HealthProfile?
   recipeRatings         RecipeRating[]
+  recipeMarks           UserRecipeMark[]
+  recipeNotes           UserRecipeNote[]
   mealPlans             MealPlan[]
 
   @@map("users")
@@ -197,6 +199,8 @@ model HealthProfile {
   goal                String   @db.VarChar(16)
   /// ch.122: HEALTH_CONDITIONS the person ticked (src/nutrition/health-conditions.ts).
   conditions          String[] @default([]) @db.VarChar(32)
+  /// ch.129: the most potassium a day (mg) a doctor gave; used with ckd_limit_potassium.
+  potassiumLimitMg    Int?     @map("potassium_limit_mg")
   bmi                 Float
   bmiCategory         String   @map("bmi_category") @db.VarChar(16)
   bodyFatPercentage   Float    @map("body_fat_percentage")
@@ -225,6 +229,36 @@ model RecipeRating {
   @@index([userId, updatedAt(sort: Desc)], map: "recipe_ratings_user_updated_idx")
   @@index([recipeId], map: "recipe_ratings_recipe_idx")
   @@map("recipe_ratings")
+  @@schema("app")
+}
+
+/// Ch.124: a recipe the person saved ('favourite') or does not want suggested ('blocked'); one row
+/// per account and recipe, so never both. Recipes rated 1-2 stars are left out too, but stay ratings.
+model UserRecipeMark {
+  userId     String   @map("user_id") @db.Uuid
+  recipeId   Int      @map("recipe_id")
+  kind       String   @db.VarChar(16)
+  /// Name when it was marked; blocking also leaves out recipes with the same normalised name.
+  recipeName String   @map("recipe_name") @db.VarChar(300)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([userId, recipeId], map: "user_recipe_marks_pkey")
+  @@index([userId, kind, createdAt(sort: Desc)], map: "user_recipe_marks_user_kind_created_idx")
+  @@map("user_recipe_marks")
+  @@schema("app")
+}
+
+/// Ch.124: a private note on a recipe; only its owner reads it.
+model UserRecipeNote {
+  userId    String   @map("user_id") @db.Uuid
+  recipeId  Int      @map("recipe_id")
+  note      String   @db.VarChar(1000)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([userId, recipeId], map: "user_recipe_notes_pkey")
+  @@map("user_recipe_notes")
   @@schema("app")
 }
 
@@ -284,6 +318,9 @@ model MealPlan {
   /// ch.111: side foods per day (USDA), with the goals they were chosen for; null for older
   /// plans and when no side food fits the plan's filters (the dishes then have all the calories).
   sideFoods           Json?          @map("side_foods")
+  /// Ch.124: the owner's name and note for the plan (accounts only).
+  name                String?        @db.VarChar(80)
+  note                String?        @db.VarChar(1000)
   createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   user                User?          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)

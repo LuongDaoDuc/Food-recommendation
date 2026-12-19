@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
 
 export class RecipeIllustrationDto {
   @ApiProperty({ description: 'https://img.sndimg.com/... or a path on this site (/dish-photos/...).' })
@@ -285,6 +285,71 @@ export class SearchRecipesQueryDto {
   @Min(0)
   @Max(10000)
   offset?: number;
+}
+
+/** Ch.126: ?ingredients=egg,rice (or repeated); spaces around a name and empty names are dropped. */
+const ingredientList = ({ value }: { value: unknown }) => {
+  const parts: unknown[] = Array.isArray(value) ? value : [value];
+  if (parts.some((part) => typeof part !== 'string')) return value;
+  const names = (parts as string[]).flatMap((part) => part.split(',')).map((name) => name.trim().toLowerCase());
+  return [...new Set(names.filter((name) => name !== ''))];
+};
+
+export class RecipesByIngredientsQueryDto {
+  @ApiProperty({ example: 'egg,rice,tomato', description: '1-15 ingredient names in English, separated by commas.' })
+  @Transform(ingredientList)
+  @ArrayMinSize(1)
+  @ArrayMaxSize(15)
+  @IsString({ each: true })
+  @Length(2, 60, { each: true })
+  ingredients!: string[];
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 50, default: 20 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit?: number;
+
+  @ApiPropertyOptional({ minimum: 0, maximum: 10000, default: 0 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(10000)
+  offset?: number;
+}
+
+export class PantryRecipeDto extends RecipeSummaryDto {
+  @ApiProperty({ example: 3, description: 'How many of the given ingredients the recipe uses.' })
+  matchedTerms!: number;
+
+  @ApiProperty({ type: [String], example: ['eggs', 'long-grain rice'] })
+  atHand!: string[];
+
+  @ApiProperty({ type: [String], example: ['sesame oil'], description: 'The rest, without water, salt and pepper.' })
+  toBuy!: string[];
+
+  @ApiProperty({ example: 0, description: 'Further ingredients whose names the source lost.' })
+  unlistedIngredients!: number;
+}
+
+export class RecipesByIngredientsDto {
+  @ApiProperty({ type: [PantryRecipeDto], description: 'Most given ingredients first, then fewest others.' })
+  items!: PantryRecipeDto[];
+
+  @ApiProperty({ description: 'Recipes with at least one of the ingredients.' })
+  total!: number;
+
+  @ApiProperty({ description: 'Recipes with all of them.' })
+  withAll!: number;
+
+  @ApiProperty({ type: [String], description: 'Given names no recipe lists.' })
+  unknown!: string[];
+
+  @ApiProperty() offset!: number;
+  @ApiProperty() limit!: number;
 }
 
 export class LimitQueryDto {

@@ -1,8 +1,12 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { num, t } from '../i18n';
+import { page } from '../lazy';
 import { ErrorBox } from '../ui';
+
+// Ch.126: only accounts need it, so a first visit does not download it.
+const HomeOverview = page(() => import('./HomeOverview'), 'HomeOverview');
 
 /**
  * Ch.119 (D+): one day of a plan drawn as a Nutrition Facts panel: what a day
@@ -46,7 +50,14 @@ function TargetsSpecimen() {
 }
 
 export function HomePage() {
-  const { role, user, trial, startGuest, continueGuest } = useAuth();
+  const { user } = useAuth();
+  if (!user) return <Landing />;
+  return <Suspense fallback={<p className="muted" role="status">{t('Loading page…')}</p>}><HomeOverview /></Suspense>;
+}
+
+/** What the app does, for visitors and Guests. */
+function Landing() {
+  const { role, trial, startGuest, continueGuest } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -94,14 +105,6 @@ export function HomePage() {
             <div className="actions">
               <Link to="/meal-plans" className="button primary">{t('Create a meal plan')}</Link>
               <Link to="/recommendations" className="button">{t('Recommendations')}</Link>
-            </div>
-          )}
-          {user && (
-            <div className="actions">
-              <p>{t('Signed in as {email}.', { email: user.email })}</p>
-              <Link to="/recommendations" className="button primary">{t('Recommended for you')}</Link>
-              <Link to="/meal-plans" className="button">{t('Meal plans')}</Link>
-              <Link to="/profile" className="button">{t('Health profile')}</Link>
             </div>
           )}
           <ErrorBox error={error} />

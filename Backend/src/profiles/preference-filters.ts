@@ -28,12 +28,15 @@ export type PlanPreferenceFilters = Required<
   bloodType: BloodType | null;
   /** Health conditions the plan was made for (ch.122). Never sent to the ML service. */
   conditions: HealthCondition[];
+  /** The daily potassium limit a doctor gave, mg (ch.129); null = none. Never sent to the ML service. */
+  potassiumLimitMg: number | null;
 };
 
 export function planPreferenceSnapshot(
   filters: PreferenceFilters,
   bloodType: BloodType | null = null,
   conditions: readonly HealthCondition[] = [],
+  potassiumLimitMg: number | null = null,
 ): PlanPreferenceFilters {
   return {
     dietary: [...(filters.dietary ?? [])],
@@ -43,6 +46,7 @@ export function planPreferenceSnapshot(
     maxCookMinutes: filters.maxCookMinutes ?? null,
     bloodType,
     conditions: [...conditions],
+    potassiumLimitMg,
   };
 }
 
@@ -62,6 +66,7 @@ export function parsePlanPreferences(value: unknown): PlanPreferenceFilters | nu
     maxCookMinutes: typeof minutes === 'number' && Number.isFinite(minutes) ? minutes : null,
     bloodType: isBloodType(row.bloodType) ? row.bloodType : null,
     conditions: healthConditions(row.conditions),
+    potassiumLimitMg: typeof row.potassiumLimitMg === 'number' && row.potassiumLimitMg > 0 ? row.potassiumLimitMg : null,
   };
 }
 
@@ -79,7 +84,7 @@ export function swapPreferenceFilters(
   plan: PlanPreferenceFilters,
   current: PreferenceFilters | null,
 ): PreferenceFilters {
-  const { bloodType: _bloodType, conditions: _conditions, ...own } = plan;
+  const { bloodType: _bloodType, conditions: _conditions, potassiumLimitMg: _potassium, ...own } = plan;
   if (!current) return own;
   const limits = [plan.maxCookMinutes, current.maxCookMinutes ?? null].filter(
     (m): m is number => m !== null,

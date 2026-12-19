@@ -24,6 +24,7 @@ describe('meal plan preference filters (swap safety)', () => {
       maxCookMinutes: 45,
       bloodType: null,
       conditions: [],
+      potassiumLimitMg: null,
     });
   });
 
@@ -35,17 +36,24 @@ describe('meal plan preference filters (swap safety)', () => {
     expect(swapPreferenceFilters(typed, {})).not.toHaveProperty('bloodType');
   });
 
+  it('keeps the potassium limit of the plan but never hands it to the ML service (ch.129)', () => {
+    const told = planPreferenceSnapshot({}, null, ['chronic_kidney_disease', 'ckd_limit_potassium'], 2000);
+    expect(parsePlanPreferences(JSON.parse(JSON.stringify(told)))?.potassiumLimitMg).toBe(2000);
+    expect(parsePlanPreferences({ potassiumLimitMg: '2000' })?.potassiumLimitMg).toBeNull();
+    expect(swapPreferenceFilters(told, {})).not.toHaveProperty('potassiumLimitMg');
+  });
+
   it('reads the stored JSON back and rejects missing or malformed values', () => {
     expect(parsePlanPreferences(JSON.parse(JSON.stringify(plan)))).toEqual(plan);
     expect(parsePlanPreferences(null)).toBeNull();
     expect(parsePlanPreferences([])).toBeNull();
     expect(parsePlanPreferences({ excludedIngredients: ['nut', 3], maxCookMinutes: 'x' })).toEqual({
-      dietary: [], cuisines: [], favoriteIngredients: [], excludedIngredients: ['nut'], maxCookMinutes: null, bloodType: null, conditions: [],
+      dietary: [], cuisines: [], favoriteIngredients: [], excludedIngredients: ['nut'], maxCookMinutes: null, bloodType: null, conditions: [], potassiumLimitMg: null,
     });
   });
 
   it('guests swap with the plan filters only', () => {
-    const { bloodType: _bloodType, conditions: _conditions, ...filters } = plan;
+    const { bloodType: _bloodType, conditions: _conditions, potassiumLimitMg: _potassium, ...filters } = plan;
     expect(swapPreferenceFilters(plan, null)).toEqual(filters);
   });
 

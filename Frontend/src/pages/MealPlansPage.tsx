@@ -3,13 +3,16 @@ import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } 
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../api/client';
 import { BloodTypeNote, DishBloodType } from '../bloodType';
-import { PlanConditions, UnadjustedConditions } from '../conditions';
+import {
+  DishLimitedFoods, DoctorConsent, DoctorWarning, PlanConditions, useDoctorGate,
+} from '../conditions';
 import {
   BloodTypeFoods,
-  CreateMealPlanInput, CuisineMatches, DayFiberSugar, DishPhoto, ItemNutrition, MealPlan, MealPlanDay, mealPlanApi, MealPlanItem, MealPlanItemChoice, MicronutrientNeed, OffTarget, PlanDayMicronutrients, profileApi,
-  RecipeDetail, recipeApi, SERVING_OPTIONS, SideFood, SideFoodAlternative,
+  CreateMealPlanInput, CuisineMatches, DayFiberSugar, DayPotassium, DishPhoto, ItemNutrition, LimitedFoods, MealPlan, MealPlanDay, mealPlanApi, MealPlanItem, MealPlanItemChoice, MicronutrientNeed, OffTarget, PlanDayMicronutrients, profileApi,
+  RebuiltMealPlan, RecipeDetail, recipeApi, SERVING_OPTIONS, SideFood, SideFoodAlternative,
 } from '../api/endpoints';
 import { useAuth } from '../auth/AuthProvider';
+import { DishThumb } from '../dishThumb';
 import { errorText, planNotes } from '../errors';
 import {
   compactPreferences, DEFAULT_HEALTH, EMPTY_PREFERENCES, HealthFields, PreferencesFields, RequiredNumberInput,
@@ -19,14 +22,16 @@ import { getLang, num, t } from '../i18n';
 import { InfoToggle } from '../info';
 import { mealLayoutNote } from '../mealLayout';
 import { PageTitle } from '../pageTitle';
+import { RecipeMarkButtons } from '../recipeMarks';
 import { DayMicronutrients } from '../recipeMicronutrients';
 import { SideFoodPhotoCredits, SideFoodThumb } from '../sideFoodPhotos';
 import {
   ADJUSTED_PORTIONS_WARNING, adviceText, changedServings, changedServingsText, download, exportFileName, fiberSugarLine, missedTargets, PlanRecipes, PlanTexts, planToText, planToXlsx, shownAdvice,
 } from '../planExport';
 import { pageFrom, Pager, usePage } from '../paging';
-import { dateText, dateTime, ErrorBox, Field, kcal, label, rangeText, servingsText, signedPct } from '../ui';
+import { dateText, dateTime, ErrorBox, Field, kcal, label, planTitle, rangeText, servingsText, signedPct, todayIso } from '../ui';
 import { DishIngredients } from './DishIngredients';
+import { DescribePanel, PlanTool, PlanToolbar, RebuildNote, RebuildPanel, ReuseNote, ReusePanel, ReuseResult } from './PlanTools';
 import { recipeText, RecipeText, useRecipeNames } from '../recipeText';
 import { sideText } from '../sideFoodText';
 
@@ -48,6 +53,7 @@ function CreatePlanForm() {
   const queryClient = useQueryClient();
   const [days, setDays] = useState(3);
   const [mealsPerDay, setMealsPerDay] = useState(3);
+  const [startDate, setStartDate] = useState(todayIso);
   const [health, setHealth] = useState(DEFAULT_HEALTH);
   const [prefs, setPrefs] = useState(EMPTY_PREFERENCES);
 
@@ -63,6 +69,8 @@ function CreatePlanForm() {
   const create = useMutation({
     mutationFn: () => {
       const input: CreateMealPlanInput = { days, mealsPerDay };
+      // Today is the Backend's own default, in the browser's time zone.
+      if (startDate !== todayIso()) input.startDate = startDate;
       if (isGuest) {
         input.health = health;
         input.preferences = compactPreferences(prefs);
@@ -72,6 +80,7 @@ function CreatePlanForm() {
     onSuccess: (plan) => {
       void queryClient.invalidateQueries({ queryKey: ['meal-plans'] });
       void queryClient.invalidateQueries({ queryKey: ['guest-session'] });
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
       navigate(`/meal-plans/${plan.id}`);
     },
   });
@@ -81,8 +90,13 @@ function CreatePlanForm() {
   const createError = live.error && create.error && errorText(live.error) === errorText(create.error)
     ? null : create.error;
 
+  // Ch.127: many conditions, or two that disagree, lock the button until the person agrees to ask a doctor.
+  const conditions = (isGuest ? health.conditions : healthProfile.data?.conditions) ?? [];
+  const gate = useDoctorGate(conditions);
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (gate.locked) return;
     create.mutate();
   };
 
@@ -96,6 +110,9 @@ function CreatePlanForm() {
         </Field>
         <Field label={t('Meals per day')} hint={mealsHint(mealsPerDay)}>
           <RequiredNumberInput min={3} max={6} value={mealsPerDay} onChange={setMealsPerDay} />
+        </Field>
+        <Field label={t('First day')}>
+          <input type="date" required value={startDate} onChange={(e) => setStartDate(e.target.value)} />
         </Field>
       </div>
       {isGuest ? (
@@ -123,8 +140,11 @@ function CreatePlanForm() {
       ) : (
         <ErrorBox error={healthProfile.error} />
       )}
+      {/* A guest sees the warning next to the conditions, in the form above. */}
+      {!isGuest && <DoctorWarning conditions={conditions} />}
+      <DoctorConsent gate={gate} />
       <ErrorBox error={createError} />
-      <button type="submit" className="primary" disabled={create.isPending || (!isGuest && !healthProfile.data)}>
+      <button type="submit" className="primary" disabled={create.isPending || gate.locked || (!isGuest && !healthProfile.data)}>
         {create.isPending ? t('Creating meal plan…') : t('Create meal plan')}
       </button>
     </form>
@@ -146,6 +166,7 @@ export function MealPlansPage() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['meal-plans'] });
       void queryClient.invalidateQueries({ queryKey: ['guest-session'] });
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
     },
   });
   return (
@@ -159,7 +180,8 @@ export function MealPlansPage() {
         <tbody>
           {list.data?.items.map((p) => (
             <tr key={p.id}>
-              <td><Link to={`/meal-plans/${p.id}`} state={{ listPage: page }}>{t('From {date}', { date: dateText(p.startDate) })}</Link></td>
+              <td><Link to={`/meal-plans/${p.id}`} state={{ listPage: page }}>{planTitle(p)}</Link>
+                {p.name && <span className="muted small plan-date">{t('From {date}', { date: dateText(p.startDate) })}</span>}</td>
               <td>{plural(p.days, '{n} day', '{n} days')} × {plural(p.mealsPerDay, '{n} meal', '{n} meals')}</td>
               <td>{kcal(p.targetDailyCalories)}{t('/day')}</td>
               <td className="muted">{dateTime(p.createdAt)}</td>
@@ -173,22 +195,6 @@ export function MealPlansPage() {
       </table>
       <Pager name={t('Meal plan pages')} page={page} data={list.data} busy={list.isFetching} go={go} />
     </section>
-  );
-}
-
-/** A small photo next to a dish. The dish's own page has the source of a stand-in photo. */
-function DishThumb({ photo }: { photo?: DishPhoto }) {
-  const [failed, setFailed] = useState(false);
-  // Not loaded yet: keep the space so the rows do not move.
-  if (!photo) return <div className="dish-thumb" aria-hidden="true" />;
-  const url = photo.imageUrl ?? photo.illustration?.url;
-  if (!url || failed) return <div className="dish-thumb no-photo" aria-hidden="true">{t('No photo')}</div>;
-  return (
-    <div className="dish-thumb-frame" data-dish-photo={photo.imageUrl ? 'own' : photo.illustration?.kind}>
-      <img className="dish-thumb" src={url} alt="" loading="lazy" decoding="async"
-        referrerPolicy="no-referrer" onError={() => setFailed(true)} />
-      {!photo.imageUrl && <span className="dish-thumb-label">{t('Illustration')}</span>}
-    </div>
   );
 }
 
@@ -350,10 +356,15 @@ function DishChoices({ planId, item, dishName, busy, onChoose }: {
 }
 
 export function DayCard({
-  plan, day, photos, micronutrients, micronutrientNeeds, bloodTypeFoods, onReplace, onChoose, onReplaceSide, replacing, onServings, nameVi,
+  plan, day, photos, micronutrients, micronutrientNeeds, bloodTypeFoods, limitedFoods, onReplace, onChoose, onReplaceSide, replacing, onServings, nameVi, keep, marks = false,
 }: {
+  /** Ch.125: while dishes to keep are being picked; it takes the place of the actions of each dish. */
+  keep?: { ids: readonly string[]; toggle: (itemId: string) => void };
+  /** Ch.124: offer to save a dish or not be suggested it again (accounts). */
+  marks?: boolean;
   /** Ch.122: loaded with the photos; null when the plan was made without a blood type. */
   bloodTypeFoods?: BloodTypeFoods | null;
+  limitedFoods?: LimitedFoods[] | null;
   /** Ch.117: a dish name in Vietnamese, or null (English). */
   nameVi?: (recipeId: number, en: string) => string | null;
   plan: MealPlan; day: MealPlanDay; replacing: string | null;
@@ -381,6 +392,8 @@ export function DayCard({
   // Ch.121: the meal whose list of dishes is open (one at a time), with its dish:
   // once the dish is swapped the list closes instead of loading again.
   const [choosingKey, setChoosingKey] = useState<string | null>(null);
+  // Ch.124: the dish whose "Save or stop suggesting" row is open.
+  const [marking, setMarking] = useState<string | null>(null);
   const choiceKey = (item: MealPlanItem) => `${item.id}:${item.recipeId}`;
   const dishName = (item: MealPlanItem) => nameVi?.(item.recipeId, item.recipeName) ?? item.recipeName;
   // Ch.119: the dishes and side foods that give most of each nutrient, as eaten.
@@ -427,6 +440,15 @@ export function DayCard({
                       onClick={() => toggle(item.id)}>
                       {open.includes(item.id) ? t('Hide ingredients') : t('Show ingredients')}
                     </button>
+                    {/* About the dish itself, not its place in the plan, so it sits under the name. */}
+                    {marks && !keep && plan.swapAvailable && (
+                      <button type="button" className="link small show-ingredients" aria-expanded={marking === choiceKey(item)}
+                        aria-label={t(marking === choiceKey(item) ? 'Close: {name}' : 'Save or stop suggesting: {name}', { name })}
+                        onClick={() => setMarking((key) => (key === choiceKey(item) ? null : choiceKey(item)))}>
+                        {marking === choiceKey(item) ? t('Close') : t('Save or stop suggesting')}
+                      </button>
+                    )}
+                    {limitedFoods && <DishLimitedFoods limited={limitedFoods} recipeId={item.recipeId} />}
                     {bloodTypeFoods && <DishBloodType foods={bloodTypeFoods} recipeId={item.recipeId} />}
                   </div>
                 </div>
@@ -441,13 +463,20 @@ export function DayCard({
               </td>
               <td>
                 <select aria-label={t('Servings: {name}', { name })} className="servings-select"
-                  value={item.servings} disabled={replacing !== null}
+                  value={item.servings} disabled={replacing !== null || keep !== undefined}
                   onChange={(e) => onServings(item.id, Number(e.target.value), item.recipeId)}>
                   {SERVING_OPTIONS.map((s) => <option key={s} value={s}>{servingsText(s)}</option>)}
                 </select>
               </td>
               {plan.swapAvailable && (
                 <td className="dish-actions-cell">
+                  {keep ? (
+                    <label className="inline keep-dish">
+                      <input type="checkbox" checked={keep.ids.includes(item.id)} onChange={() => keep.toggle(item.id)}
+                        aria-label={t('Keep: {name}', { name })} />
+                      {t('Keep')}
+                    </label>
+                  ) : (
                   <div className="dish-actions">
                     <button type="button" className="link" disabled={replacing !== null} onClick={() => onReplace(item.id, item.recipeId)}
                       aria-label={replacing === item.id ? undefined : t('Swap dish: {name}', { name })}>
@@ -462,10 +491,16 @@ export function DayCard({
                       </button>
                     )}
                   </div>
+                  )}
                 </td>
               )}
             </tr>
-            {onChoose && plan.swapAvailable && choosingKey === choiceKey(item) && (
+            {marks && !keep && marking === choiceKey(item) && (
+              <tr className="dish-marks-row">
+                <td colSpan={4}><RecipeMarkButtons recipeId={item.recipeId} /></td>
+              </tr>
+            )}
+            {onChoose && !keep && plan.swapAvailable && choosingKey === choiceKey(item) && (
               <tr className="dish-choices-row">
                 <td colSpan={4}>
                   <DishChoices planId={plan.id} item={item} dishName={name} busy={replacing !== null}
@@ -485,7 +520,7 @@ export function DayCard({
           })}
           {day.sideFoods && day.sideFoods.length > 0 && (
             <SideFoodRows foods={day.sideFoods} dayIndex={day.dayIndex} columns={plan.swapAvailable ? 4 : 3}
-              replacing={replacing} onReplace={plan.swapAvailable ? onReplaceSide : undefined} />
+              replacing={replacing} onReplace={plan.swapAvailable && !keep ? onReplaceSide : undefined} />
           )}
         </tbody>
       </table>
@@ -534,6 +569,7 @@ export function DayCard({
               : t('Nutrition totals are not shown because at least one dish has incomplete nutrition data.')}
           </p>
         )}
+        {micronutrients?.potassium && <PotassiumDay day={micronutrients.potassium} />}
         {day.fiberSugar && <FiberSugar fs={day.fiberSugar} fiberTarget={tg?.fiberMinG !== undefined} />}
         {micronutrients && <DayMicronutrients day={micronutrients} needs={micronutrientNeeds} />}
       </aside>
@@ -669,6 +705,25 @@ export function topSources(
   ];
   return rows.filter((row) => row.value > 0).sort((a, b) => b.value - a.value).slice(0, 3)
     .map((row) => ({ name: row.name, lang: row.lang, amount: `${num(Math.round(row.value))} ${unit}` }));
+}
+
+/** Ch.129: the day against the limit a doctor gave. Whether it is kept comes from the API. */
+function PotassiumDay({ day }: { day: DayPotassium }) {
+  return (
+    <div data-potassium={day.status}>
+      <dl className="macros">
+        <MacroBar name={t('Potassium')} value={day.mg} unit="mg" min={0} max={day.limitMg}
+          off={day.status === 'above' ? 'above' : undefined} />
+      </dl>
+      <p className={day.status === 'within' ? 'small muted' : 'small warn'}>
+        {day.status === 'above' && `${t('This day is above the limit from your doctor. Swap a dish, or ask your doctor before you follow it.')} `}
+        {day.dishesWithoutFigure > 0 && `${plural(day.dishesWithoutFigure,
+          '{n} dish has no figure for potassium, so the day has more than this.',
+          '{n} dishes have no figure for potassium, so the day has more than this.')} `}
+        {t('The limit is from your doctor, and the amounts are estimates.')}
+      </p>
+    </div>
+  );
 }
 
 function MacroBar({ name, value, unit, min, max, upper, off, top }: {
@@ -888,12 +943,18 @@ export function ChangeNote({ change, plan, nameVi }: {
 }
 
 export function MealPlanDetailPage() {
+  const id = useParams().id ?? '';
+  // "Use again" (ch.125) goes from one plan to another: the open tool and the day shown belong to one plan.
+  return <PlanDetail key={id} id={id} />;
+}
+
+function PlanDetail({ id }: { id: string }) {
   const { role } = useAuth();
   const isAccount = role === 'user' || role === 'admin';
-  const id = useParams().id ?? '';
   const queryClient = useQueryClient();
   // Set by the list's links and kept in the browser history; a new plan or a direct visit has none (page 1).
-  const listPage = pageFrom(String((useLocation().state as { listPage?: unknown } | null)?.listPage ?? ''));
+  const navState = useLocation().state as { listPage?: unknown; reused?: ReuseResult } | null;
+  const listPage = pageFrom(String(navState?.listPage ?? ''));
   const plan = useQuery({ queryKey: ['meal-plan', id], queryFn: () => mealPlanApi.get(id) });
   // Loaded apart from the plan: without the recommendation service only the photos are missing.
   // Ch.114: servings and side foods are in the key too, so the day's vitamins and minerals follow them.
@@ -916,6 +977,11 @@ export function MealPlanDetailPage() {
   // Ch.119: the day shown (when the plan has more than one) and what the last change did to it.
   const [selectedDay, setSelectedDay] = useState(0);
   const [change, setChange] = useState<PlanChange | null>(null);
+  // Ch.124, ch.125: the open tool of the plan, the dishes ticked to keep, and what the last rebuild did.
+  const [tool, setTool] = useState<PlanTool | null>(null);
+  const [kept, setKept] = useState<string[]>([]);
+  const [rebuilt, setRebuilt] = useState<RebuiltMealPlan | null>(null);
+  const openTool = (next: PlanTool | null) => { setTool(next); setKept([]); setRebuilt(null); setChange(null); };
   const applied = (kind: PlanChange['kind'], dayIndex: number, ref: string) => (updated: MealPlan) => {
     const before = queryClient.getQueryData<MealPlan>(['meal-plan', id]);
     setChange(before ? planChange(kind, before, updated, dayIndex, ref) : null);
@@ -973,12 +1039,14 @@ export function MealPlanDetailPage() {
       {/* Ch.119 (D+): title and the daily target first, the downloads beside them. */}
       <div className="plan-head">
         <div className="plan-head-main">
-          <PageTitle>{t('Meal plan from {date}', { date: dateText(p.startDate) })}</PageTitle>
+          <PageTitle>{p.name ?? t('Meal plan from {date}', { date: dateText(p.startDate) })}</PageTitle>
           <p className="meta">
+            {p.name && <><span>{t('From {date}', { date: dateText(p.startDate) })}</span>{' '}</>}
             <span>{plural(p.days, '{n} day', '{n} days')} × {plural(p.mealsPerDay, '{n} meal', '{n} meals')}</span>{' '}
             <span>{label(p.goal)}</span>
           </p>
           <PlanSummary plan={p} />
+          {p.note && <p className="plan-note" data-plan-note>{p.note}</p>}
         </div>
         <div className="plan-head-side">
           <p className="plan-kcal">
@@ -988,30 +1056,50 @@ export function MealPlanDetailPage() {
           <PlanExport plan={p} />
         </div>
       </div>
+      {isAccount && <PlanToolbar open={tool} onOpen={openTool} canRebuild={p.swapAvailable && p.nutritionTargets !== null} />}
+      {tool === 'describe' && <DescribePanel plan={p} onDone={() => openTool(null)} />}
+      {tool === 'reuse' && <ReusePanel plan={p} onCancel={() => openTool(null)} />}
+      {navState?.reused && <ReuseNote result={navState.reused} />}
       {!p.swapAvailable && (
         <p className="small warn">
           {t('Dishes in this plan can’t be swapped: it was made before food restrictions were saved with each plan, so a new dish might not respect them. You can still change servings, or')}{' '}
           <Link to="/meal-plans">{t('create a new meal plan')}</Link>.
         </p>
       )}
-      <UnadjustedConditions conditions={p.healthConditions ?? []} />
+      <DoctorWarning conditions={p.healthConditions ?? []} />
+      {/* Right above the days: its ticks are in the tables below. */}
+      {tool === 'rebuild' && (
+        <RebuildPanel plan={p} kept={kept} shownDay={p.dayPlans[shownDay].dayIndex} onCancel={() => openTool(null)}
+          onDone={(result) => {
+            queryClient.setQueryData(['meal-plan', id], result.plan);
+            void queryClient.invalidateQueries({ queryKey: ['overview'] });
+            openTool(null);
+            setRebuilt(result);
+          }} />
+      )}
       {tabs && <DayTabs days={p.dayPlans} selected={shownDay} onSelect={setSelectedDay} />}
       <ErrorBox error={replace.error ?? portions.error ?? replaceSide.error} />
+      {rebuilt && !change && <RebuildNote result={rebuilt} />}
       {change && <ChangeNote change={change} plan={p} nameVi={nameVi} />}
-      <label className="inline adjust-others">
+      {tool !== 'rebuild' && <label className="inline adjust-others">
         <input type="checkbox" checked={adjustOthers} onChange={(e) => setAdjustOthers(e.target.checked)} />
         {t('When I change servings, adjust the other dishes of that day to keep it on target')}
-      </label>
+      </label>}
       {p.dayPlans.map((day) => (
         // Every day stays in the page (the file export and search in the page still see it); only one is shown.
         <div key={day.dayIndex} className="day-panel" id={`day-panel-${day.dayIndex}`}
           {...(tabs ? { role: 'tabpanel', 'aria-labelledby': `day-tab-${day.dayIndex}`, hidden: day.dayIndex !== p.dayPlans[shownDay].dayIndex } : {})}>
-          <DayCard plan={p} day={day} photos={photos} replacing={replacing} nameVi={nameVi}
+          <DayCard plan={p} day={day} photos={photos} replacing={replacing} nameVi={nameVi} marks={isAccount}
+            keep={tool === 'rebuild' ? {
+              ids: kept,
+              toggle: (itemId) => setKept((ids) => (ids.includes(itemId) ? ids.filter((x) => x !== itemId) : [...ids, itemId])),
+            } : undefined}
             micronutrients={photoList.isError || photoList.isPlaceholderData
               ? undefined
               : photoList.data?.micronutrients?.find((m) => m.dayIndex === day.dayIndex)}
             micronutrientNeeds={photoList.isError || photoList.isPlaceholderData ? undefined : photoList.data?.micronutrientNeeds}
             bloodTypeFoods={photoList.isError ? undefined : photoList.data?.bloodTypeFoods}
+            limitedFoods={photoList.isError ? undefined : photoList.data?.limitedFoods}
             onReplace={(itemId, recipeId) => replace.mutate({ itemId, recipeId })}
             onChoose={(itemId, recipeId, chosenRecipeId) => replace.mutate({ itemId, recipeId, chosenRecipeId })}
             onReplaceSide={(key) => replaceSide.mutate({ dayIndex: day.dayIndex, key })}

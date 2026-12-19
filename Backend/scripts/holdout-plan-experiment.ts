@@ -54,6 +54,7 @@ import {
   sumNutrients,
 } from '../src/meal-plans/meal-planner';
 import { conditionPoints, conditionsPreferDishes } from '../src/meal-plans/condition-points';
+import { hasRedOrOrganMeat, limitedFoods, sideFoodsForConditions } from '../src/meal-plans/condition-foods';
 import { conditionExclusions, healthConditions } from '../src/nutrition/health-conditions';
 import { MlClientService } from '../src/ml/ml-client.service';
 import { RecipeSummary } from '../src/ml/ml.types';
@@ -130,7 +131,7 @@ if (CONDITIONS.length !== (process.env.CONDITIONS ?? '').split(',').filter((s) =
 if (CONDITIONS.length && (process.env.MERGE_KNOWN !== '1' || !process.env.OUTPUT_NAME)) {
   throw new Error('CONDITIONS needs MERGE_KNOWN=1 and OUTPUT_NAME.');
 }
-const conditionSide = () => ({ days: 0, daysOnTarget: 0, sugarG: 0, sugarUnknownDishes: 0, iron: 0, calcium: 0, vitaminD: 0, dishesWithEstimate: 0, daysAboveUpperLimit: 0 });
+const conditionSide = () => ({ dishes: 0, dishesWithLimitedFood: 0, limitedFoods: {} as Record<string, number>, dishesWithRedMeat: 0, days: 0, daysOnTarget: 0, sugarG: 0, sugarUnknownDishes: 0, iron: 0, calcium: 0, vitaminD: 0, dishesWithEstimate: 0, daysAboveUpperLimit: 0 });
 const conditionStats = { before: conditionSide(), after: conditionSide(), dishesChanged: 0, daysLost: 0 };
 const COMPARE_GRAMS = process.env.COMPARE_GRAMS === '1';
 if (COMPARE_GRAMS && !process.env.OUTPUT_NAME) {
@@ -1194,7 +1195,8 @@ async function main() {
           ...(stepSevenOnly ? { micronutrientCandidates: sideCandidates.map((list) => splitMicronutrientRich(list).rich) } : {}),
         };
         const dishPlanUsual = buildMealPlan({ ...dishInput, micronutrientDiagnostics: knownFirstDiagnostics.dishes });
-        const foods = allowedSideFoods({ dietary: DIETARY, excludedIngredients: EXCLUDED }, sideFoodTable(SIDE_FOOD_TABLE));
+        const foods = sideFoodsForConditions(
+          allowedSideFoods({ dietary: DIETARY, excludedIngredients: EXCLUDED }, sideFoodTable(SIDE_FOOD_TABLE)), CONDITIONS);
         const upperLimits = sideFoodUpperLimits(metrics.micronutrientTargets);
         let dishPlan = dishPlanUsual;
         if (MERGE_KNOWN) {
@@ -1223,6 +1225,13 @@ async function main() {
               stats.days += 1;
               stats.daysOnTarget += ok ? 1 : 0;
               stats.dishesWithEstimate += known;
+              for (const { recipe } of day.items) {
+                const limited = limitedFoods(recipe.ingredients, CONDITIONS);
+                stats.dishes += 1;
+                stats.dishesWithLimitedFood += limited.length > 0 ? 1 : 0;
+                for (const name of limited) stats.limitedFoods[name] = (stats.limitedFoods[name] ?? 0) + 1;
+                stats.dishesWithRedMeat += hasRedOrOrganMeat(recipe.ingredients) ? 1 : 0;
+              }
               for (const r of eaten) {
                 if (typeof r.nutrition?.sugarG === 'number') stats.sugarG += r.nutrition.sugarG;
                 else stats.sugarUnknownDishes += 1;

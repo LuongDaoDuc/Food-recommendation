@@ -38,7 +38,8 @@ import {
   type Nutrients,
   sumNutrients,
 } from './meal-planner';
-import { SIDE_FOODS } from './side-foods.data';
+import { withPotassiumLimit } from './potassium-limit';
+import { LOW_POTASSIUM_SIDE_FOODS, SIDE_FOODS } from './side-foods.data';
 
 /** Share of the day's calories (and of every target) kept for side foods. */
 export const SIDE_FOOD_SHARE = 0.1;
@@ -81,7 +82,13 @@ export interface SideFood {
   };
   /** Per portion; null = SR Legacy does not give it (counted as 0). */
   micronutrients: Record<EstimatedMicronutrient, number | null>;
+  /** Ch.128: at most this many portions, set for a health condition (sideFoodsForConditions). */
+  maxPortions?: number;
 }
+
+/** The portions of `all` a food may have. */
+const portionsOf = (food: SideFood, all: readonly number[]): readonly number[] =>
+  (food.maxPortions === undefined ? all : all.filter((portions) => portions <= food.maxPortions!));
 
 export interface ChosenSideFood {
   food: SideFood;
@@ -160,6 +167,12 @@ export function sideFoodTable(name?: string | null): readonly SideFood[] {
   if (name === 'ch112') return SIDE_FOODS.filter((food) => CH112_SIDE_FOOD_KEYS.includes(food.key));
   return SIDE_FOODS;
 }
+
+const EVERY_SIDE_FOOD: ReadonlyMap<string, SideFood> = new Map(
+  [...SIDE_FOODS, ...LOW_POTASSIUM_SIDE_FOODS].map((food) => [food.key, food]),
+);
+/** A food a saved plan may have, also one offered for a health condition only (ch.128). */
+export const sideFoodByKey = (key: string): SideFood | undefined => EVERY_SIDE_FOOD.get(key);
 
 /**
  * Side foods allowed by the plan's dietary flags and excluded ingredients.
@@ -241,7 +254,7 @@ interface Option {
 
 function optionsFor(foods: readonly SideFood[]): Option[] {
   const single = foods.flatMap((food) =>
-    SIDE_FOOD_PORTIONS.map((portions) => {
+    portionsOf(food, SIDE_FOOD_PORTIONS).map((portions) => {
       const r = sideFoodRecipe(food, portions);
       const g = r.nutrition!;
       return {
@@ -527,7 +540,8 @@ export function sideFoodAlternatives(
   // ch.112: the other side food (only when there is exactly one) and the portions it may go up to.
   const other = context.adjustOther !== false && others.length === 1 ? others[0] : null;
   const otherPortions = other
-    ? [other.portions, ...ALTERNATIVE_PORTIONS.filter((q) => q > other.portions + 1e-9)]
+    ? [other.portions, ...portionsOf(foods.find(({ key }) => key === other.food.key) ?? other.food, ALTERNATIVE_PORTIONS)
+      .filter((q) => q > other.portions + 1e-9)]
     : [null];
   type Found = { food: SideFood; portions: number; otherPortions: number | null; diff: number };
   const rank = (f: Found) => (f.otherPortions === null || f.otherPortions === other?.portions ? 0 : 1);
@@ -536,7 +550,7 @@ export function sideFoodAlternatives(
   const best = new Map<string, Found>();
   for (const food of foods) {
     if (taken.has(food.key)) continue;
-    for (const portions of ALTERNATIVE_PORTIONS) {
+    for (const portions of portionsOf(food, ALTERNATIVE_PORTIONS)) {
       for (const q of otherPortions) {
         const extra = other && q !== null ? q - other.portions : 0;
         const m = sideMicros(food, portions);
@@ -648,7 +662,7 @@ export function replacementSideFood(input: {
     for (const food of foods) {
       if (taken.has(food.key)) continue;
       if (limitDays && (usage.get(food.key) ?? 0) >= MAX_DAYS_PER_SIDE_FOOD) continue;
-      for (const portions of SIDE_FOOD_PORTIONS) {
+      for (const portions of portionsOf(food, SIDE_FOOD_PORTIONS)) {
         const dev = deviation(food.nutrition.calories * portions);
         if (dev > allowedDeviation + 1e-12) continue;
         const m = sideMicros(food, portions);
@@ -800,9 +814,16 @@ export function sideDayCheck(input: {
   goals?: MicronutrientGoals;
   upperLimits?: Partial<Record<EstimatedMicronutrient, number>>;
   foods: readonly SideFood[];
+  /** Ch.125: days each food is already on in the part of the plan that stays. */
+  usage?: ReadonlyMap<string, number>;
 }): KnownDayCheck {
-  const usage = new Map<string, number>();
-  const choose = (day: PlannedDay) => chooseSideFoods({ ...input, dishes: day.items.map(itemAsEaten), usage });
+  const usage = new Map<string, number>(input.usage ?? []);
+  const choose = (day: PlannedDay) => {
+    const dishes = day.items.map(itemAsEaten);
+    // Ch.129: as chooseDaySides, a doctor's potassium limit the dishes are above already is not used.
+    const { potassium, ...others } = input.upperLimits ?? {};
+    return chooseSideFoods({ ...input, upperLimits: withPotassiumLimit(others, potassium, dishes), dishes, usage });
+  };
   return {
     meets: (day) => {
       const choice = choose(day);

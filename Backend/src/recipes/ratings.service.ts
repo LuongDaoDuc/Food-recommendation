@@ -3,6 +3,7 @@ import { RecipeSummary } from '../ml/ml.types';
 import { randomUUID } from 'node:crypto';
 import { withDatabase } from '../common/prisma-errors';
 import { MlClientService } from '../ml/ml-client.service';
+import { recipeNameKey } from '../common/recipe-name';
 import { PrismaService } from '../prisma/prisma.service';
 import { ListRatingsQueryDto, MyRecipeRatingDto, RecipeRatingDto, RecipeRatingListDto } from './dto/recipe.dto';
 
@@ -10,11 +11,20 @@ export const LIKED_RATING = 4;
 export const DISLIKED_RATING = 2;
 const MAX_HISTORY = 2000;
 
+/** Ch.124: without the recipes whose (normalised) name is blocked. */
+export function withoutBlockedNames<T extends { name: string }>(recipes: T[], blockedNames: ReadonlySet<string>): T[] {
+  return blockedNames.size === 0 ? recipes : recipes.filter((recipe) => !blockedNames.has(recipeNameKey(recipe.name)));
+}
+
+export const EMPTY_HISTORY: RatingHistory = { liked: [], disliked: [], blockedNames: new Set(), rated: [] };
+
 export interface RatingHistory {
   /** Highest-rated recent recipes (rating >= 4), best first. */
   liked: number[];
-  /** Recipes rated <= 2; never recommended again. */
+  /** Recipes rated <= 2 or blocked (ch.124); never recommended again. */
   disliked: number[];
+  /** Normalised names of the blocked recipes: copies of them under another id are left out too (ch.124). */
+  blockedNames: ReadonlySet<string>;
   /** Every recipe the user has rated. */
   rated: number[];
 }
@@ -40,6 +50,12 @@ export class RatingsService {
         update: { rating },
       }),
     );
+    // Ch.124: 1-2 stars means "not suggested", so the recipe cannot stay a saved one.
+    if (rating <= DISLIKED_RATING) {
+      await withDatabase(() =>
+        this.prisma.userRecipeMark.deleteMany({ where: { userId, recipeId, kind: 'favourite' } }),
+      );
+    }
     return this.toDto(stored, recipe);
   }
 
@@ -103,21 +119,28 @@ export class RatingsService {
   }
 
   async history(userId: string): Promise<RatingHistory> {
-    const ratings = await withDatabase(() =>
+    const [ratings, marks] = await withDatabase(() => Promise.all([
       this.prisma.recipeRating.findMany({
         where: { userId },
         orderBy: [{ rating: 'desc' }, { updatedAt: 'desc' }],
         take: MAX_HISTORY,
         select: { recipeId: true, rating: true },
       }),
-    );
+      this.prisma.userRecipeMark.findMany({
+        where: { userId, kind: 'blocked' },
+        select: { recipeId: true, recipeName: true },
+      }),
+    ]));
+    const blocked = new Set(marks.map((mark) => mark.recipeId));
     return {
-      liked: ratings
-        .filter((r) => r.rating >= LIKED_RATING)
-        .map((r) => r.recipeId),
-      disliked: ratings
-        .filter((r) => r.rating <= DISLIKED_RATING)
-        .map((r) => r.recipeId),
+      // A recipe rated 4-5 stars and blocked later is not a taste to follow.
+      liked: ratings.filter((r) => r.rating >= LIKED_RATING && !blocked.has(r.recipeId)).map((r) => r.recipeId),
+      // Blocked first: the ML service takes at most 2,000 ids.
+      disliked: [...new Set([
+        ...blocked,
+        ...ratings.filter((r) => r.rating <= DISLIKED_RATING).map((r) => r.recipeId),
+      ])],
+      blockedNames: new Set(marks.map((mark) => recipeNameKey(mark.recipeName)).filter((key) => key !== '')),
       rated: ratings.map((r) => r.recipeId),
     };
   }

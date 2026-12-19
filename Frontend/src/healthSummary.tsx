@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { HealthInput, HealthMetrics, MicronutrientTargets, profileApi } from './api/endpoints';
+import { CONDITIONS, namedConditions } from './conditions';
 import { num, t } from './i18n';
 import { InfoButton, InfoPanel } from './info';
 import { SOURCES, TopicId, workedExamples } from './methods';
@@ -20,6 +21,8 @@ export function MetricsView({ m, input }: { m: HealthMetrics; input?: HealthInpu
     <InfoButton topic={topic} open={open === topic} controls={panelId}
       onToggle={() => setOpen(open === topic ? null : topic)} />
   );
+  // Only the conditions that change a number here; the others are followed by the dishes or not at all.
+  const adjusted = namedConditions(m.conditions ?? []).filter((condition) => CONDITIONS[condition]?.effect === 'targets');
   return (
     <>
       <div className="metrics">
@@ -30,6 +33,9 @@ export function MetricsView({ m, input }: { m: HealthMetrics; input?: HealthInpu
         <div><b>{t('Carbohydrate')}{info('carbohydrate')}</b> <span>{rangeText(mt.carbohydrateG.min, mt.carbohydrateG.max, 'g')}</span></div>
         <div><b>{t('Saturated fat')}{info('saturated-fat')}</b> <span>≤ {num(mt.saturatedFatMaxG)} g</span></div>
         <div><b>{t('Sodium')}{info('sodium')}</b> <span>≤ {num(mt.sodiumMaxMg)} mg</span></div>
+        {m.potassiumLimitMg != null && (
+          <div data-potassium-limit><b>{t('Potassium')}</b> <span>≤ {num(m.potassiumLimitMg)} mg</span><small>{t('From your doctor')}</small></div>
+        )}
         {/* Ch.98; fibre is a meal plan target since ch.99, sugar stays advice. Absent from an older Backend. */}
         {mt.fiberMinG !== undefined && (
           <div><b>{t('Fibre')}{info('fiber')}</b> <span>≥ {num(mt.fiberMinG)} g</span><small>{t('Meal plan target')}</small></div>
@@ -49,10 +55,10 @@ export function MetricsView({ m, input }: { m: HealthMetrics; input?: HealthInpu
       </div>
       {open && <InfoPanel topic={open} id={panelId} worked={worked[open]} onClose={() => setOpen(null)} />}
       {/* Ch.122: the targets above already follow these. */}
-      {m.conditions && m.conditions.length > 0 && (
+      {adjusted.length > 0 && (
         <p className="small" data-metrics-conditions>
           {t('Adjusted for your health conditions where a guideline gives a number: {conditions}.', {
-            conditions: m.conditions.map((condition) => label(condition)).join(', '),
+            conditions: adjusted.map((condition) => label(condition)).join(', '),
           })}
         </p>
       )}

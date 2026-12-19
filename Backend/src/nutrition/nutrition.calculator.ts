@@ -64,7 +64,7 @@
  * Full source list: Report/nguon_tham_khao_calo_dinh_duong.txt.
  */
 
-import { applyConditionTargets, HealthCondition, healthConditions } from './health-conditions';
+import { applyConditionTargets, HealthCondition, healthConditions, potassiumLimit } from './health-conditions';
 import { micronutrientTargets, MicronutrientTargets } from './micronutrients';
 
 export const GENDERS = ['male', 'female'] as const;
@@ -261,6 +261,8 @@ export interface HealthInput {
   goal: Goal;
   /** Ch.122: conditions the person ticked; they change targets (health-conditions.ts). */
   conditions?: readonly HealthCondition[];
+  /** Ch.129: mg a day a doctor gave, with ckd_limit_potassium. */
+  potassiumLimitMg?: number | null;
 }
 
 export interface Range {
@@ -321,6 +323,8 @@ export interface HealthMetrics {
   weightProjection: WeightProjection;
   /** Ch.122: the conditions these targets were made for. */
   conditions: HealthCondition[];
+  /** Ch.129: the daily potassium limit a doctor gave (mg); null = none. */
+  potassiumLimitMg: number | null;
 }
 
 export class GoalNotAllowedError extends Error {
@@ -530,7 +534,7 @@ export function calculateHealthMetrics(
   const conditions = healthConditions(input.conditions);
   const macros = applyConditionTargets(
     macroTargets(targetDailyCalories, input.goal, input.weightKg, input.heightCm),
-    conditions, targetDailyCalories, input.weightKg,
+    conditions, targetDailyCalories, input.weightKg, input.heightCm,
   );
 
   return {
@@ -557,5 +561,6 @@ export function calculateHealthMetrics(
       input.heightCm,
     ),
     conditions,
+    potassiumLimitMg: potassiumLimit(input.potassiumLimitMg, conditions),
   };
 }

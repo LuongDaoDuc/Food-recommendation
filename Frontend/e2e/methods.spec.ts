@@ -35,7 +35,7 @@ test('the /methods page lists every topic and source, opens at #topic and fits a
   })));
   checks.push({ check: 'methods page', topics, references: hrefs.length });
   expect(topics).toBe(19); // ch.98: + fibre, sugar; ch.100: + vitamins and minerals; ch.101: + recipe estimate; ch.111: + side foods; ch.122: + health conditions, blood type
-  expect(hrefs.length).toBe(43); // ch.123: + NHLBI, NIAMS, NIDDK gastritis; ch.100: + 2 DRI tables, Thomas 2016; ch.101: + USDA FDC, retention factors; ch.113d: + MedlinePlus warfarin; ch.118: + MedlinePlus potassium, high potassium; ch.120: + MedlinePlus vitamins, iron deficiency anemia; ch.122: + 14 for conditions and blood type
+  expect(hrefs.length).toBe(47); // ch.128: + Decision 2388, NIDDK kidney disease, National Kidney Foundation; ch.127: + Siener 2021; ch.123: + NHLBI, NIAMS, NIDDK gastritis; ch.100: + 2 DRI tables, Thomas 2016; ch.101: + USDA FDC, retention factors; ch.113d: + MedlinePlus warfarin; ch.118: + MedlinePlus potassium, high potassium; ch.120: + MedlinePlus vitamins, iron deficiency anemia; ch.122: + 14 for conditions and blood type
   for (const link of hrefs) {
     expect(link.href).toMatch(/^https:\/\//);
     expect(link.target).toBe('_blank');

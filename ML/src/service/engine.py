@@ -27,6 +27,7 @@ from recommendation.cuisines import cuisines_of, reserve_places, round_robin
 from recommendation.data_loader import SOURCE_KAGGLE, _parse_recipe_list
 from recommendation.dedup import normalized_name
 from recommendation.dietary import DIETARY_FLAGS, dietary_flags_from_text
+from recommendation.pantry import LazyPantry, PantryIndex
 from recommendation.item_cf import ItemCF, reciprocal_rank_fusion
 from recommendation.ingredient_exclusion import (
     BASIC_GROUPS, NAME_MARK, STEPS_MARK, basic_mask, request_mask,
@@ -77,6 +78,9 @@ NUTRITION_SOURCE = 'foodcom_grams'
 CATALOGUE_RAW = 'foodcom_raw'
 CATALOGUE_KAGGLE = 'foodcom_kaggle'
 MAX_RESULTS = 200
+# ch.129: dishes within a potassium limit rarely meet the other targets too,
+# so a meal plan may ask for a longer list of them.
+MAX_LOW_POTASSIUM_RESULTS = 1000
 # ch.110: micronutrient-rich candidates are chosen among this many times their
 # number of best-fitting trusted recipes; amounts are compared at the slot's
 # calories, with servings kept to 0.5-2 as in the planner.
@@ -84,6 +88,7 @@ MICRONUTRIENT_RICH_POOL = 4
 MICRONUTRIENT_RICH_SCALE = (0.5, 2.0)
 MICRONUTRIENT_KEYS = tuple(key for _, key in MICRONUTRIENT_COLUMNS)
 MAX_SEARCH_OFFSET = 10000
+MAX_PANTRY_TERMS = 15
 # A meal swap sends the plan's excluded ingredients plus the ones now in the
 # profile; the Backend stores at most 30 in each (chapter 77).
 MAX_EXCLUDED_INGREDIENTS = 60
@@ -236,6 +241,9 @@ class RecommendationEngine:
             else np.zeros(len(recipes_df), dtype=int)
         )
         self._incomplete = lines > 0
+        self.pantry = LazyPantry(lambda: PantryIndex(
+            self.ranking_df['ingredients'],
+            self.ranking_df['id'].map(self.n_ratings_map).fillna(0).to_numpy(), lines))
         self.incomplete_count = int(self._incomplete.sum())
         self.exclude_incomplete = EXCLUDE_INCOMPLETE_ON_EXCLUSION
         flags = dietary_flags_from_ingredients(
@@ -501,6 +509,31 @@ class RecommendationEngine:
             'total': int(len(ordered)),
         }
 
+    def recipes_by_ingredients(self, payload):
+        """Recipes that use the given ingredients, those needing the least else first (ch.126)."""
+        terms = list(dict.fromkeys(_string_list(payload, 'ingredients', MAX_PANTRY_TERMS)))
+        if not terms:
+            raise EngineInputError('ingredients must hold at least one name.')
+        limit = _positive_int(payload, 'limit', 20, 50)
+        offset = payload.get('offset', 0)
+        if isinstance(offset, bool) or not isinstance(offset, int) or not 0 <= offset <= MAX_SEARCH_OFFSET:
+            raise EngineInputError('offset must be between 0 and {}.'.format(MAX_SEARCH_OFFSET))
+        index = self.pantry.get()
+        rows, matched, per_term = index.rank(terms)
+        items = []
+        for row in rows[offset:offset + limit]:
+            item = self.recipe_summary(self.ranking_df['id'].iat[int(row)])
+            at_hand, to_buy = index.split(int(row), per_term)
+            item.update(matchedTerms=int(matched[row]), atHand=at_hand, toBuy=to_buy,
+                        unlistedIngredients=int(index.lost[row]))
+            items.append(item)
+        return {
+            'items': items,
+            'total': int(len(rows)),
+            'withAll': int((matched[rows] == len(terms)).sum()),
+            'unknown': [term for term, names in zip(terms, per_term) if not names],
+        }
+
     # ------------------------------------------------------------------
     # Ranking
     # ------------------------------------------------------------------
@@ -523,6 +556,11 @@ class RecommendationEngine:
                 keep = keep & ~self._incomplete
             frame = frame[keep]
 
+        # ch.125: check or rank given recipes only (a dish the person picks for
+        # a plan, the dishes of an old plan); every filter still applies.
+        if payload.get('onlyRecipeIds') is not None:
+            frame = frame[frame['id'].isin(_id_list(payload, 'onlyRecipeIds'))]
+
         exclude_ids = set(_id_list(payload, 'excludeRecipeIds', 2000))
         if exclude_ids:
             frame = frame[~frame['id'].isin(exclude_ids)]
@@ -542,6 +580,31 @@ class RecommendationEngine:
             if number is None or number <= 0 or isinstance(max_calories, bool):
                 raise EngineInputError('maxCaloriesPerRecipe must be positive.')
             frame = frame[pd.to_numeric(frame['calories'], errors='coerce') <= number]
+
+        # ch.129: a doctor's limit of potassium. Only recipes with a trusted
+        # estimate pass, so the total of a day can be given.
+        density = payload.get('maxPotassiumMgPer1000Kcal')
+        if density is not None:
+            number = None if isinstance(density, bool) else _clean_number(density)
+            if number is None or number <= 0:
+                raise EngineInputError('maxPotassiumMgPer1000Kcal must be positive.')
+            amounts = frame['id'].map(self.extras.potassium_amounts())
+            calories = pd.to_numeric(frame['calories'], errors='coerce')
+            frame = frame[(calories > 0) & (pd.to_numeric(amounts, errors='coerce') * 1000 <= number * calories)]
+
+        # ch.129: few of those dishes have the fibre a day needs (published grams
+        # only), so a meal plan asks for them on their own.
+        density = payload.get('minFiberGPer1000Kcal')
+        if density is not None:
+            number = None if isinstance(density, bool) else _clean_number(density)
+            if number is None or number <= 0:
+                raise EngineInputError('minFiberGPer1000Kcal must be positive.')
+            if self.enrichment is None:
+                return frame.iloc[0:0]
+            table = self.enrichment[~self.enrichment.index.duplicated()]
+            fiber = pd.to_numeric(frame['id'].map(table['fiber_g']), errors='coerce')
+            calories = pd.to_numeric(frame['calories'], errors='coerce')
+            frame = frame[(calories > 0) & (fiber * 1000 >= number * calories)]
         return frame
 
     def _excluded(self, ingredient):
@@ -620,7 +683,9 @@ class RecommendationEngine:
         }
 
     def profile_recommendations(self, payload):
-        limit = _positive_int(payload, 'limit', 10, MAX_RESULTS)
+        limit = _positive_int(
+            payload, 'limit', 10,
+            MAX_RESULTS if payload.get('maxPotassiumMgPer1000Kcal') is None else MAX_LOW_POTASSIUM_RESULTS)
         profile = self._profile(payload)
         target = payload.get('targetCaloriesPerMeal')
         if target is not None:

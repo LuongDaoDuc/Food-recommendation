@@ -19,6 +19,8 @@
  *                                 test run calls this once before it starts (e2e/global-setup.ts).
  *   user-plan <email>             (ch.134) add one empty 1-day plan to that demo account (needs no ML);
  *                                 print {planId}
+ *   premium <email>               (ch.138) give that demo account a running 1-month Premium subscription (no payment
+ *                                 row; the VNPay flow has its own test); print {endsAt}
  *   guest-plan <guestId>          (ch.82) add one empty 1-day plan to that guest session (needs no ML);
  *                                 print {planId}
  *   set-dishes <guestId> <planId> <recipeId> [recipeId ...]
@@ -125,7 +127,7 @@ async function main() {
         },
       });
       const g = guestIds.length ? await prisma.guestSession.deleteMany({ where: { id: { in: guestIds } } }) : { count: 0 };
-      await prisma.$transaction([
+      const removed = await prisma.$transaction([
         prisma.auditEvent.deleteMany({ where: { OR: [{ targetUserId: { in: ids } }, { actorUserId: { in: ids } }] } }),
         // Ch.131: a recipe a demo admin hid and the test did not unhide (hidden_by has no foreign key).
         prisma.hiddenRecipe.deleteMany({ where: { hiddenBy: { in: ids } } }),
@@ -135,9 +137,16 @@ async function main() {
         // Ch.137: payments of demo accounts (sandbox, test data) and discount codes a demo admin added (created_by has no foreign key).
         prisma.payment.deleteMany({ where: { userId: { in: ids } } }),
         prisma.discountCode.deleteMany({ where: { createdBy: { in: ids } } }),
+        // Ch.138: sponsors, products and campaigns a demo admin added (created_by has no foreign key); their daily
+        // counts go with the campaigns (cascade). Campaigns first: products and campaigns restrict deleting a sponsor.
+        prisma.sponsorCampaign.deleteMany({ where: { createdBy: { in: ids } } }),
+        prisma.sponsoredProduct.deleteMany({ where: { createdBy: { in: ids } } }),
+        prisma.sponsor.deleteMany({ where: { createdBy: { in: ids } } }),
         prisma.user.deleteMany({ where: { id: { in: ids } } }),
       ]);
-      console.log(JSON.stringify({ guestSessions: g.count, users: ids.length, guestQuestions: q.count }));
+      // Ch.138: the three sponsor deletes are the 7th to 9th steps of the transaction.
+      const [campaigns, products, sponsors] = removed.slice(6, 9).map((r) => r.count);
+      console.log(JSON.stringify({ guestSessions: g.count, users: ids.length, guestQuestions: q.count, sponsors, sponsoredProducts: products, sponsorCampaigns: campaigns }));
     } else if (command === 'dead-letter') {
       const email = demoEmail(args[0]);
       if (!email.startsWith('demo.user.')) throw new Error('dead-letter email must start with demo.user.');
@@ -172,6 +181,14 @@ async function main() {
           ("id","user_id","start_date","days","meals_per_day","target_daily_calories","goal","strategy")
         VALUES (${planId}::uuid, ${user.id}::uuid, CURRENT_DATE, 1, 3, 2000, 'custom', 'test')`;
       console.log(JSON.stringify({ planId }));
+    } else if (command === 'premium') {
+      const user = await prisma.user.findUnique({ where: { emailNormalized: demoEmail(args[0]) }, select: { id: true } });
+      if (!user) throw new Error('no such demo account');
+      const endsAt = new Date(Date.now() + 30 * 86_400_000);
+      await prisma.subscription.create({
+        data: { id: randomUUID(), userId: user.id, planCode: 'premium_month', priceVnd: 49000, startsAt: new Date(Date.now() - 60_000), endsAt },
+      });
+      console.log(JSON.stringify({ endsAt: endsAt.toISOString() }));
     } else if (command === 'guest-plan') {
       const guest = await prisma.guestSession.findUnique({ where: { id: args[0] ?? '' }, select: { id: true } });
       if (!guest) throw new Error('no such guest session');
@@ -219,7 +236,7 @@ async function main() {
     } else {
       throw new Error(
         'usage: admin <email> | user <email> | exists <email> | state <email> | cleanup <run> [guestId...] | ' +
-          'dead-letter <email> | guest-plan <guestId> | set-dishes <guestId> <planId> <recipeId...> | forget-filters <guestId> <planId> | ' +
+          'dead-letter <email> | user-plan <email> | premium <email> | guest-plan <guestId> | set-dishes <guestId> <planId> <recipeId...> | forget-filters <guestId> <planId> | ' +
           'reset-rate-limits',
       );
     }

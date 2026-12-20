@@ -44,7 +44,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /(i18n|admin-outbox|devices|session|password|language|methods|user-features|privacy|reports|help|notices|feedback|activity|premium|layout-audit)\.spec\.ts/ },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /(i18n|admin-outbox|devices|session|password|language|methods|user-features|privacy|reports|help|notices|feedback|activity|premium|sponsored|layout-audit)\.spec\.ts/ },
     // Runs after the main project: each anonymous page load calls /auth/refresh,
     // and the Backend allows 30 refreshes/min per IP (PostgreSQL since ch.47). Run before the
     // journey, these calls used up the window of the three-tab test (one 429).
@@ -119,6 +119,15 @@ export default defineConfig({
       name: 'chromium-premium',
       use: { ...devices['Desktop Chrome'] },
       testMatch: /premium\.spec\.ts/,
+      dependencies: ['chromium-layout'],
+    },
+    // Ch.138 sponsored products: Free opt-in block under a plan, Premium Offers page, sponsor admin; needs no ML.
+    // Another leaf after the layout audit (beside chromium-premium), so neither skips the other.
+    // Alone: UI_NO_ML=1 UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-sponsored --no-deps
+    {
+      name: 'chromium-sponsored',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /sponsored\.spec\.ts/,
       dependencies: ['chromium-layout'],
     },
     // Ch.132 help and support: a guest and an account ask, an administrator answers and closes; needs no ML.

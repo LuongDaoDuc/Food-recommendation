@@ -79,10 +79,10 @@ test('tài khoản Free: thẻ gói, số thực đơn tháng này, dòng dướ
   await user.goto('/account');
   const card = user.locator('#service-plan');
   await expect(card).toHaveAttribute('data-service-plan', 'free');
-  await expect(card).toContainText('0 of 8 meal plans made this month');
+  await expect(card).toContainText('0 of 4 meal plans made this month');
   await expect(card.locator('[data-buy-premium]')).toBeVisible();
   await user.goto('/meal-plans');
-  await expect(user.locator('[data-plan-allowance="free"]')).toContainText('0 of 8 meal plans made this month.');
+  await expect(user.locator('[data-plan-allowance="free"]')).toContainText('0 of 4 meal plans made this month.');
 });
 
 test('ch.140: tài khoản Free có Bảng giá và "Upgrade to Premium" trong menu tài khoản, dẫn tới phần mua; Admin không có', async () => {
@@ -147,7 +147,9 @@ test('áp mã, trả tiền trên trang VNPay sandbox bằng thẻ thử, quay v
   await card.getByText('Payments (1)').click();
   await expect(card.locator('[data-payment="paid"]')).toContainText('Paid');
   await user.goto('/meal-plans');
-  await expect(user.locator('[data-plan-allowance="premium"]')).toHaveText('Premium: no monthly limit on meal plans.');
+  await expect(user.locator('[data-plan-allowance="premium"]')).toHaveText(
+    'Premium: no monthly limit on meal plans. New plans avoid the dishes of your 5 latest plans.',
+  ); // ch.145: Premium avoids the dishes of the 5 latest plans
 });
 
 test('quản trị viên thấy doanh thu và giao dịch, yêu cầu hoàn tiền qua VNPay', async () => {

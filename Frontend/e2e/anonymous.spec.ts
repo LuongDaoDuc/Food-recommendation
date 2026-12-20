@@ -31,7 +31,8 @@ test('ch.140: trang chủ có khối giá, /pricing có Free và hai gói Premiu
   await expect(page.locator('[data-comparison]')).toBeVisible();
   facts.set('pricingPrices', await page.locator('[data-price-plan] .price').allTextContents());
   await page.locator('[data-price-plan="premium_month"]').getByRole('link', { name: 'Create account' }).click();
-  await expect(page).toHaveURL(/\/register$/);
+  // ch.144: the Premium card keeps the intent, so the first sign-in opens the Premium purchase.
+  await expect(page).toHaveURL(/\/register\?next=premium$/);
 });
 
 for (const path of ['/meal-plans', '/recommendations', '/profile', '/account', '/admin']) {

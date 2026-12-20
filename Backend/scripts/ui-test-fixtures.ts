@@ -132,6 +132,9 @@ async function main() {
         // Ch.133: announcements a demo admin published (created_by has no foreign key); reads go with them.
         prisma.announcement.deleteMany({ where: { createdBy: { in: ids } } }),
         prisma.mealPlan.deleteMany({ where: { userId: { in: ids } } }),
+        // Ch.137: payments of demo accounts (sandbox, test data) and discount codes a demo admin added (created_by has no foreign key).
+        prisma.payment.deleteMany({ where: { userId: { in: ids } } }),
+        prisma.discountCode.deleteMany({ where: { createdBy: { in: ids } } }),
         prisma.user.deleteMany({ where: { id: { in: ids } } }),
       ]);
       console.log(JSON.stringify({ guestSessions: g.count, users: ids.length, guestQuestions: q.count }));

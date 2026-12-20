@@ -111,7 +111,10 @@ test('áp mã, trả tiền trên trang VNPay sandbox bằng thẻ thử, quay v
   await user.locator('#btnContinue').click();
   await user.locator('#btnAgree').click();
   await user.locator('#otpvalue').fill(CARD.otp);
-  await user.locator('#btnConfirm, button:has-text("Thanh toán"), button:has-text("Confirm")').first().click();
+  // Exact names only: a substring match would also hit 'Hủy thanh toán' (cancel payment).
+  await user.locator('#btnConfirm')
+    .or(user.getByRole('button', { name: /^(Thanh toán|Confirm)$/ }))
+    .first().click();
   await user.waitForURL(/127\.0\.0\.1:5173\/account\/payment-result\?/, { timeout: 60_000 });
   const result = user.locator('[data-payment-result]');
   await expect(result).toHaveAttribute('data-payment-result', 'paid', { timeout: 30_000 });
@@ -142,10 +145,13 @@ test('quản trị viên thấy doanh thu và giao dịch, yêu cầu hoàn ti�
   await row.getByRole('button', { name: 'Refund in full' }).click();
   await confirmStepUp(admin, adminPassword);
   // The VNPay sandbox answered every refund with 99 in chapter 137: the payment stays paid and the error is shown.
+  // A pending answer leaves the row 'refunding'; all three end states are accepted and recorded.
   const refused = row.getByText('VNPay did not refund this payment. Nothing was changed.');
   const refunded = admin.locator('[data-admin-payment="refunded"]', { hasText: USER });
-  await expect(refused.or(refunded)).toBeVisible({ timeout: 30_000 });
-  facts.set('refund', (await refunded.count()) > 0 ? 'refunded' : 'refused by the sandbox');
+  const refunding = admin.locator('[data-admin-payment="refunding"]', { hasText: USER });
+  await expect(refused.or(refunded).or(refunding).first()).toBeVisible({ timeout: 30_000 });
+  facts.set('refund', (await refunded.count()) > 0 ? 'refunded'
+    : (await refunding.count()) > 0 ? 'refunding (in progress at VNPay)' : 'refused by the sandbox');
 });
 
 test('tiếng Việt và màn hình điện thoại 390 px: không tràn ngang', async () => {

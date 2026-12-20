@@ -113,12 +113,13 @@ export default defineConfig({
       dependencies: ['chromium-feedback'],
     },
     // Ch.136-137 Free/Premium and paying through the VNPay sandbox (real sandbox page, test card); needs no ML.
+    // A leaf after the last project: the external sandbox being slow or down never skips other projects.
     // Alone: UI_NO_ML=1 UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-premium --no-deps
     {
       name: 'chromium-premium',
       use: { ...devices['Desktop Chrome'] },
       testMatch: /premium\.spec\.ts/,
-      dependencies: ['chromium-activity'],
+      dependencies: ['chromium-layout'],
     },
     // Ch.132 help and support: a guest and an account ask, an administrator answers and closes; needs no ML.
     // Alone: UI_NO_ML=1 UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-help --no-deps
@@ -126,7 +127,7 @@ export default defineConfig({
       name: 'chromium-help',
       use: { ...devices['Desktop Chrome'] },
       testMatch: /help\.spec\.ts/,
-      dependencies: ['chromium-premium'],
+      dependencies: ['chromium-activity'],
     },
     // Ch.133 notices and announcements: an administrator publishes and withdraws, the bell of an account; needs no ML.
     // Alone: UI_NO_ML=1 UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-notices --no-deps

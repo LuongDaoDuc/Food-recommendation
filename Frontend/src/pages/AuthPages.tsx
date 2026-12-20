@@ -36,12 +36,17 @@ function useSubmit() {
 
 /**
  * Where to go after signing in (L13): the page the visitor came from, unless
- * this account may not open it (an Admin signed out there, then a user signed in).
+ * this account may not open it (an Admin signed out there, then a user signed in,
+ * or the reverse: an Admin does not use the pages of users and guests).
  */
 export function pageAfterLogin(role: string, from: string | undefined): string {
   if (!from) return role === 'admin' ? '/admin' : '/recommendations';
-  return /^\/admin(\/|\?|$)/.test(from) && role !== 'admin' ? '/recommendations' : from;
+  if (role === 'admin') return USER_PAGE.test(from) ? '/admin' : from;
+  return /^\/admin(\/|\?|$)/.test(from) ? '/recommendations' : from;
 }
+
+/** Pages of users and guests (App.tsx routes without 'admin'); public pages are not listed. */
+const USER_PAGE = /^\/(recommendations|meal-plans|reports|support|profile|offers|notifications|account\/payment-result|recipes\/(saved|rated|not-suggested))(\/|\?|$)/;
 
 export function LoginPage() {
   const { login, trial, ready, user } = useAuth();

@@ -1,5 +1,6 @@
 import { Fragment, ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, NavLinkProps, Outlet, Route, Routes, useLocation } from 'react-router';
+import { AccountMenu, AccountMenuLink } from './accountMenu';
 import { Role, useAuth } from './auth/AuthProvider';
 import { t, useLang } from './i18n';
 import { LanguageSwitch } from './languageSwitch';
@@ -58,13 +59,16 @@ function Nav({ preload, ...props }: NavLinkProps & { preload?: () => Promise<unk
   return <NavLink {...props} onMouseEnter={warm} onFocus={warm} onTouchStart={warm} />;
 }
 
-/** Which roles may open a page; admin also has every user page (as on the Backend). */
+/**
+ * Which roles may open a page. An Admin only administers: the pages of users
+ * and guests (recommendations, meal plans, profile…) send them to /admin.
+ */
 function RequireRole({ allow, children }: { allow: Role[]; children: ReactNode }) {
   const { ready, role, checkError } = useAuth();
   const location = useLocation();
   if (!ready) return <p className="muted">{t('Checking your session…')}</p>;
-  const ok = allow.includes(role) || (role === 'admin' && allow.includes('user'));
-  if (ok) return <>{children}</>;
+  if (allow.includes(role)) return <>{children}</>;
+  if (role === 'admin') return <Navigate to="/admin" replace />;
   // Not known to be signed out: do not send them to /login (see SessionNotices).
   if (checkError) return <p className="muted">{t('This page opens once your session has been checked.')}</p>;
   const from = location.pathname + location.search;
@@ -131,6 +135,15 @@ function Layout() {
   };
   const { pathname } = useLocation();
   const main = useRef<HTMLElement>(null);
+  const warm = (load: () => Promise<unknown>) => () => void load().catch(() => {});
+  const menuLinks: AccountMenuLink[] = role === 'admin'
+    ? [{ to: '/account', text: t('Account'), preload: warm(AccountPage.preload) }]
+    : [
+      { to: '/profile', text: t('Profile'), preload: warm(ProfilePage.preload) },
+      { to: '/account', text: t('Account'), preload: warm(AccountPage.preload) },
+      { to: '/recipes/saved', text: t('Saved recipes'), preload: warm(SavedRecipesPage.preload) },
+      { to: '/support', text: t('Help and support'), preload: warm(SupportPage.preload) },
+    ];
   useFocusOnNavigation(main);
   return (
     <>
@@ -146,21 +159,28 @@ function Layout() {
           </svg>
           <span className="brand-name">{t('Food Recommender')}</span>
         </NavLink>
-        <nav>
-          {role !== 'anonymous' && <Nav to="/recommendations" preload={RecommendationsPage.preload}>{t('Recommendations')}</Nav>}
-          {role !== 'anonymous' && <Nav to="/meal-plans" preload={MealPlansPage.preload}>{t('Meal plans')}</Nav>}
-          <Nav to="/recipes" preload={RecipesPage.preload}>{t('Recipes')}</Nav>
-          {(role === 'user' || role === 'admin') && <Nav to="/profile" preload={ProfilePage.preload}>{t('Profile')}</Nav>}
-          {(role === 'user' || role === 'admin') && <Nav to="/account" preload={AccountPage.preload}>{t('Account')}</Nav>}
-          {role === 'admin' && <Nav to="/admin" preload={AdminPage.preload}>{t('Admin')}</Nav>}
-        </nav>
+        {role === 'admin' ? (
+          <nav aria-label={t('Admin')}>
+            <Nav to="/admin" end preload={AdminPage.preload}>{t('Admin')}</Nav>
+            <Nav to="/admin/reports" preload={AdminReportsPage.preload}>{t('Recipe reports')}</Nav>
+            <Nav to="/admin/support" preload={AdminSupportPage.preload}>{t('Support questions')}</Nav>
+            <Nav to="/admin/announcements" preload={AdminAnnouncementsPage.preload}>{t('Announcements')}</Nav>
+          </nav>
+        ) : (
+          <nav>
+            {role !== 'anonymous' && <Nav to="/recommendations" preload={RecommendationsPage.preload}>{t('Recommendations')}</Nav>}
+            {role !== 'anonymous' && <Nav to="/meal-plans" preload={MealPlansPage.preload}>{t('Meal plans')}</Nav>}
+            <Nav to="/recipes" preload={RecipesPage.preload}>{t('Recipes')}</Nav>
+          </nav>
+        )}
         <div className="who">
           {user ? (
             <>
-              {/* The e-mail itself is on the Account page; the bar keeps every link visible. */}
+              {/* For screen readers; the e-mail is shown in the account menu and on the Account page. */}
               <span className="visually-hidden">{t('Signed in as {email}.', { email: user.email })}</span>
-              <NotificationBell onPreload={() => void NotificationsPage.preload().catch(() => {})} />
-              <button type="button" disabled={leaving} onClick={() => void signOut()}>{t('Sign out')}</button>
+              {/* Notices are for accounts that use the app; an Admin writes them. */}
+              {role !== 'admin' && <NotificationBell onPreload={() => void NotificationsPage.preload().catch(() => {})} />}
+              <AccountMenu email={user.email} role={role} links={menuLinks} busy={leaving} onSignOut={() => void signOut()} />
             </>
           ) : role === 'guest' ? (
             <>
@@ -197,8 +217,10 @@ function Layout() {
             {t('Eating with a health condition')}</Link>
           <Link to="/privacy" onMouseEnter={() => void PrivacyPage.preload().catch(() => {})}>
             {t('Your data and privacy')}</Link>
-          <Link to="/support" onMouseEnter={() => void SupportPage.preload().catch(() => {})}>
-            {t('Help and support')}</Link>
+          {role !== 'admin' && (
+            <Link to="/support" onMouseEnter={() => void SupportPage.preload().catch(() => {})}>
+              {t('Help and support')}</Link>
+          )}
         </p>
       </footer>
     </>
@@ -234,7 +256,7 @@ export function App() {
         <Route path="support" element={<RequireRole allow={ANY_SESSION}><SupportPage /></RequireRole>} />
         <Route path="support/:id" element={<RequireRole allow={ANY_SESSION}><SupportTicketPage /></RequireRole>} />
         <Route path="profile" element={<RequireRole allow={['user']}><ProfilePage /></RequireRole>} />
-        <Route path="account" element={<RequireRole allow={['user']}><AccountPage /></RequireRole>} />
+        <Route path="account" element={<RequireRole allow={['user', 'admin']}><AccountPage /></RequireRole>} />
         <Route path="account/payment-result" element={<RequireRole allow={['user']}><PaymentResultPage /></RequireRole>} />
         <Route path="offers" element={<RequireRole allow={['user']}><OffersPage /></RequireRole>} />
         <Route path="notifications" element={<RequireRole allow={['user']}><NotificationsPage /></RequireRole>} />

@@ -1,5 +1,5 @@
 import { Suspense, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, Navigate, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { num, t } from '../i18n';
 import { page } from '../lazy';
@@ -50,8 +50,10 @@ function TargetsSpecimen() {
 }
 
 export function HomePage() {
-  const { user } = useAuth();
+  const { user, role } = useAuth();
   if (!user) return <Landing />;
+  // An Admin only administers: their start page is the Admin overview.
+  if (role === 'admin') return <Navigate to="/admin" replace />;
   return <Suspense fallback={<p className="muted" role="status">{t('Loading page…')}</p>}><HomeOverview /></Suspense>;
 }
 

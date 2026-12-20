@@ -20,6 +20,16 @@ let tab1: Page;
 let guestId = '';
 
 const who = (p: Page) => p.locator('header .who');
+/** Profile, Account and Sign out are in the account menu of the top bar (ch.139). */
+const accountMenu = async (p: Page, item: string) => {
+  const panel = p.locator('#account-menu-panel');
+  const target = item === 'Sign out' ? panel.getByRole('button', { name: item }) : panel.getByRole('link', { name: item, exact: true });
+  // The menu closes on a page change (e.g. the redirect right after signing in): open it again until the click lands.
+  await expect(async () => {
+    if (!(await panel.isVisible())) await who(p).getByRole('button', { name: 'Account menu' }).click();
+    await target.click({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+};
 const hasCookie = async () => (await context.cookies()).some((c) => c.name === 'frs_refresh');
 
 async function signIn(page: Page, account: typeof A) {
@@ -51,14 +61,14 @@ test.afterAll(async () => {
 
 test('a form of account A is not saved to account B, signed in from another tab', async () => {
   await signIn(tab1, A);
-  await tab1.getByRole('navigation').getByRole('link', { name: 'Profile' }).click();
+  await accountMenu(tab1, 'Profile');
   const weight = tab1.getByLabel(/^Weight/);
   await weight.fill('77');
 
   const tab2 = await context.newPage();
   watch(tab2, issues);
   await tab2.goto('/');
-  await who(tab2).getByRole('button', { name: 'Sign out' }).click();
+  await accountMenu(tab2, 'Sign out');
   await expect(who(tab2).getByRole('link', { name: 'Register' })).toBeVisible();
   await signIn(tab2, B);
 
@@ -101,7 +111,7 @@ test('a failed session check keeps the page; "Check again" signs back in', async
 
 test('a failed sign-out says so; the next one really signs out', async () => {
   await tab1.route('**/api/v1/auth/logout', (route) => route.abort());
-  await who(tab1).getByRole('button', { name: 'Sign out' }).click();
+  await accountMenu(tab1, 'Sign out');
   const alert = tab1.getByRole('alert').filter({ hasText: 'You are still signed in on this browser.' });
   await expect(alert).toBeVisible();
   const message = (await alert.textContent())?.trim();
@@ -109,7 +119,7 @@ test('a failed sign-out says so; the next one really signs out', async () => {
   const cookieAfterFailure = await hasCookie();
 
   await tab1.unroute('**/api/v1/auth/logout');
-  await who(tab1).getByRole('button', { name: 'Sign out' }).click();
+  await accountMenu(tab1, 'Sign out');
   await expect(who(tab1).getByRole('link', { name: 'Register' })).toBeVisible();
   const cookieAfterSignOut = await hasCookie();
   await tab1.goto('/account');
@@ -151,7 +161,7 @@ test('a trial plan stays out of the account; signing out does not turn into Gues
   await tab1.reload();
   await expect(who(tab1)).toContainText(A.email);
 
-  await who(tab1).getByRole('button', { name: 'Sign out' }).click();
+  await accountMenu(tab1, 'Sign out');
   await expect(who(tab1).getByRole('link', { name: 'Register' })).toBeVisible();
   await tab1.reload();
   await expect(who(tab1).getByRole('link', { name: 'Register' })).toBeVisible();

@@ -41,6 +41,16 @@ async function loginUi(p: Page, email: string, pw: string) {
 }
 
 const who = (p: Page) => p.locator('header .who');
+/** Profile, Account and Sign out are in the account menu of the top bar (ch.139). */
+const accountMenu = async (p: Page, item: string) => {
+  const panel = p.locator('#account-menu-panel');
+  const target = item === 'Sign out' ? panel.getByRole('button', { name: item }) : panel.getByRole('link', { name: item, exact: true });
+  // The menu closes on a page change (e.g. the redirect right after signing in): open it again until the click lands.
+  await expect(async () => {
+    if (!(await panel.isVisible())) await who(p).getByRole('button', { name: 'Account menu' }).click();
+    await target.click({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+};
 
 async function planDays(p: Page) {
   const days = p.locator('article.day');
@@ -226,7 +236,7 @@ test('Tải lại trang: vẫn đăng nhập nhờ refresh qua cookie', async ()
 });
 
 test('User: lưu hồ sơ sức khỏe rồi lập thực đơn từ hồ sơ', async () => {
-  await page.getByRole('navigation').getByRole('link', { name: 'Profile' }).click();
+  await accountMenu(page, 'Profile');
   await expect(page.getByText('No profile yet.')).toBeVisible();
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Preview (not saved)' })).toBeVisible();
@@ -257,7 +267,7 @@ test('User: chấm 5 sao một món, xem lại ở mục Món ăn', async () => 
   await page.getByRole('button', { name: '5 stars' }).click();
   await expect(page.locator('.rating .star.on')).toHaveCount(5);
   // Ch.124: the rated recipes moved from Account to Recipes; Account links to them.
-  await page.getByRole('navigation').getByRole('link', { name: 'Account', exact: true }).click();
+  await accountMenu(page, 'Account');
   await page.getByRole('link', { name: 'Rated recipes' }).click();
   await expect(page).toHaveURL(/\/recipes\/rated$/);
   const row = page.locator('li.my-recipe', { hasText: name ?? '' });
@@ -330,7 +340,7 @@ test('Đối chứng: tắt Web Locks, ba tab tải lại cùng lúc', async ({ 
   for (const t of tabs) t.on('response', (r) => { if (r.url().endsWith('/auth/refresh')) refreshes.push(r.status()); });
   await Promise.all(tabs.map((t) => t.reload()));
   // Wait until every tab has settled into either state.
-  await Promise.all(tabs.map((t) => expect(t.locator('header .who')).toContainText(/Sign out|Sign in/)));
+  await Promise.all(tabs.map((t) => expect(t.locator('header .who')).toContainText(/Signed in as|Sign in/)));
   const loggedIn = await Promise.all(tabs.map(async (t) => (await t.locator('header .who').textContent())?.includes(NOLOCK_USER) ?? false));
   const state = fixture<{ sessionsByRevokeReason: Record<string, number>; auditEventTypes: string[] }>('state', NOLOCK_USER);
   facts.set('threeTabsWithoutLocks', {
@@ -390,7 +400,7 @@ test('Admin: đăng nhập vào trang Quản trị, tìm User', async ({ browser
 
   // The user's open tab: next API call fails, refresh fails, the UI falls back to /login.
   const t0 = performance.now();
-  await page.getByRole('navigation').getByRole('link', { name: 'Account', exact: true }).click();
+  await accountMenu(page, 'Account');
   await expect(page).toHaveURL(/\/login$/);
   timings.disabledUserToLogin = ms(t0);
   await loginUi(page, USER, userPw);
@@ -414,7 +424,7 @@ test('Admin: đăng nhập vào trang Quản trị, tìm User', async ({ browser
 test('Đổi mật khẩu: sai mật khẩu hiện tại báo lỗi; đúng thì về /login và mật khẩu cũ hết dùng được', async () => {
   await loginUi(page, USER, userPw);
   await expect(who(page)).toContainText(USER);
-  await page.getByRole('navigation').getByRole('link', { name: 'Account', exact: true }).click();
+  await accountMenu(page, 'Account');
   const newPw = password(3);
   // Ch.43: the account page also has a "Delete account" form with a current-password field.
   const form = page.locator('form', { has: page.getByRole('heading', { name: 'Change password' }) });
@@ -439,7 +449,7 @@ test('Đổi mật khẩu: sai mật khẩu hiện tại báo lỗi; đúng thì
 });
 
 test('Đăng xuất: cookie bị xóa, tải lại vẫn là khách vãng lai', async () => {
-  await who(page).getByRole('button', { name: 'Sign out' }).click();
+  await accountMenu(page, 'Sign out');
   await expect(who(page).getByRole('link', { name: 'Register' })).toBeVisible();
   const left = (await userCtx.cookies()).some((c) => c.name === 'frs_refresh');
   await page.reload();

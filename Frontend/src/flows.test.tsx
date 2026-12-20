@@ -54,6 +54,7 @@ describe('After signing in (L13, ch.84)', () => {
     ['user', '/meal-plans?page=2', '/meal-plans?page=2'], ['user', '/admin', '/recommendations'],
     ['user', '/admin/users/1', '/recommendations'], ['user', '/admin?x=1', '/recommendations'],
     ['admin', '/admin/users/1', '/admin/users/1'], ['admin', '/recipes/5', '/recipes/5'],
+    ['admin', '/meal-plans?page=2', '/admin'], ['admin', '/recipes/saved', '/admin'], ['admin', '/account', '/account'],
   ])('%s coming from %s opens %s', (role, from, expected) => {
     expect(pageAfterLogin(role, from)).toBe(expected);
   });
@@ -147,5 +148,44 @@ describe('Pages that need an account (L19, ch.84)', () => {
       </QueryClientProvider>);
     const message = screen.getByText(/This page needs an account/);
     expect([...message.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/login', '/register']);
+  });
+});
+
+describe('Top bar by role (ch.139)', () => {
+  const app = (path: string) => render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}><App /></MemoryRouter>
+    </QueryClientProvider>);
+  const navLinks = () => screen.getAllByRole('navigation')[0].querySelectorAll('a');
+
+  it('an Admin sees only administration and is sent from a user page to /admin', async () => {
+    auth.value = { ...base, role: 'admin', user: { email: 'boss@example.com', role: 'admin' } };
+    app('/meal-plans');
+    expect([...navLinks()].map((a) => a.getAttribute('href')))
+      .toEqual(['/admin', '/admin/reports', '/admin/support', '/admin/announcements']);
+    expect(screen.queryByRole('link', { name: 'Notifications' })).toBeNull();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Admin' }, { timeout: 5000 })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
+    expect(screen.getByText('boss@example.com')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Profile' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Account' }).getAttribute('href')).toBe('/account');
+  });
+
+  it('a user has the account pages and Sign out behind the avatar', () => {
+    auth.value = { ...base, role: 'user', user: { email: 'ann@example.com', role: 'user' } };
+    app('/methods');
+    expect([...navLinks()].map((a) => a.textContent)).toEqual(['Recommendations', 'Meal plans', 'Recipes']);
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+    const avatar = screen.getByRole('button', { name: 'Account menu' });
+    expect(avatar.textContent).toContain('A');
+    fireEvent.click(avatar);
+    expect(avatar.getAttribute('aria-expanded')).toBe('true');
+    for (const [name, href] of [['Profile', '/profile'], ['Account', '/account'], ['Saved recipes', '/recipes/saved']]) {
+      expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(href);
+    }
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+    expect(document.activeElement).toBe(avatar);
   });
 });

@@ -66,6 +66,11 @@ function open(path: string) {
 
 const count = (call: string) => calls.filter((c) => c === call).length;
 const button = (name: string | RegExp) => screen.findByRole('button', { name }, { timeout: 5000 });
+/** Sign out is in the account menu of the top bar (ch.139). */
+const signOut = async () => {
+  fireEvent.click(await button('Account menu'));
+  fireEvent.click(await button('Sign out'));
+};
 
 describe('another account signs in from another tab (L1)', () => {
   it('drops the cache and the open form, and names the new account', async () => {
@@ -77,7 +82,7 @@ describe('another account signs in from another tab (L1)', () => {
       return undefined;
     };
     const queryClient = open('/account');
-    expect(await screen.findByText(/^a@example.com \(/, undefined, { timeout: 5000 })).toBeTruthy();
+    expect(await screen.findByText('a@example.com', undefined, { timeout: 5000 })).toBeTruthy();
     queryClient.setQueryData(['health-profile'], { weightKg: 55 });
     const passwordField = () => screen.getByLabelText(/^New password/) as HTMLInputElement;
     fireEvent.change(passwordField(), { target: { value: 'typed-by-a' } });
@@ -88,7 +93,7 @@ describe('another account signs in from another tab (L1)', () => {
     });
     expect(count('PUT /me/health-profile')).toBe(1);
     expect((await screen.findByRole('alert')).textContent).toContain('You are now signed in as b@example.com');
-    expect(await screen.findByText(/^b@example.com \(/)).toBeTruthy();
+    expect(await screen.findByText('b@example.com')).toBeTruthy();
     expect(passwordField().value).toBe('');
     expect(queryClient.getQueryData(['health-profile'])).toBeUndefined();
 
@@ -138,7 +143,7 @@ describe('the startup check gets no answer (L2)', () => {
     queryClient.setQueryData(['meal-plans', 1], { items: ['guest plan'] });
     up = true;
     fireEvent.click(again);
-    await button('Sign out');
+    await button('Account menu');
     expect(queryClient.getQueryData(['meal-plans', 1])).toBeUndefined();
     expect(screen.queryByText(/You are now signed in as/)).toBeNull();
   });
@@ -153,13 +158,13 @@ describe('signing out (L4)', () => {
       return undefined;
     };
     const queryClient = open('/');
-    fireEvent.click(await button('Sign out'));
+    await signOut();
     expect((await screen.findByRole('alert')).textContent).toContain('You are still signed in on this browser.');
     expect(getSessionUser()?.email).toBe('a@example.com');
 
     queryClient.setQueryData(['health-profile'], { weightKg: 55 });
     up = true;
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await signOut();
     expect(await screen.findByRole('link', { name: 'Register' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(queryClient.getQueryData(['health-profile'])).toBeUndefined();
@@ -273,7 +278,7 @@ describe('a trial and an account on one browser (ch.82)', () => {
     fireEvent.change(await screen.findByLabelText('Email', undefined, { timeout: 5000 }), { target: { value: 'a@example.com' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'pw' } });
     fireEvent.submit(screen.getByLabelText('Email').closest('form')!);
-    await button('Sign out');
+    await button('Account menu');
   }
 
   it('keeps the trial out of the account, and signing out does not turn into Guest', async () => {
@@ -286,7 +291,7 @@ describe('a trial and an account on one browser (ch.82)', () => {
     const before = guestHeaders.length;
     fireEvent.click(screen.getByRole('link', { name: 'Meal plans' }));
     await waitFor(() => expect(calls.some((c) => c.startsWith('GET /meal-plans'))).toBe(true));
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await signOut();
     expect(await screen.findByRole('heading', { name: 'Sign in' }, { timeout: 5000 })).toBeTruthy();
     expect(where).toBe('/login');
     expect(guestHeaders.slice(before).filter(Boolean)).toEqual([]);

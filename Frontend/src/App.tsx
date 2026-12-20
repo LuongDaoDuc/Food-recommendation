@@ -37,6 +37,8 @@ const RatedRecipesPage = page(() => import('./pages/MyRecipesPage'), 'RatedRecip
 const BlockedRecipesPage = page(() => import('./pages/MyRecipesPage'), 'BlockedRecipesPage');
 const ConditionsPage = page(() => import('./pages/ConditionsPage'), 'ConditionsPage');
 const PrivacyPage = page(() => import('./pages/PrivacyPage'), 'PrivacyPage');
+const TermsPage = page(() => import('./pages/LegalPages'), 'TermsPage');
+const RefundPage = page(() => import('./pages/LegalPages'), 'RefundPage');
 const AdminHealthPage = page(() => import('./pages/AdminHealth'), 'AdminHealthPage');
 const AdminFeedbackPage = page(() => import('./pages/AdminFeedback'), 'AdminFeedbackPage');
 const AdminActivityPage = page(() => import('./pages/AdminActivity'), 'AdminActivityPage');
@@ -190,7 +192,9 @@ function Layout() {
             {role !== 'anonymous' && <Nav to="/recommendations" preload={RecommendationsPage.preload}>{t('Recommendations')}</Nav>}
             {role !== 'anonymous' && <Nav to="/meal-plans" preload={MealPlansPage.preload}>{t('Meal plans')}</Nav>}
             <Nav to="/recipes" preload={RecipesPage.preload}>{t('Recipes')}</Nav>
-            {showPricing && <Nav to="/pricing" preload={PricingPage.preload}>{t('Pricing')}</Nav>}
+            {/* Ch.147: on a phone a Free account reaches Pricing from the account menu ("Upgrade to Premium"), so the
+                bar keeps one row of links instead of putting Pricing alone on a second row. */}
+            {showPricing && <Nav to="/pricing" preload={PricingPage.preload} className={role === 'user' ? 'nav-pricing-user' : undefined}>{t('Pricing')}</Nav>}
           </nav>
         )}
         <div className="who">
@@ -237,6 +241,11 @@ function Layout() {
             {t('Eating with a health condition')}</Link>
           <Link to="/privacy" onMouseEnter={() => void PrivacyPage.preload().catch(() => {})}>
             {t('Your data and privacy')}</Link>
+          {/* Ch.147 */}
+          <Link to="/terms" onMouseEnter={() => void TermsPage.preload().catch(() => {})}>{t('Terms of use')}</Link>
+          {role !== 'admin' && (
+            <Link to="/refunds" onMouseEnter={() => void RefundPage.preload().catch(() => {})}>{t('Refund policy')}</Link>
+          )}
           {role !== 'admin' && (
             <Link to="/support" onMouseEnter={() => void SupportPage.preload().catch(() => {})}>
               {t('Help and support')}</Link>
@@ -268,6 +277,8 @@ export function App() {
         <Route path="recipes/not-suggested" element={<RequireRole allow={['user']}><BlockedRecipesPage /></RequireRole>} />
         <Route path="methods" element={<MethodsPage />} />
         <Route path="privacy" element={<PrivacyPage />} />
+        <Route path="terms" element={<TermsPage />} />
+        <Route path="refunds" element={<RefundPage />} />
         <Route path="pricing" element={<RequireRole allow={['anonymous', 'guest', 'user']}><PricingPage /></RequireRole>} />
         <Route path="conditions" element={<ConditionsPage />} />
         <Route path="recommendations" element={<RequireRole allow={ANY_SESSION}><RecommendationsPage /></RequireRole>} />

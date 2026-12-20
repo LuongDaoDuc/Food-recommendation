@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
@@ -856,8 +856,9 @@ describe('Meal plan page D+ (ch.119)', () => {
     open(twoDays());
     const tabs = await screen.findAllByRole('tab');
     expect(tabs.map((tab) => tab.textContent)).toEqual([
-      'Day 11,950 kcalEvery target met',
-      'Day 22,300 kcalOff target: calories too high',
+      // Ch.147: one short word per tab; the day itself names the missed targets.
+      'Day 11,950 kcalOn target',
+      'Day 22,300 kcalOff target',
     ]);
     expect(tabs[0].getAttribute('aria-selected')).toBe('true');
     expect(panel(0).hidden).toBe(false);
@@ -869,6 +870,30 @@ describe('Meal plan page D+ (ch.119)', () => {
     fireEvent.keyDown(tabs[1], { key: 'ArrowRight' });
     expect(panel(0).hidden).toBe(false);
     expect(document.activeElement).toBe(tabs[0]);
+  });
+
+  it('ch.147: a long plan says which day is shown and lists every day at a glance', async () => {
+    const p = twoDays();
+    // Four days: the two days of the fixture twice, with their own ids and dates.
+    const more = p.dayPlans.map((d, i) => ({
+      ...d, dayIndex: i + 2, date: `2026-12-0${i + 3}`,
+      items: d.items.map((item) => ({ ...item, id: `${item.id}-b` })),
+    }));
+    open({ ...p, days: 4, dayPlans: [...p.dayPlans, ...more] });
+    await screen.findAllByRole('tab');
+    expect(document.querySelector('.day-position')?.textContent).toBe('Day 1 of 4');
+    const glance = document.querySelector('.plan-glance') as HTMLElement;
+    const rows = within(glance).getAllByRole('row').slice(1);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Day 1 1 Dec 20261,950 kcalEvery target met',
+      'Day 2 2 Dec 20262,300 kcalOff target: calories too high',
+      'Day 3 3 Dec 20261,950 kcalEvery target met',
+      'Day 4 4 Dec 20262,300 kcalOff target: calories too high',
+    ]);
+    fireEvent.click(within(glance).getByRole('button', { name: 'Day 3' }));
+    expect(panel(2).hidden).toBe(false);
+    expect(panel(0).hidden).toBe(true);
+    expect(document.querySelector('.day-position')?.textContent).toBe('Day 3 of 4');
   });
 
   it('has no tabs for a one-day plan', async () => {

@@ -466,7 +466,11 @@ export function RecipeDetailPage() {
 
       <h2>{t('Similar recipes')}</h2>
       <ErrorBox error={similar.error} />
-      {similar.data && <RecipeGrid items={similar.data.items} />}
+      {/* Ch.147: the heading never stands alone while the list loads or when nothing similar was found. */}
+      {similar.isLoading && <p className="muted" role="status">{t('Loading…')}</p>}
+      {similar.data && (similar.data.items.length > 0
+        ? <RecipeGrid items={similar.data.items} />
+        : <p className="muted">{t('No similar recipes were found.')}</p>)}
     </section>
   );
 }

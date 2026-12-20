@@ -157,6 +157,7 @@ main:focus, h1[tabindex='-1']:focus { outline: none; }
   .topbar nav a { padding: 0 10px; }
   .topbar nav a.active::after { left: 10px; right: 10px; }
   .who button { padding: 6px 10px; }
+  .topbar nav a.nav-pricing-user { display: none; }
   .lang-switch button { padding: 4px 6px; }
   .lang-switch button > span[aria-hidden] { display: none; }
   main { padding: 24px 16px 64px; }
@@ -709,6 +710,20 @@ ul.sources, ol.sources { margin: 0 0 8px; padding-left: 20px; font-size: var(--f
 .day-tab-state { font-size: var(--fs-xs); font-weight: 600; }
 .day-tab-state.ok { color: var(--accent-ink); }
 .day-tab-state.warn { color: var(--warn); }
+/* Ch.147: where the shown day is in a long plan (the strip shows about 2 of 14 tabs on a phone). */
+.day-position { margin: 0 0 6px; color: var(--muted); font-size: var(--fs-sm); font-weight: 650; font-variant-numeric: tabular-nums; }
+/* Ch.147: a long plan, one row per day, folded under the summary. */
+.plan-glance { margin: 12px 0 0; }
+.plan-glance summary { cursor: pointer; font-weight: 650; min-height: 24px; }
+.plan-glance table { margin-top: 8px; }
+.plan-glance td, .plan-glance th { padding-top: 4px; padding-bottom: 4px; }
+.plan-glance .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.plan-glance td.warn { color: var(--warn); }
+/* Ch.147: what is happening while a plan is made; empty (and without space) the rest of the time. */
+.plan-waiting { margin: 10px 0 0; color: var(--muted); font-size: var(--fs-sm); max-width: 60ch; }
+.plan-waiting:empty { margin: 0; }
+/* Ch.147: no single word alone on the last line of short list items and recipe steps. */
+.price-card li, ol.steps li { text-wrap: pretty; }
 
 .change-note {
   max-width: none; margin: 0 0 12px; padding: 10px 14px; border-radius: var(--radius-sm);
@@ -1040,6 +1055,16 @@ fieldset, [data-conditions-field], .condition-subtypes > * { min-width: 0; }
 .table-wrap { overflow-x: auto; }
 .comparison .table tbody th { font-size: inherit; color: var(--text); font-weight: 500; background: none; }
 .comparison .table td { min-width: 9ch; }
+/* Ch.147: on a phone the four columns did not fit (Premium was off screen); each feature becomes a short list. */
+@media (max-width: 560px) {
+  .comparison .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .comparison .table, .comparison .table tbody, .comparison .table tr, .comparison .table th, .comparison .table td { display: block; }
+  .comparison .table tr { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .comparison .table tr:last-child { border-bottom: 0; }
+  .comparison .table tbody th { padding: 0 0 4px; border: 0; font-weight: 700; }
+  .comparison .table td { min-width: 0; padding: 2px 0; border: 0; display: grid; grid-template-columns: 9.5em 1fr; gap: 8px; }
+  .comparison .table td::before { content: attr(data-label); color: var(--muted); }
+}
 
 /* ---------- ch.135 admin activity over time (A6): small multiples, one count per chart ---------- */
 .activity-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 12px 0; }
@@ -1088,7 +1113,9 @@ fieldset, [data-conditions-field], .condition-subtypes > * { min-width: 0; }
 .account-menu-panel {
   position: absolute; top: calc(100% + 8px); right: 0; z-index: 20; width: 280px; max-width: calc(100vw - 32px);
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: 0 8px 24px rgb(26 31 28 / 0.12); padding: 6px; font-size: var(--fs-md);
+  padding: 6px; font-size: var(--fs-md);
+  /* Ch.147: no drop shadow (ch.56); a stronger border sets the open menu apart from the page. */
+  border-color: var(--line-strong);
 }
 .account-menu-head { display: flex; align-items: center; gap: 12px; padding: 10px 10px 12px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
 .account-menu-head > div { min-width: 0; display: grid; }
@@ -1113,8 +1140,8 @@ fieldset, [data-conditions-field], .condition-subtypes > * { min-width: 0; }
 .account-email { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
 .account-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--muted); font-size: var(--fs-sm); margin-top: 4px !important; }
 .account-group {
-  margin: 36px 0 -4px; color: var(--muted); font-size: var(--fs-xs); font-weight: 700;
-  letter-spacing: 0.06em; text-transform: uppercase;
+  /* Ch.147: sentence case, no capitals (ch.56). */
+  margin: 36px 0 -4px; color: var(--muted); font-size: var(--fs-sm); font-weight: 700;
 }
 /* One text size in every card (some cards came with smaller body text). */
 .account-page .card p, .account-page .card li, .account-page .card label { font-size: var(--fs-md); }
@@ -1132,7 +1159,7 @@ fieldset, [data-conditions-field], .condition-subtypes > * { min-width: 0; }
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
 }
 .price-card.featured { border: 2px solid var(--accent); padding: 21px 23px; }
-.price-card h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-md); font-weight: 750; }
+.price-card :is(h2, h3) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-md); font-weight: 750; }
 .price-card .price { margin: 2px 0 0; font-size: 28px; font-weight: 850; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .price-card .muted.small { margin: 0; }
 .price-card ul { margin: 6px 0 10px; padding-left: 1.2em; font-size: var(--fs-md); flex: 1; }

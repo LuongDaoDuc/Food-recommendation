@@ -5,7 +5,7 @@ import {
   MySubscription, Payment, PaymentQuote, PaymentStatus, paymentApi, ServicePlanCode, subscriptionApi,
 } from './api/endpoints';
 import { getLang, num, t } from './i18n';
-import { dateText, dateTime, ErrorBox } from './ui';
+import { dateText, dateTime, dayOfTime, ErrorBox } from './ui';
 
 /**
  * Chapter 136 (U11): Free and Premium (user decisions 2026-12-20). Free makes 8 meal plans a month; Premium has no
@@ -110,7 +110,7 @@ export function ServicePlanCard() {
             <p className={premiumEndsSoon(premiumUntil(data)) ? 'warn small' : 'small'} data-premium-until
               data-ends-soon={premiumEndsSoon(premiumUntil(data)) ? 'true' : undefined}>
               {t('Premium until {date}. It does not renew by itself: pay again to add another period.', {
-                date: dateTime(premiumUntil(data) ?? data.current.endsAt),
+                date: dayOfTime(premiumUntil(data) ?? data.current.endsAt),
               })}
             </p>
           )}
@@ -200,6 +200,8 @@ function PaymentHistory() {
       <ul className="report-list">
         {list.data.items.map((payment) => <PaymentRow key={payment.id} payment={payment} />)}
       </ul>
+      {/* Ch.147 */}
+      <p><Link to="/refunds">{t('Refund policy')}</Link></p>
     </details>
   );
 }
@@ -230,7 +232,7 @@ function PaymentRow({ payment }: { payment: Payment }) {
       <br />
       <span className="muted">
         {t('Started {date}, order {ref}.', { date: dateTime(payment.createdAt), ref: payment.txnRef })}
-        {payment.premiumUntil && <> {t('Premium until {date}.', { date: dateTime(payment.premiumUntil) })}</>}
+        {payment.premiumUntil && <> {t('Premium until {date}.', { date: dayOfTime(payment.premiumUntil) })}</>}
         {payment.refundedAt && <> {t('Refunded {date}.', { date: dateTime(payment.refundedAt) })}</>}
       </span>
       {waiting && (

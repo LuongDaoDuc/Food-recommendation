@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { t } from '../i18n';
 import { PageTitle } from '../pageTitle';
 import { PriceCards, usePlans } from '../pricing';
@@ -18,6 +19,8 @@ export function PricingPage() {
         {t('Allergy and health-condition filters, safe upper limits, nutrient targets and the Excel download are the same on Free and Premium.')}
       </p>
       <Comparison title={t('Compare Guest, Free and Premium')} />
+      {/* Ch.147 */}
+      <p className="links small"><Link to="/terms">{t('Terms of use')}</Link> <Link to="/refunds">{t('Refund policy')}</Link></p>
     </section>
   );
 }

@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router';
 import { t } from '../i18n';
 import { PageTitle } from '../pageTitle';
 
-interface PrivacySection {
+export interface PrivacySection {
   id: string;
   title: string;
   text?: string[];
@@ -100,22 +100,19 @@ export const SECTIONS: PrivacySection[] = [
   },
 ];
 
-export function PrivacyPage() {
+/** Ch.147: the contents list and the sections; also used by the Terms and Refund pages. */
+export function PolicySections({ sections }: { sections: PrivacySection[] }) {
   const { hash } = useLocation();
   // The page is loaded on demand, so the browser cannot scroll to #section by itself.
   useEffect(() => {
     if (hash) document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView();
   }, [hash]);
   return (
-    <section className="methods privacy">
-      <PageTitle>{t('Your data and privacy')}</PageTitle>
-      <p className="lede">
-        {t('What this app stores about you, what it is used for, who can see it, and how to get a copy or delete it.')}
-      </p>
+    <>
       <nav aria-label={t('Contents')} className="methods-toc">
-        <ul>{SECTIONS.map((section) => <li key={section.id}><a href={`#${section.id}`}>{t(section.title)}</a></li>)}</ul>
+        <ul>{sections.map((section) => <li key={section.id}><a href={`#${section.id}`}>{t(section.title)}</a></li>)}</ul>
       </nav>
-      {SECTIONS.map((section) => (
+      {sections.map((section) => (
         <article key={section.id} id={section.id} className="card method">
           <h2>{t(section.title)}</h2>
           {section.text?.map((line) => <p key={line}>{t(line)}</p>)}
@@ -127,12 +124,26 @@ export function PrivacyPage() {
           {section.links && (
             <ul className="sources">
               {section.links.map(([name, url]) => (
-                <li key={url}><a href={url} target="_blank" rel="noreferrer">{t(name)}</a></li>
+                <li key={url}>{url.startsWith('/')
+                  ? <Link to={url}>{t(name)}</Link>
+                  : <a href={url} target="_blank" rel="noreferrer">{t(name)}</a>}</li>
               ))}
             </ul>
           )}
         </article>
       ))}
+    </>
+  );
+}
+
+export function PrivacyPage() {
+  return (
+    <section className="methods privacy">
+      <PageTitle>{t('Your data and privacy')}</PageTitle>
+      <p className="lede">
+        {t('What this app stores about you, what it is used for, who can see it, and how to get a copy or delete it.')}
+      </p>
+      <PolicySections sections={SECTIONS} />
       <p><Link to="/account">{t('Go to your account')}</Link></p>
     </section>
   );

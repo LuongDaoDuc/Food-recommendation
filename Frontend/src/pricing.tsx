@@ -4,7 +4,7 @@ import { PlansOverview, ServicePlan, subscriptionApi } from './api/endpoints';
 import { useAuth } from './auth/AuthProvider';
 import { num, t } from './i18n';
 import { PLAN_NAME, premiumUntil, useSubscription, vnd } from './premium';
-import { dateTime } from './ui';
+import { dayOfTime } from './ui';
 
 /**
  * Ch.140 (user decision 2026-12-20): plans and prices shown the way other sites do, on /pricing, on the home page of
@@ -30,7 +30,9 @@ export function yearSaving(plans: ServicePlan[]): number | null {
 type Action = { to: string; text: string; primary?: boolean } | { note: string };
 
 /** Free, then each Premium plan; the button depends on who is looking. */
-export function PriceCards({ data, compact = false }: { data: PlansOverview; compact?: boolean }) {
+/** Ch.147: card titles are h2 on /pricing (under its h1) and h3 on the home page (under "Plans and prices"). */
+export function PriceCards({ data, compact = false, headingLevel = 2 }: { data: PlansOverview; compact?: boolean; headingLevel?: 2 | 3 }) {
+  const H = headingLevel === 2 ? 'h2' : 'h3';
   const { role } = useAuth();
   const mine = useSubscription(role === 'user');
   const tier = role === 'user' ? mine.data?.tier : undefined;
@@ -54,7 +56,8 @@ export function PriceCards({ data, compact = false }: { data: PlansOverview; com
   return (
     <div className={compact ? 'price-cards compact' : 'price-cards'} data-price-cards>
       <article className="price-card" data-price-plan="free">
-        <h3>{t('Free')}</h3>
+        <H>{t('Free')}</H>
+        {/* Ch.142 (user request): "Free", not "0 VND". */}
         <p className="price">{t('Free')}</p>
         <ul>
           <li>{t('{n} meal plans a month, up to {days} days each', { n: num(data.freeMonthlyPlans), days: num(data.freeMaxPlanDays) })}</li>
@@ -65,10 +68,10 @@ export function PriceCards({ data, compact = false }: { data: PlansOverview; com
       </article>
       {data.plans.map((plan) => (
         <article key={plan.code} className={plan.code === 'premium_year' ? 'price-card featured' : 'price-card'} data-price-plan={plan.code}>
-          <h3>
+          <H>
             {t(PLAN_NAME[plan.code])}
             {plan.code === 'premium_year' && saving !== null && <span className="pill ok">{t('Save {n}%', { n: saving })}</span>}
-          </h3>
+          </H>
           <p className="price">{vnd(plan.priceVnd)}</p>
           {plan.months > 1 && (
             <p className="muted small">{t('About {amount} a month', { amount: vnd(Math.round(plan.priceVnd / plan.months)) })}</p>
@@ -81,7 +84,7 @@ export function PriceCards({ data, compact = false }: { data: PlansOverview; com
             <li>{t('Everything in Free')}</li>
             <li>{t('Pay once through VNPay; it does not renew by itself')}</li>
           </ul>
-          {tier === 'premium' && until && <p className="price-note">{t('You have Premium until {date}.', { date: dateTime(until) })}</p>}
+          {tier === 'premium' && until && <p className="price-note">{t('You have Premium until {date}.', { date: dayOfTime(until) })}</p>}
           {action(premiumAction)}
         </article>
       ))}
@@ -98,7 +101,7 @@ export function HomePrices() {
     <section className="home-prices" aria-labelledby="home-prices-title" data-home-prices>
       <h2 id="home-prices-title">{t('Plans and prices')}</h2>
       <p>{t('Start free. Premium adds longer and more varied meal plans with no monthly limit; safety and nutrition features are the same on both.')}</p>
-      <PriceCards data={plans.data} compact />
+      <PriceCards data={plans.data} compact headingLevel={3} />
       <p><Link to="/pricing">{t('Compare the plans')}</Link></p>
     </section>
   );

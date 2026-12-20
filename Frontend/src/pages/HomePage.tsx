@@ -109,7 +109,13 @@ export function Comparison({ title }: { title?: string }) {
           <thead><tr><th>{t('Feature')}</th><th>{t('Guest')}</th><th>{t('Free account')}</th><th>{t('Premium')}</th></tr></thead>
           <tbody>
             {COMPARISON.map(([feature, guest, free, premium]) => (
-              <tr key={feature}><th scope="row">{t(feature)}</th><td>{cell(guest)}</td><td>{cell(free)}</td><td>{cell(premium)}</td></tr>
+              // Ch.147: data-label names the column when a phone shows each row as a short list.
+              <tr key={feature}>
+                <th scope="row">{t(feature)}</th>
+                <td data-label={t('Guest')}>{cell(guest)}</td>
+                <td data-label={t('Free account')}>{cell(free)}</td>
+                <td data-label={t('Premium')}>{cell(premium)}</td>
+              </tr>
             ))}
           </tbody>
         </table>

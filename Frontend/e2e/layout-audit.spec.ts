@@ -191,6 +191,11 @@ test('anonymous pages', async ({ browser }) => {
   await measure(page, 'pricing', async (p) => { await expect(p.locator('[data-comparison]')).toBeVisible(); });
   await page.goto('/methods');
   await measure(page, 'methods', async (p) => { await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); });
+  // Ch.147: Terms of use and Refund policy.
+  await spa(page, '/terms');
+  await measure(page, 'terms', async (p) => { await expect(p.getByRole('heading', { level: 1, name: 'Terms of use' })).toBeVisible(); });
+  await spa(page, '/refunds');
+  await measure(page, 'refunds', async (p) => { await expect(p.getByRole('heading', { level: 1, name: 'Refund policy' })).toBeVisible(); });
   await page.context().close();
 });
 
@@ -241,9 +246,18 @@ test('premium pages (ch.146): 14-day plan and offers', async ({ browser }) => {
   await spa(page, '/meal-plans');
   await expect(page.locator('[data-plan-basis]')).toBeVisible();
   await page.getByLabel('Number of days').fill('14');
+  // Ch.147: what a phone shows while the 14-day plan is being built (7-20 s).
+  await page.setViewportSize(VIEWPORTS.mobile);
   await page.getByRole('button', { name: 'Create meal plan' }).click();
+  if (process.env.SHOTS_DIR) {
+    await page.waitForTimeout(2500);
+    await page.screenshot({ path: join(process.env.SHOTS_DIR, `ch44_${TAG}_meal_plan_14d_waiting_mobile.png`) });
+  }
   await expect(page).toHaveURL(/\/meal-plans\/[0-9a-f-]{36}$/, { timeout: 150_000 });
   await measure(page, 'meal_plan_14d', async (p) => { await expect(p.locator('.card.day').first()).toBeVisible(); });
+  // Ch.147: the 14 days at a glance, opened.
+  await page.locator('.plan-glance summary').click();
+  await measure(page, 'meal_plan_14d_glance', async (p) => { await expect(p.locator('.plan-glance tbody tr')).toHaveCount(14); });
   // Phone: the 14 day tabs are one sideways strip; pick the last day and check it is scrolled into view.
   await page.setViewportSize(VIEWPORTS.mobile);
   const tabs = page.locator('.day-tabs .day-tab');
@@ -263,6 +277,13 @@ test('premium pages (ch.146): 14-day plan and offers', async ({ browser }) => {
   }));
   await spa(page, '/offers');
   await measure(page, 'offers', async (p) => { await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); });
+  // Ch.147: the Account page on a phone, with the device rows (IP addresses) masked.
+  if (process.env.SHOTS_DIR) {
+    await spa(page, '/account');
+    await page.setViewportSize(VIEWPORTS.mobile);
+    await expect(page.getByTestId('device-row').first()).toBeVisible();
+    await page.screenshot({ path: join(process.env.SHOTS_DIR, `ch44_${TAG}_account_mobile.png`), fullPage: true, mask: [page.getByTestId('device-row')] });
+  }
   await page.context().close();
 });
 

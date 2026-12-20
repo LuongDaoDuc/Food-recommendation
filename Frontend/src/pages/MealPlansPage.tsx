@@ -1,5 +1,5 @@
 import { FormEvent, Fragment, useEffect, useState } from 'react';
-import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, QueryClient, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../api/client';
 import { BloodTypeNote, DishBloodType } from '../bloodType';
@@ -70,6 +70,7 @@ function CreatePlanForm() {
   const noProfile = !isGuest && healthProfile.error instanceof ApiError && healthProfile.error.status === 404;
 
   const create = useMutation({
+    mutationKey: CREATE_PLAN_KEY,
     mutationFn: () => {
       const input: CreateMealPlanInput = { days, mealsPerDay };
       // Today is the Backend's own default, in the browser's time zone.
@@ -165,14 +166,24 @@ function CreatePlanForm() {
       <button type="submit" className="primary" disabled={create.isPending || gate.locked || (!isGuest && !healthProfile.data)}>
         {create.isPending ? t('Creating meal plan…') : t('Create meal plan')}
       </button>
+      {/* Ch.147: a 14-day plan takes several seconds; the region is always there so screen readers announce the text. */}
+      <p className="plan-waiting" role="status">
+        {create.isPending && t('Choosing dishes for {days} and checking each day against your targets. A longer plan takes longer; keep this page open.', {
+          days: plural(days, '{n} day', '{n} days'),
+        })}
+      </p>
       {!isGuest && <PlanAllowance data={allowance.data} />}
     </form>
   );
 }
 
 
+/** Ch.147: the list below the form knows a plan is being made (no "No meal plans yet" while waiting). */
+const CREATE_PLAN_KEY = ['create-meal-plan'];
+
 export function MealPlansPage() {
   const queryClient = useQueryClient();
+  const creating = useIsMutating({ mutationKey: CREATE_PLAN_KEY }) > 0;
   // The page is in the address, so Back from a plan returns to the same page.
   const [page, go] = usePage();
   const list = useQuery({
@@ -194,7 +205,7 @@ export function MealPlansPage() {
       <CreatePlanForm />
       <h2>{t('Your meal plans')}</h2>
       <ErrorBox error={list.error ?? remove.error} />
-      {list.data?.total === 0 && <p className="muted">{t('No meal plans yet. Create one with the form above.')}</p>}
+      {list.data?.total === 0 && !creating && <p className="muted">{t('No meal plans yet. Create one with the form above.')}</p>}
       <table className="table plans">
         <tbody>
           {list.data?.items.map((p) => (
@@ -897,6 +908,10 @@ export function DayTabs({ days, selected, onSelect }: {
     }
   }, [selectedIndex]);
   return (
+    <>
+    {days.length > 3 && (
+      <p className="day-position" aria-hidden="true">{t('Day {n} of {all}', { n: selected + 1, all: days.length })}</p>
+    )}
     <div className="day-tabs" role="tablist" aria-label={t('Days of the plan')}>
       {days.map((day, i) => {
         const state = dayState(day);
@@ -914,11 +929,45 @@ export function DayTabs({ days, selected, onSelect }: {
               <b>{t('Day {n}', { n: day.dayIndex + 1 })}</b>
               <span>{kcal(Math.round(day.totalCalories))}</span>
             </span>
-            <span className={state.ok === false ? 'day-tab-state warn' : 'day-tab-state ok'}>{state.text}</span>
+            {/* Ch.147: a short word fits a phone tab; the day itself says which targets were missed. */}
+            <span className={state.ok === false ? 'day-tab-state warn' : 'day-tab-state ok'}>
+              {state.ok === false ? t('Off target') : state.ok ? t('On target') : state.text}
+            </span>
           </button>
         );
       })}
     </div>
+    </>
+  );
+}
+
+/**
+ * Ch.147: a long plan at a glance, one row per day, so the weak days of 14 can be found without opening every tab.
+ * Folded by default; a row's button opens that day.
+ */
+export function PlanGlance({ days, onSelect }: { days: MealPlanDay[]; onSelect: (index: number) => void }) {
+  return (
+    <details className="plan-glance">
+      <summary>{t('All {n} days at a glance', { n: days.length })}</summary>
+      <table className="table glance">
+        <thead><tr><th scope="col">{t('Day')}</th><th scope="col">{t('Calories')}</th><th scope="col">{t('Result')}</th></tr></thead>
+        <tbody>
+          {days.map((day, i) => {
+            const state = dayState(day);
+            return (
+              <tr key={day.dayIndex}>
+                <td>
+                  <button type="button" className="link" onClick={() => onSelect(i)}>{t('Day {n}', { n: day.dayIndex + 1 })}</button>
+                  <span className="muted small"> {dateText(day.date)}</span>
+                </td>
+                <td className="num">{kcal(Math.round(day.totalCalories))}</td>
+                <td className={state.ok === false ? 'warn' : undefined}>{state.text}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </details>
   );
 }
 
@@ -1075,7 +1124,7 @@ function PlanDetail({ id }: { id: string }) {
   return (
     <section className="plan-detail">
       <p className="back"><Link to={listPage === 1 ? '/meal-plans' : `/meal-plans?page=${listPage}`}>{t('All meal plans')}</Link></p>
-      {/* Ch.119 (D+): title and the daily target first, the downloads beside them. */}
+      {/* Ch.119 (D+): title and the daily target first (ch.147: the downloads moved after the days). */}
       <div className="plan-head">
         <div className="plan-head-main">
           <PageTitle>{p.name ?? t('Meal plan from {date}', { date: dateText(p.startDate) })}</PageTitle>
@@ -1086,13 +1135,13 @@ function PlanDetail({ id }: { id: string }) {
           </p>
           <PlanSummary plan={p} />
           {p.note && <p className="plan-note" data-plan-note>{p.note}</p>}
+          {p.dayPlans.length > 3 && <PlanGlance days={p.dayPlans} onSelect={setSelectedDay} />}
         </div>
         <div className="plan-head-side">
           <p className="plan-kcal">
             <b>{num(p.targetDailyCalories)}</b>
             <span>{t('kcal a day, within ±5%')}</span>
           </p>
-          <PlanExport plan={p} />
         </div>
       </div>
       {isAccount && <PlanToolbar open={tool} onOpen={openTool} canRebuild={p.swapAvailable && p.nutritionTargets !== null} />}
@@ -1145,6 +1194,8 @@ function PlanDetail({ id }: { id: string }) {
             onServings={(itemId, servings, recipeId) => portions.mutate({ itemId, servings, recipeId })} />
         </div>
       ))}
+      {/* Ch.147: the downloads after the days, so the plan itself starts on the first screen. */}
+      <PlanExport plan={p} />
       {/* Ch.134: after the days, once the plan has been looked at. */}
       {isAccount && <PlanFeedbackBox planId={p.id} />}
       {/* Ch.138: Free accounts that turned it on; the Backend answers "premium"/"off" otherwise and nothing is drawn. */}

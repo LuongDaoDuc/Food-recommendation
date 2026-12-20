@@ -155,3 +155,7 @@ export const signedPct = (value: number): string =>
 
 export const dateTime = (iso: string | null | undefined): string =>
   iso ? new Date(iso).toLocaleString(locale('date')) : '—';
+
+/** Ch.147: the day of a moment, without the time ("19 Jan 2027"), for the end of a Premium period. */
+export const dayOfTime = (iso: string | null | undefined): string =>
+  iso ? new Date(iso).toLocaleDateString(locale('date'), { day: 'numeric', month: 'short', year: 'numeric' }) : '—';

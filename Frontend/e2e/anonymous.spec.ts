@@ -15,8 +15,23 @@ test('trang chủ hiển thị và có nút dùng thử', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Meal plans that hit your calorie and macro targets');
   await expect(page.getByRole('button', { name: /Try without an account/ })).toBeVisible();
-  await expect(page.getByRole('navigation').getByRole('link')).toHaveText(['Recipes']);
+  await expect(page.getByRole('navigation').getByRole('link')).toHaveText(['Recipes', 'Pricing']);
   await shot(page, '01_home_anonymous');
+});
+
+test('ch.140: trang chủ có khối giá, /pricing có Free và hai gói Premium, nút tạo tài khoản', async ({ page }) => {
+  watch(page, issues);
+  await page.goto('/');
+  const home = page.locator('[data-home-prices]');
+  await expect(home.locator('[data-price-plan]')).toHaveCount(3);
+  await home.getByRole('link', { name: 'Compare the plans' }).click();
+  await expect(page).toHaveURL(/\/pricing$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Plans and prices');
+  await expect(page.locator('[data-price-plan="premium_year"]')).toContainText(/Save \d+%/);
+  await expect(page.locator('[data-comparison]')).toBeVisible();
+  facts.set('pricingPrices', await page.locator('[data-price-plan] .price').allTextContents());
+  await page.locator('[data-price-plan="premium_month"]').getByRole('link', { name: 'Create account' }).click();
+  await expect(page).toHaveURL(/\/register$/);
 });
 
 for (const path of ['/meal-plans', '/recommendations', '/profile', '/account', '/admin']) {

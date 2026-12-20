@@ -1099,3 +1099,26 @@ fieldset, [data-conditions-field], .condition-subtypes > * { min-width: 0; }
 .account-form > button { margin-top: 12px; }
 .card.danger-zone { border-color: var(--danger-line); }
 .card.danger-zone h2 { color: var(--danger); }
+
+/* ---------- ch.140: plans and prices (/pricing, home page of visitors, account menu) ---------- */
+.pricing-page .lead { font-size: 18px; color: var(--text-2); max-width: 60ch; margin: -4px 0 8px; }
+.price-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 16px; margin: 24px 0; }
+.price-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 22px 24px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.price-card.featured { border: 2px solid var(--accent); padding: 21px 23px; }
+.price-card h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-md); font-weight: 750; }
+.price-card .price { margin: 2px 0 0; font-size: 28px; font-weight: 850; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.price-card .muted.small { margin: 0; }
+.price-card ul { margin: 6px 0 10px; padding-left: 1.2em; font-size: var(--fs-md); flex: 1; }
+.price-card .button { align-self: flex-start; }
+.price-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); font-weight: 600; }
+.price-cards.compact .price-card { padding: 18px 20px; }
+.price-cards.compact .price-card.featured { padding: 17px 19px; }
+.price-cards.compact .price { font-size: 24px; }
+.home-prices { margin: 8px 0 32px; }
+.home-prices h2 { margin: 0 0 4px; }
+.home-prices > p { margin: 0; max-width: 64ch; }
+.account-menu-panel ul a.highlight { color: var(--accent-ink); font-weight: 700; }
+.account-menu-panel ul a.highlight:hover { background: var(--accent-soft); color: var(--accent-ink); }

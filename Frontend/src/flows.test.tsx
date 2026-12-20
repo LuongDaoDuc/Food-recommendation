@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api/client';
 
 const auth = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock('./auth/AuthProvider', () => ({ useAuth: () => auth.value }));
-const api = vi.hoisted(() => ({ search: vi.fn(), forGuest: vi.fn(), verifyEmail: vi.fn(), changePassword: vi.fn() }));
+const api = vi.hoisted(() => ({ search: vi.fn(), forGuest: vi.fn(), verifyEmail: vi.fn(), changePassword: vi.fn(), mine: vi.fn() }));
 vi.mock('./api/endpoints', async (importOriginal) => {
   const original = await importOriginal<typeof import('./api/endpoints')>();
   return {
@@ -14,6 +14,7 @@ vi.mock('./api/endpoints', async (importOriginal) => {
     recipeApi: { ...original.recipeApi, search: api.search },
     recommendationApi: { ...original.recommendationApi, forGuest: api.forGuest },
     authApi: { ...original.authApi, verifyEmail: api.verifyEmail },
+    subscriptionApi: { ...original.subscriptionApi, mine: api.mine },
   };
 });
 import { App } from './App';
@@ -187,5 +188,17 @@ describe('Top bar by role (ch.139)', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
     expect(document.activeElement).toBe(avatar);
+  });
+
+  it.each([['free', true], ['premium', false]] as const)('a %s account: Pricing in the menu and Upgrade in the account menu = %s (ch.140)', async (tier, shown) => {
+    auth.value = { ...base, role: 'user', user: { email: 'ann@example.com', role: 'user' } };
+    api.mine.mockResolvedValue({ tier, freeMonthlyPlans: 8, plans: [], paymentsOpen: true, current: null, usedThisMonth: 0, remaining: 8, resetsOn: '2027-01-01', history: [] });
+    app('/methods');
+    await waitFor(() => expect(api.mine).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 50));
+    expect([...navLinks()].map((a) => a.textContent).includes('Pricing')).toBe(shown);
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
+    const upgrade = screen.queryByRole('link', { name: 'Upgrade to Premium' });
+    expect(upgrade?.getAttribute('href') ?? null).toBe(shown ? '/pricing' : null);
   });
 });

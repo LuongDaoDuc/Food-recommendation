@@ -171,7 +171,7 @@ test('Guest: gợi ý món theo sở thích', async () => {
 test('Guest: trang Hồ sơ/Quản trị bị chặn, menu không có các mục đó', async () => {
   const nav = await page.getByRole('navigation').getByRole('link').allTextContents();
   facts.set('guestNav', nav);
-  expect(nav).toEqual(['Recommendations', 'Meal plans', 'Recipes']);
+  expect(nav).toEqual(['Recommendations', 'Meal plans', 'Recipes', 'Pricing']);
   for (const path of ['/profile', '/admin']) {
     await page.goto(path);
     const message = page.getByText('This page needs an account.'); // L19, ch.84

@@ -1,0 +1,102 @@
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router';
+import { PlansOverview, ServicePlan, subscriptionApi } from './api/endpoints';
+import { useAuth } from './auth/AuthProvider';
+import { num, t } from './i18n';
+import { PLAN_NAME, premiumUntil, useSubscription, vnd } from './premium';
+import { dateTime } from './ui';
+
+/**
+ * Ch.140 (user decision 2026-12-20): plans and prices shown the way other sites do, on /pricing, on the home page of
+ * visitors and Guests, and as "Upgrade to Premium" in the account menu of Free accounts. Prices come from
+ * GET /service-plans (public); nothing here is a number of its own. Premium only removes the monthly limit.
+ */
+export const PLANS_KEY = ['service-plans'] as const;
+
+export function usePlans() {
+  return useQuery({ queryKey: PLANS_KEY, queryFn: subscriptionApi.plans, staleTime: 5 * 60_000 });
+}
+
+/** Percent saved by the 12-month plan against 12 monthly payments; null when it is not cheaper. */
+export function yearSaving(plans: ServicePlan[]): number | null {
+  const month = plans.find((p) => p.code === 'premium_month');
+  const year = plans.find((p) => p.code === 'premium_year');
+  if (!month || !year || year.months <= 0) return null;
+  const full = month.priceVnd * year.months;
+  if (full <= 0 || year.priceVnd >= full) return null;
+  return Math.floor(((full - year.priceVnd) / full) * 100);
+}
+
+type Action = { to: string; text: string; primary?: boolean } | { note: string };
+
+/** Free, then each Premium plan; the button depends on who is looking. */
+export function PriceCards({ data, compact = false }: { data: PlansOverview; compact?: boolean }) {
+  const { role } = useAuth();
+  const mine = useSubscription(role === 'user');
+  const tier = role === 'user' ? mine.data?.tier : undefined;
+  const until = mine.data ? premiumUntil(mine.data) : null;
+  const saving = yearSaving(data.plans);
+  const signedOut = role === 'anonymous' || role === 'guest';
+
+  const freeAction: Action = signedOut
+    ? { to: '/register', text: t('Create account') }
+    : tier === 'free' ? { note: t('Your plan') } : { note: '' };
+  const premiumAction: Action = signedOut
+    ? { to: '/register', text: t('Create account'), primary: true }
+    : !data.paymentsOpen ? { note: t('Premium cannot be bought on this server: payment is not set up.') }
+      : tier === 'premium' ? { to: '/account#service-plan', text: t('Add a Premium period') }
+        : { to: '/account#service-plan', text: t('Upgrade to Premium'), primary: true };
+
+  const action = (a: Action) => ('note' in a
+    ? a.note && <p className="price-note">{a.note}</p>
+    : <Link to={a.to} className={a.primary ? 'button primary' : 'button'}>{a.text}</Link>);
+
+  return (
+    <div className={compact ? 'price-cards compact' : 'price-cards'} data-price-cards>
+      <article className="price-card" data-price-plan="free">
+        <h3>{t('Free')}</h3>
+        <p className="price">{vnd(0)}</p>
+        <ul>
+          <li>{t('{n} meal plans a month, up to 7 days each', { n: num(data.freeMonthlyPlans) })}</li>
+          <li>{t('Recommendations that learn from the recipes you rate')}</li>
+          <li>{t('Allergy and health-condition filters, safe upper limits, nutrient targets')}</li>
+        </ul>
+        {action(freeAction)}
+      </article>
+      {data.plans.map((plan) => (
+        <article key={plan.code} className={plan.code === 'premium_year' ? 'price-card featured' : 'price-card'} data-price-plan={plan.code}>
+          <h3>
+            {t(PLAN_NAME[plan.code])}
+            {plan.code === 'premium_year' && saving !== null && <span className="pill ok">{t('Save {n}%', { n: saving })}</span>}
+          </h3>
+          <p className="price">{vnd(plan.priceVnd)}</p>
+          {plan.months > 1 && (
+            <p className="muted small">{t('About {amount} a month', { amount: vnd(Math.round(plan.priceVnd / plan.months)) })}</p>
+          )}
+          <ul>
+            <li>{t('Up to 7 days, no monthly limit')}</li>
+            <li>{t('Everything in Free')}</li>
+            <li>{t('Pay once through VNPay; it does not renew by itself')}</li>
+          </ul>
+          {tier === 'premium' && until && <p className="price-note">{t('You have Premium until {date}.', { date: dateTime(until) })}</p>}
+          {action(premiumAction)}
+        </article>
+      ))}
+    </div>
+  );
+}
+
+/** The block on the home page of visitors and Guests. */
+export function HomePrices() {
+  const plans = usePlans();
+  if (plans.error) return null; // The home page works without prices; /pricing shows the error.
+  if (!plans.data) return null;
+  return (
+    <section className="home-prices" aria-labelledby="home-prices-title" data-home-prices>
+      <h2 id="home-prices-title">{t('Plans and prices')}</h2>
+      <p>{t('Start free. Premium removes the monthly limit on meal plans; everything else is the same.')}</p>
+      <PriceCards data={plans.data} compact />
+      <p><Link to="/pricing">{t('Compare the plans')}</Link></p>
+    </section>
+  );
+}

@@ -6,6 +6,7 @@ import { t, useLang } from './i18n';
 import { LanguageSwitch } from './languageSwitch';
 import { NotificationBell } from './notificationBell';
 import { ChunkErrorBoundary, page } from './lazy';
+import { useSubscription } from './premium';
 import { PageTitle, useFocusOnNavigation } from './pageTitle';
 import { GuestBanner } from './pages/GuestBanner';
 import { HomePage } from './pages/HomePage';
@@ -51,6 +52,7 @@ const AdminPlansPage = page(() => import('./pages/AdminPlans'), 'AdminPlansPage'
 const PaymentResultPage = page(() => import('./pages/PaymentResult'), 'PaymentResultPage');
 const OffersPage = page(() => import('./pages/OffersPage'), 'OffersPage');
 const AdminSponsoredPage = page(() => import('./pages/AdminSponsored'), 'AdminSponsoredPage');
+const PricingPage = page(() => import('./pages/PricingPage'), 'PricingPage');
 
 /** Nav link that starts downloading its page chunk on hover/focus/touch. */
 function Nav({ preload, ...props }: NavLinkProps & { preload?: () => Promise<unknown> }) {
@@ -136,6 +138,9 @@ function Layout() {
   const { pathname } = useLocation();
   const main = useRef<HTMLElement>(null);
   const warm = (load: () => Promise<unknown>) => () => void load().catch(() => {});
+  // Ch.140: visitors, Guests and Free accounts see Pricing; Premium and Admin do not.
+  const tier = useSubscription(role === 'user').data?.tier;
+  const showPricing = role === 'anonymous' || role === 'guest' || (role === 'user' && tier === 'free');
   const menuLinks: AccountMenuLink[] = role === 'admin'
     ? [{ to: '/account', text: t('Account'), preload: warm(AccountPage.preload) }]
     : [
@@ -143,6 +148,7 @@ function Layout() {
       { to: '/account', text: t('Account'), preload: warm(AccountPage.preload) },
       { to: '/recipes/saved', text: t('Saved recipes'), preload: warm(SavedRecipesPage.preload) },
       { to: '/support', text: t('Help and support'), preload: warm(SupportPage.preload) },
+      ...(tier === 'free' ? [{ to: '/pricing', text: t('Upgrade to Premium'), preload: warm(PricingPage.preload), highlight: true }] : []),
     ];
   useFocusOnNavigation(main);
   return (
@@ -171,6 +177,7 @@ function Layout() {
             {role !== 'anonymous' && <Nav to="/recommendations" preload={RecommendationsPage.preload}>{t('Recommendations')}</Nav>}
             {role !== 'anonymous' && <Nav to="/meal-plans" preload={MealPlansPage.preload}>{t('Meal plans')}</Nav>}
             <Nav to="/recipes" preload={RecipesPage.preload}>{t('Recipes')}</Nav>
+            {showPricing && <Nav to="/pricing" preload={PricingPage.preload}>{t('Pricing')}</Nav>}
           </nav>
         )}
         <div className="who">
@@ -248,6 +255,7 @@ export function App() {
         <Route path="recipes/not-suggested" element={<RequireRole allow={['user']}><BlockedRecipesPage /></RequireRole>} />
         <Route path="methods" element={<MethodsPage />} />
         <Route path="privacy" element={<PrivacyPage />} />
+        <Route path="pricing" element={<RequireRole allow={['anonymous', 'guest', 'user']}><PricingPage /></RequireRole>} />
         <Route path="conditions" element={<ConditionsPage />} />
         <Route path="recommendations" element={<RequireRole allow={ANY_SESSION}><RecommendationsPage /></RequireRole>} />
         <Route path="meal-plans" element={<RequireRole allow={ANY_SESSION}><MealPlansPage /></RequireRole>} />

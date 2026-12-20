@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router';
 import { t } from './i18n';
 import { label } from './ui';
 
-export interface AccountMenuLink { to: string; text: string; preload?: () => void }
+export interface AccountMenuLink { to: string; text: string; preload?: () => void; highlight?: boolean }
 
 /** First letter of the e-mail, the picture of the account in the top bar. */
 export const initialOf = (email: string): string => email.trim().charAt(0).toUpperCase() || '?';
@@ -60,7 +60,7 @@ export function AccountMenu({ email, role, links, busy, onSignOut }: {
           <ul>
             {links.map((link) => (
               <li key={link.to}>
-                <Link to={link.to} onMouseEnter={link.preload} onFocus={link.preload}>{link.text}</Link>
+                <Link to={link.to} className={link.highlight ? 'highlight' : undefined} onMouseEnter={link.preload} onFocus={link.preload}>{link.text}</Link>
               </li>
             ))}
           </ul>

@@ -85,6 +85,24 @@ test('tài khoản Free: thẻ gói, số thực đơn tháng này, dòng dướ
   await expect(user.locator('[data-plan-allowance="free"]')).toContainText('0 of 8 meal plans made this month.');
 });
 
+test('ch.140: tài khoản Free có Bảng giá và "Upgrade to Premium" trong menu tài khoản, dẫn tới phần mua; Admin không có', async () => {
+  await user.goto('/recipes');
+  await expect(user.getByRole('navigation').getByRole('link', { name: 'Pricing' })).toBeVisible();
+  await user.locator('header .who').getByRole('button', { name: 'Account menu' }).click();
+  await user.locator('#account-menu-panel').getByRole('link', { name: 'Upgrade to Premium' }).click();
+  await expect(user).toHaveURL(/\/pricing$/);
+  await expect(user.locator('[data-price-plan]')).toHaveCount(3);
+  await expect(user.locator('[data-price-plan="free"]')).toContainText('Your plan');
+  const prices = await user.locator('[data-price-plan] .price').allTextContents();
+  facts.set('pricingCards', prices);
+  await user.locator('[data-price-plan="premium_year"]').getByRole('link', { name: 'Upgrade to Premium' }).click();
+  await expect(user).toHaveURL(/\/account#service-plan$/);
+  await expect(user.locator('#service-plan')).toBeInViewport();
+  await admin.goto('/pricing');
+  await expect(admin).toHaveURL(/\/admin$/);
+  await expect(admin.getByRole('navigation').getByRole('link', { name: 'Pricing' })).toHaveCount(0);
+});
+
 test('áp mã, trả tiền trên trang VNPay sandbox bằng thẻ thử, quay về thì thành Premium', async () => {
   test.setTimeout(180_000);
   await user.goto('/account');

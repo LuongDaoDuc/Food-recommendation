@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { num, t } from '../i18n';
 import { page } from '../lazy';
 import { ErrorBox } from '../ui';
+import { HomePrices } from '../pricing';
 
 // Ch.126: only accounts need it, so a first visit does not download it.
 const HomeOverview = page(() => import('./HomeOverview'), 'HomeOverview');
@@ -78,7 +79,7 @@ export const COMPARISON: Array<[feature: string, guest: string | false, free: st
   ['Download your data, choose who may see your health data', false, true, true],
 ];
 
-function Comparison() {
+export function Comparison() {
   const cell = (value: string | boolean) =>
     value === true ? t('Yes') : value === false ? <span className="muted">{t('No')}</span> : t(value);
   return (
@@ -181,6 +182,7 @@ function Landing() {
           <div><dt>{t('Days in a plan')}</dt><dd>1–7</dd></div>
         </dl>
       </section>
+      <HomePrices />
       <Comparison />
       <p className="muted small">
         {t('Nutrition comes from Food.com: grams per serving where published, otherwise converted from % Daily Value. It is not medical advice. Food Recommender is designed for adults aged 18–45.')}

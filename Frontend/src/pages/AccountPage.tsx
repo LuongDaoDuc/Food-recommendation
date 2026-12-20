@@ -1,6 +1,6 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { setSession } from '../api/client';
 import { flash } from '../flash';
 import { authApi } from '../api/endpoints';
@@ -23,6 +23,12 @@ export const ACCOUNT_DELETED_NOTICE = 'Your account and all of its data have bee
 export function AccountPage() {
   const me = useQuery({ queryKey: ['me'], queryFn: authApi.me });
   const admin = me.data?.role === 'admin';
+  // Ch.140: "Upgrade to Premium" on /pricing opens /account#service-plan; the card exists once the account is known.
+  const { hash } = useLocation();
+  const loaded = Boolean(me.data);
+  useEffect(() => {
+    if (loaded && hash) document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView?.();
+  }, [loaded, hash]);
   return (
     <section className="account-page">
       <PageTitle>{t('Account')}</PageTitle>

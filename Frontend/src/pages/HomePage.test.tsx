@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +12,7 @@ afterEach(cleanup);
 
 describe('HomePage D+ (ch.119)', () => {
   it('keeps every text of the page before ch.119', () => {
-    render(<MemoryRouter><HomePage /></MemoryRouter>);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><HomePage /></MemoryRouter></QueryClientProvider>);
     const text = document.body.textContent!;
     for (const kept of [
       'Meal plans that hit your calorie and macro targets',
@@ -32,7 +33,7 @@ describe('HomePage D+ (ch.119)', () => {
   });
 
   it('marks the specimen photos as illustrations and links to how the numbers are calculated', () => {
-    render(<MemoryRouter><HomePage /></MemoryRouter>);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><HomePage /></MemoryRouter></QueryClientProvider>);
     expect(screen.getByText('Photos are illustrations of each kind of dish.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'How the numbers are calculated' }).getAttribute('href')).toBe('/methods');
   });

@@ -4,6 +4,7 @@ import { MlModule } from '../ml/ml.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { ProfilesModule } from '../profiles/profiles.module';
 import { RecipesModule } from '../recipes/recipes.module';
+import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 import { MealPlansController } from './meal-plans.controller';
 import { MealPlansService } from './meal-plans.service';
 import { OverviewController } from './overview.controller';
@@ -12,7 +13,7 @@ import { PlanFeedbackController } from './plan-feedback.controller';
 import { PlanFeedbackService } from './plan-feedback.service';
 
 @Module({
-  imports: [PrismaModule, AuthModule, MlModule, ProfilesModule, RecipesModule],
+  imports: [PrismaModule, AuthModule, MlModule, ProfilesModule, RecipesModule, SubscriptionsModule],
   controllers: [MealPlansController, OverviewController, PlanFeedbackController],
   providers: [MealPlansService, OverviewService, PlanFeedbackService],
   exports: [MealPlansService, OverviewService],

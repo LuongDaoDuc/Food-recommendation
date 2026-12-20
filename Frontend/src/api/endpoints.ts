@@ -1172,8 +1172,96 @@ export const adminApi = {
     api<AdminAnnouncement>('/admin/announcements', { method: 'POST', body: input }),
   withdrawAnnouncement: (id: string, reason: string) =>
     api<AdminAnnouncement>(`/admin/announcements/${id}/withdraw`, { method: 'POST', body: { reason } }),
+  // ch.136: Premium plans and discount codes (A8 part 1)
+  servicePlans: () => api<AdminServicePlanList>('/admin/service-plans'),
+  updateServicePlan: (code: ServicePlanCode, input: { priceVnd?: number; active?: boolean; reason: string }) =>
+    api<AdminServicePlanList>(`/admin/service-plans/${code}`, { method: 'PATCH', body: input }),
+  discountCodes: (page = 1) =>
+    api<{ items: DiscountCode[]; page: number; limit: number; total: number }>('/admin/discount-codes', { query: { page } }),
+  createDiscountCode: (input: { code: string; percent: number; maxUses?: number; days?: number; reason: string }) =>
+    api<DiscountCode>('/admin/discount-codes', { method: 'POST', body: input }),
+  disableDiscountCode: (id: string, reason: string) =>
+    api<DiscountCode>(`/admin/discount-codes/${id}/disable`, { method: 'POST', body: { reason } }),
+  // ch.137: payments, refunds and revenue (A8 part 2)
+  payments: (page = 1, status?: string) =>
+    api<AdminPaymentList>('/admin/payments', { query: { page, ...(status ? { status } : {}) } }),
+  refundPayment: (id: string, reason: string) =>
+    api<AdminPayment>(`/admin/payments/${id}/refund`, { method: 'POST', body: { reason } }),
+  revenue: (days: number) => api<Revenue>('/admin/revenue', { query: { days } }),
   resendEmail: (id: string, reason: string) =>
     api<{ previousOutboxId: string; outbox: EmailOutboxItem }>(`/admin/email-outbox/${id}/resend`, {
       method: 'POST', body: { reason },
     }),
+};
+
+// ---------------------------------------------------------------------------
+// Chapter 136 (U11, A8 part 1): Free and Premium. Payment: chapter 137 below.
+export type ServicePlanCode = 'premium_month' | 'premium_year';
+export interface ServicePlan { code: ServicePlanCode; months: number; priceVnd: number }
+export interface PlansOverview { freeMonthlyPlans: number; plans: ServicePlan[]; paymentsOpen: boolean }
+export interface SubscriptionPeriod {
+  id: string; planCode: ServicePlanCode; priceVnd: number; startsAt: string; endsAt: string;
+  cancelledAt: string | null; refundedAt: string | null;
+}
+export interface MySubscription extends PlansOverview {
+  tier: 'free' | 'premium';
+  current: SubscriptionPeriod | null;
+  usedThisMonth: number;
+  /** null on Premium: no monthly limit. */
+  remaining: number | null;
+  resetsOn: string;
+  history: SubscriptionPeriod[];
+}
+export interface AdminServicePlan extends ServicePlan { active: boolean; updatedAt: string; activeSubscribers: number }
+export interface AdminServicePlanList { items: AdminServicePlan[]; freeMonthlyPlans: number; paymentsOpen: boolean }
+export interface DiscountCode {
+  id: string; code: string; percent: number; maxUses: number | null; usedCount: number;
+  expiresAt: string | null; disabledAt: string | null; createdAt: string;
+  state: 'active' | 'expired' | 'used_up' | 'disabled';
+}
+/** Same bounds as the Backend (subscriptions.ts). */
+export const MIN_PRICE_VND = 1000;
+export const MAX_PRICE_VND = 10_000_000;
+export const MAX_DISCOUNT_PERCENT = 90;
+export const MAX_DISCOUNT_DAYS = 365;
+
+export const subscriptionApi = {
+  plans: () => api<PlansOverview>('/service-plans'),
+  mine: () => api<MySubscription>('/subscription'),
+  cancel: () => api<MySubscription>('/subscription/cancel', { method: 'POST' }),
+};
+
+// ---------------------------------------------------------------------------
+// Chapter 137 (A8 part 2): paying for Premium through VNPay (sandbox), refunds, revenue.
+export type PaymentStatus = 'pending' | 'expired' | 'paid' | 'failed' | 'refunding' | 'refunded';
+export interface Payment {
+  id: string; planCode: ServicePlanCode; months: number; listPriceVnd: number; discountPercent: number; amountVnd: number;
+  status: PaymentStatus; txnRef: string; bankCode: string | null; createdAt: string; expiresAt: string;
+  paidAt: string | null; refundedAt: string | null; premiumUntil: string | null;
+}
+export interface CreatedPayment extends Payment { paymentUrl: string }
+export interface PaymentQuote {
+  planCode: ServicePlanCode; months: number; listPriceVnd: number; discountCode: string | null; discountPercent: number; amountVnd: number;
+}
+export interface AdminPayment extends Payment {
+  email: string | null; discountCode: string | null; gatewayTxnNo: string | null; responseCode: string | null;
+}
+export interface AdminPaymentList { items: AdminPayment[]; page: number; limit: number; total: number; paymentsOpen: boolean }
+export interface Revenue {
+  from: string; to: string; paidVnd: number; refundedVnd: number; netVnd: number; discountVnd: number;
+  paidCount: number; refundedCount: number; failedCount: number; pendingCount: number;
+  byPlan: Array<{ planCode: ServicePlanCode; payments: number; paidVnd: number }>;
+  days: Array<{ day: string; paidVnd: number; refundedVnd: number; payments: number }>;
+  sandbox: boolean;
+}
+
+export const paymentApi = {
+  mine: () => api<{ items: Payment[] }>('/payments'),
+  quote: (input: { planCode: ServicePlanCode; discountCode?: string }) =>
+    api<PaymentQuote>('/payments/quote', { method: 'POST', body: input }),
+  create: (input: { planCode: ServicePlanCode; discountCode?: string; language: 'en' | 'vi' }) =>
+    api<CreatedPayment>('/payments/vnpay', { method: 'POST', body: input }),
+  confirmReturn: (params: Record<string, string>) =>
+    api<Payment>('/payments/vnpay/return', { method: 'POST', body: { params } }),
+  check: (id: string) => api<Payment>(`/payments/${id}/check`, { method: 'POST' }),
 };

@@ -76,6 +76,19 @@ import {
   WithdrawAnnouncementDto,
 } from '../notifications/dto/notification.dto';
 import { NotificationsService } from '../notifications/notifications.service';
+import {
+  AdminServicePlanListDto,
+  CreateDiscountCodeDto,
+  DisableDiscountCodeDto,
+  DiscountCodeDto,
+  DiscountCodeListDto,
+  UpdateServicePlanDto,
+} from '../subscriptions/dto/subscription.dto';
+import { AdminPlansService } from '../subscriptions/admin-plans.service';
+import { AdminPaymentsService } from '../payments/admin-payments.service';
+import {
+  AdminPaymentDto, AdminPaymentListDto, AdminPaymentQueryDto, RefundPaymentDto, RevenueDto, RevenueQueryDto,
+} from '../payments/dto/payment.dto';
 
 const uuidPipe = new ParseUUIDPipe({ version: '4' });
 const recipeIdPipe = new PositiveIntPipe();
@@ -99,6 +112,8 @@ export class AdminController {
     private readonly notifications: NotificationsService,
     private readonly adminFeedback: AdminFeedbackService,
     private readonly adminActivity: AdminActivityService,
+    private readonly adminPlans: AdminPlansService,
+    private readonly adminPayments: AdminPaymentsService,
   ) {}
 
   @Get('stats')
@@ -402,6 +417,89 @@ export class AdminController {
     @Body() input: WithdrawAnnouncementDto,
   ): Promise<AdminAnnouncementDto> {
     return this.notifications.withdraw(actor.id, id, input.reason);
+  }
+
+  // ------------------------------------------------------------ ch.136: plans and discount codes (A8 part 1)
+  @Get('service-plans')
+  @ApiOperation({ summary: 'Premium plans, prices and active Premium accounts per plan (ch.136)' })
+  @ApiOkResponse({ type: AdminServicePlanListDto })
+  servicePlans(): Promise<AdminServicePlanListDto> {
+    return this.adminPlans.plans();
+  }
+
+  @Patch('service-plans/:code')
+  @RequireStepUp()
+  @ApiOperation({ summary: 'Change the price of a Premium plan or take it off sale; periods already bought keep their price' })
+  @ApiOkResponse({ type: AdminServicePlanListDto })
+  @ApiNotFoundResponse({ description: 'service_plan_not_found' })
+  updateServicePlan(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('code') code: string,
+    @Body() input: UpdateServicePlanDto,
+  ): Promise<AdminServicePlanListDto> {
+    return this.adminPlans.updatePlan(actor.id, code, input);
+  }
+
+  @Get('discount-codes')
+  @ApiOperation({ summary: 'Discount codes for Premium, newest first (ch.136)' })
+  @ApiOkResponse({ type: DiscountCodeListDto })
+  discountCodes(@Query() query: PageQueryDto): Promise<DiscountCodeListDto> {
+    return this.adminPlans.discountCodes(query);
+  }
+
+  @Post('discount-codes')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Add a discount code: 1-90 %, optional number of uses and days' })
+  @ApiOkResponse({ type: DiscountCodeDto })
+  @ApiConflictResponse({ description: 'discount_code_exists' })
+  createDiscountCode(@CurrentUser() actor: AuthenticatedUser, @Body() input: CreateDiscountCodeDto): Promise<DiscountCodeDto> {
+    return this.adminPlans.createDiscountCode(actor.id, input);
+  }
+
+  @Post('discount-codes/:id/disable')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Stop a discount code' })
+  @ApiOkResponse({ type: DiscountCodeDto })
+  @ApiNotFoundResponse({ description: 'discount_code_not_found' })
+  @ApiConflictResponse({ description: 'discount_code_not_active' })
+  disableDiscountCode(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: DisableDiscountCodeDto,
+  ): Promise<DiscountCodeDto> {
+    return this.adminPlans.disableDiscountCode(actor.id, id, input.reason);
+  }
+
+  // ------------------------------------------------------------ ch.137: transactions, refunds, revenue (A8 part 2)
+  @Get('payments')
+  @ApiOperation({ summary: 'Payments for Premium through VNPay, newest first, optionally by status (ch.137)' })
+  @ApiOkResponse({ type: AdminPaymentListDto })
+  payments(@Query() query: AdminPaymentQueryDto): Promise<AdminPaymentListDto> {
+    return this.adminPayments.list(query);
+  }
+
+  @Post('payments/:id/refund')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Refund a paid payment in full through VNPay; the Premium period it bought ends now' })
+  @ApiOkResponse({ type: AdminPaymentDto })
+  @ApiNotFoundResponse({ description: 'payment_not_found' })
+  @ApiConflictResponse({ description: 'payment_not_refundable' })
+  refundPayment(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: RefundPaymentDto,
+  ): Promise<AdminPaymentDto> {
+    return this.adminPayments.refund(actor.id, id, input.reason);
+  }
+
+  @Get('revenue')
+  @ApiOperation({ summary: 'Revenue of the last N days: paid, refunded, net, discounts, by plan and by day (ch.137)' })
+  @ApiOkResponse({ type: RevenueDto })
+  revenue(@Query() query: RevenueQueryDto): Promise<RevenueDto> {
+    return this.adminPayments.revenue(query.days ?? 30);
   }
 
   @Get('audit-events')

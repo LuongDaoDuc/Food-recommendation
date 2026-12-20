@@ -189,6 +189,33 @@ Object.assign(prismaMock, {
     }),
   },
 });
+/** Ch.136: in-memory Premium plans and discount codes. */
+const servicePlans: Report[] = [
+  { code: 'premium_month', months: 1, priceVnd: 49000, active: true, updatedAt: new Date('2026-12-20T00:00:00Z'), updatedBy: null },
+  { code: 'premium_year', months: 12, priceVnd: 490000, active: true, updatedAt: new Date('2026-12-20T00:00:00Z'), updatedBy: null },
+];
+const discountCodes: Report[] = [];
+Object.assign(prismaMock, {
+  servicePlan: {
+    findMany: jest.fn(async () => servicePlans),
+    findUnique: jest.fn(async ({ where }: Report) => servicePlans.find((r) => r.code === where.code) ?? null),
+    update: jest.fn(async ({ where, data }: Report) => Object.assign(servicePlans.find((r) => r.code === where.code)!, data)),
+  },
+  subscription: {
+    groupBy: jest.fn(async () => [{ planCode: 'premium_year', _count: { _all: 1 } }]),
+  },
+  payment: { count: jest.fn(async () => 0), findMany: jest.fn(async () => [] as unknown[]), findUnique: jest.fn(async () => null) },
+  discountCode: {
+    count: jest.fn(async () => discountCodes.length),
+    findMany: jest.fn(async () => [...discountCodes].reverse()),
+    findUnique: jest.fn(async ({ where }: Report) => discountCodes.find((r) => (where.id ? r.id === where.id : r.code === where.code)) ?? null),
+    create: jest.fn(async ({ data }: Report) => {
+      discountCodes.push({ usedCount: 0, disabledAt: null, ...data });
+      return data;
+    }),
+    update: jest.fn(async ({ where, data }: Report) => Object.assign(discountCodes.find((r) => r.id === where.id)!, data)),
+  },
+});
 const hasherMock = { verify: jest.fn(async (_hash: string, password: string) => password === 'right-password') };
 
 describe('Admin API authorization (e2e)', () => {
@@ -634,6 +661,75 @@ describe('Admin API authorization (e2e)', () => {
         .filter((data: Report) => data.eventType.startsWith('admin.announcement_'));
       expect(events.map((e: Report) => e.eventType)).toEqual([...Array(5).fill('admin.announcement_published'), 'admin.announcement_withdrawn']);
       expect(events.every((e: Report) => e.targetUserId === null && e.metadata.reason)).toBe(true);
+    });
+  });
+
+  describe('Payments, refunds and revenue (ch.137)', () => {
+    it('only administrators read payments and revenue; a refund needs step-up and a reason', async () => {
+      const server = app.getHttpServer();
+      await request(server).get('/api/v1/admin/payments').set(bearer(randomUUID(), 'user')).expect(403);
+      await request(server).get('/api/v1/admin/revenue').set(bearer(randomUUID(), 'user')).expect(403);
+      const list = await request(server).get('/api/v1/admin/payments?status=paid').set(bearer(ADMIN, 'admin')).expect(200);
+      expect(list.body).toMatchObject({ items: [], total: 0, page: 1, paymentsOpen: false });
+      await request(server).get('/api/v1/admin/payments?status=lost').set(bearer(ADMIN, 'admin')).expect(400);
+      const revenue = await request(server).get('/api/v1/admin/revenue?days=7').set(bearer(ADMIN, 'admin')).expect(200);
+      expect(revenue.body).toMatchObject({ paidVnd: 0, refundedVnd: 0, netVnd: 0, paidCount: 0, sandbox: true });
+      expect(revenue.body.days).toHaveLength(7);
+      await request(server).get('/api/v1/admin/revenue?days=400').set(bearer(ADMIN, 'admin')).expect(400);
+      const url = `/api/v1/admin/payments/${randomUUID()}/refund`;
+      const noStep = await request(server).post(url).set(bearer(ADMIN, 'admin')).send({ reason: 'customer asked' }).expect(403);
+      expect(noStep.body.error.code).toBe('step_up_required');
+      await request(server).post(url).set(stepped(ADMIN, 'admin')).send({ reason: '' }).expect(400);
+      const closed = await request(server).post(url).set(stepped(ADMIN, 'admin')).send({ reason: 'customer asked' }).expect(503);
+      expect(closed.body.error.code).toBe('payments_closed');
+    });
+  });
+
+  describe('Premium plans and discount codes (ch.136)', () => {
+    it('prices change only with step-up and a reason; a change that changes nothing is refused', async () => {
+      const server = app.getHttpServer();
+      await request(server).get('/api/v1/admin/service-plans').set(bearer(randomUUID(), 'user')).expect(403);
+      const list = await request(server).get('/api/v1/admin/service-plans').set(bearer(ADMIN, 'admin')).expect(200);
+      expect(list.body).toMatchObject({ freeMonthlyPlans: 8, paymentsOpen: false });
+      expect(list.body.items.map((p: Report) => [p.code, p.activeSubscribers])).toEqual([['premium_month', 0], ['premium_year', 1]]);
+      const url = '/api/v1/admin/service-plans/premium_month';
+      const noStep = await request(server).patch(url).set(bearer(ADMIN, 'admin')).send({ priceVnd: 59000, reason: 'New price' }).expect(403);
+      expect(noStep.body.error.code).toBe('step_up_required');
+      const bad = await request(server).patch(url).set(stepped(ADMIN, 'admin')).send({ priceVnd: 500, reason: '' }).expect(400);
+      expect(bad.body.error.details.map((d: { field: string }) => d.field).sort()).toEqual(['priceVnd', 'reason']);
+      const same = await request(server).patch(url).set(stepped(ADMIN, 'admin')).send({ priceVnd: 49000, reason: 'No change' }).expect(400);
+      expect(same.body.error.code).toBe('service_plan_no_change');
+      await request(server).patch('/api/v1/admin/service-plans/free').set(stepped(ADMIN, 'admin')).send({ active: false, reason: 'xxx' }).expect(404);
+      const changed = await request(server).patch(url).set(stepped(ADMIN, 'admin')).send({ priceVnd: 59000, reason: 'New price' }).expect(200);
+      expect(changed.body.items[0]).toMatchObject({ code: 'premium_month', priceVnd: 59000, active: true });
+      const event = prismaMock.auditEvent.create.mock.calls.map((call: any[]) => call[0].data)
+        .find((data: Report) => data.eventType === 'admin.service_plan_updated');
+      expect(event).toMatchObject({ targetUserId: null, metadata: { reason: 'New price', before: { priceVnd: 49000 }, after: { priceVnd: 59000 } } });
+    });
+
+    it('a discount code is added upper-cased, cannot be added twice, and can be stopped once', async () => {
+      const server = app.getHttpServer();
+      const body = { code: 'tet2027', percent: 20, maxUses: 100, days: 30, reason: 'Tet sale' };
+      await request(server).post('/api/v1/admin/discount-codes').set(bearer(ADMIN, 'admin')).send(body).expect(403);
+      const bad = await request(server).post('/api/v1/admin/discount-codes').set(stepped(ADMIN, 'admin'))
+        .send({ ...body, code: 'a b', percent: 95 }).expect(400);
+      expect(bad.body.error.details.map((d: { field: string }) => d.field).sort()).toEqual(['code', 'percent']);
+      const made = await request(server).post('/api/v1/admin/discount-codes').set(stepped(ADMIN, 'admin')).send(body).expect(201);
+      expect(made.body).toMatchObject({ code: 'TET2027', percent: 20, maxUses: 100, usedCount: 0, state: 'active' });
+      const twice = await request(server).post('/api/v1/admin/discount-codes').set(stepped(ADMIN, 'admin')).send(body).expect(409);
+      expect(twice.body.error.code).toBe('discount_code_exists');
+      const list = await request(server).get('/api/v1/admin/discount-codes').set(bearer(ADMIN, 'admin')).expect(200);
+      expect(list.body).toMatchObject({ total: 1, items: [{ code: 'TET2027' }] });
+      const url = `/api/v1/admin/discount-codes/${made.body.id}/disable`;
+      await request(server).post(url).set(bearer(ADMIN, 'admin')).send({ reason: 'Ended' }).expect(403);
+      expect((await request(server).post(url).set(stepped(ADMIN, 'admin')).send({ reason: 'Ended' }).expect(200)).body.state).toBe('disabled');
+      expect((await request(server).post(url).set(stepped(ADMIN, 'admin')).send({ reason: 'Ended' }).expect(409)).body.error.code)
+        .toBe('discount_code_not_active');
+      await request(server).post(`/api/v1/admin/discount-codes/${randomUUID()}/disable`).set(stepped(ADMIN, 'admin')).send({ reason: 'xxx' }).expect(404);
+      const events = prismaMock.auditEvent.create.mock.calls.map((call: any[]) => call[0].data)
+        .filter((data: Report) => data.eventType.startsWith('admin.discount_code_'));
+      expect(events.map((e: Report) => e.eventType)).toEqual(['admin.discount_code_created', 'admin.discount_code_disabled']);
+      expect(events.every((e: Report) => e.metadata.reason)).toBe(true);
     });
   });
 });

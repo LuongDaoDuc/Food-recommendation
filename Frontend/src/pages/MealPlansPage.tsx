@@ -32,6 +32,7 @@ import { pageFrom, Pager, usePage } from '../paging';
 import { dateText, dateTime, ErrorBox, Field, kcal, label, planTitle, rangeText, servingsText, signedPct, todayIso } from '../ui';
 import { DishIngredients } from './DishIngredients';
 import { PlanFeedbackBox } from '../planFeedback';
+import { PlanAllowance, SUBSCRIPTION_KEY, useSubscription } from '../premium';
 import { DescribePanel, PlanTool, PlanToolbar, RebuildNote, RebuildPanel, ReuseNote, ReusePanel, ReuseResult } from './PlanTools';
 import { recipeText, RecipeText, useRecipeNames } from '../recipeText';
 import { sideText } from '../sideFoodText';
@@ -82,9 +83,12 @@ function CreatePlanForm() {
       void queryClient.invalidateQueries({ queryKey: ['meal-plans'] });
       void queryClient.invalidateQueries({ queryKey: ['guest-session'] });
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
+      void queryClient.invalidateQueries({ queryKey: SUBSCRIPTION_KEY });
       navigate(`/meal-plans/${plan.id}`);
     },
   });
+  // Ch.136: how many plans are left this month (accounts only).
+  const allowance = useSubscription(!isGuest);
 
   const live = useLiveMetrics(health, isGuest);
   // The same problem is already shown above the button.
@@ -148,6 +152,7 @@ function CreatePlanForm() {
       <button type="submit" className="primary" disabled={create.isPending || gate.locked || (!isGuest && !healthProfile.data)}>
         {create.isPending ? t('Creating meal plan…') : t('Create meal plan')}
       </button>
+      {!isGuest && <PlanAllowance data={allowance.data} />}
     </form>
   );
 }

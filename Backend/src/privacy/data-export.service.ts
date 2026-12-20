@@ -17,6 +17,9 @@ export const EXPORTED_MODELS = {
   HealthSharingConsent: 'healthSharingConsents',
   MealPlan: 'mealPlans',
   PlanFeedback: 'planFeedback',
+  Subscription: 'subscriptions',
+  PlanUsage: 'planUsage',
+  Payment: 'payments',
   RecipeRating: 'recipeRatings',
   UserRecipeMark: 'savedAndBlockedRecipes',
   UserRecipeNote: 'recipeNotes',
@@ -41,7 +44,7 @@ export class DataExportService {
     const where = { userId };
     // One transaction: the parts of the file belong to the same moment.
     const [account, foodPreferences, healthProfile, healthSharingConsents, mealPlans, planFeedback, recipeRatings,
-      savedAndBlockedRecipes, recipeNotes, recipeReports, supportQuestions, notifications, announcementsRead, devices, events] = await withDatabase(() =>
+      savedAndBlockedRecipes, recipeNotes, recipeReports, supportQuestions, notifications, announcementsRead, devices, events, subscriptions, planUsage, payments] = await withDatabase(() =>
       this.prisma.$transaction([
         this.prisma.user.findUnique({
           where: { id: userId },
@@ -94,6 +97,10 @@ export class DataExportService {
           select: { occurredAt: true, eventType: true, outcome: true, actorUserId: true, metadata: true },
           orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
         }),
+        // Ch.136: Premium periods and meal plans counted per month.
+        this.prisma.subscription.findMany({ where, ...OWN, orderBy: { startsAt: 'asc' } }),
+        this.prisma.planUsage.findMany({ where, ...OWN, orderBy: { month: 'asc' } }),
+        this.prisma.payment.findMany({ where, omit: { userId: true, refundedBy: true }, orderBy: { createdAt: 'asc' } }),
       ]),
     );
     if (!account) {
@@ -123,6 +130,9 @@ export class DataExportService {
       notifications,
       announcementsRead,
       devices,
+      subscriptions,
+      planUsage,
+      payments,
       accountActivity: events.map(({ actorUserId, ...event }) => ({
         ...event, by: actorUserId === null ? 'unknown' : actorUserId === userId ? 'you' : 'administrator',
       })),

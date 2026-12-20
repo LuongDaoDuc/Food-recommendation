@@ -9,6 +9,7 @@ import { t } from '../i18n';
 import { passwordHint, PasswordField } from '../passwordField';
 import { dateTime, ErrorBox, label } from '../ui';
 import { HealthSharing, MyData } from './PrivacySettings';
+import { ServicePlanCard } from '../premium';
 
 export const ACCOUNT_DELETED_NOTICE = 'Your account and all of its data have been deleted.';
 
@@ -34,6 +35,7 @@ export function AccountPage() {
           <p>{me.data.email} ({label(me.data.role)}, {me.data.emailVerified ? t('email verified') : t('email not verified')})</p>
         )}
       </div>
+      <ServicePlanCard />
       <form className="card narrow" onSubmit={submit}>
         <h2>{t('Change password')}</h2>
         <PasswordField label={t('Current password')} autoComplete="current-password" value={current} onChange={setCurrent} />

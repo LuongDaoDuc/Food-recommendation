@@ -70,6 +70,7 @@ describe('chapter 130: download of my data (U8)', () => {
       userRecipeMark: { findMany: read([]) }, userRecipeNote: { findMany: read([]) }, recipeReport: { findMany: read([]) },
       supportTicket: { findMany: read([]) }, session: { findMany: read([]) },
       notification: { findMany: read([]) }, announcementRead: { findMany: read([]) }, planFeedback: { findMany: read([]) },
+      subscription: { findMany: read([]) }, planUsage: { findMany: read([]) }, payment: { findMany: read([]) },
       auditEvent: {
         findMany: read([
           { occurredAt: NOW, eventType: 'auth.login', outcome: 'success', actorUserId: USER, metadata: {} },

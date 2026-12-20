@@ -165,7 +165,45 @@ const deeplMock = { translate: jest.fn(async (xml: string[]) => xml.map((x) => `
 const hiddenRecipeIds: number[] = [];
 /** Ch.134: feedback by plan id (removed with the plan, like ON DELETE CASCADE). */
 const feedbackRows = new Map<string, Row>();
+/** Ch.136: meal plans per "user:month", and accounts with Premium in force. */
+const planUsage = new Map<string, number>();
+const premiumUsers = new Set<string>();
 const prismaMock = {
+  /** Stands in for the conditional upsert of SubscriptionsService.reservePlan (one statement, so atomic here too). */
+  $queryRaw: jest.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {
+    if (!sql.join('?').includes('plan_usage')) return [];
+    const [userId, month, limit] = values as [string, string, number];
+    const used = planUsage.get(`${userId}:${month}`) ?? 0;
+    if (used >= limit) return [];
+    planUsage.set(`${userId}:${month}`, used + 1);
+    return [{ used: used + 1 }];
+  }),
+  $executeRaw: jest.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {
+    if (!sql.join('?').includes('plan_usage')) return 0;
+    const [userId, month] = values as [string, string];
+    const used = planUsage.get(`${userId}:${month}`) ?? 0;
+    if (used > 0) planUsage.set(`${userId}:${month}`, used - 1);
+    return used > 0 ? 1 : 0;
+  }),
+  subscription: {
+    count: jest.fn(async ({ where }: Row) => (premiumUsers.has(where.userId) ? 1 : 0)),
+    findFirst: jest.fn(async () => null),
+    findMany: jest.fn(async ({ where }: Row) => (premiumUsers.has(where.userId) ? [{
+      id: randomUUID(), userId: where.userId, planCode: 'premium_month', priceVnd: 49000,
+      startsAt: new Date(Date.now() - 86_400_000), endsAt: new Date(Date.now() + 86_400_000), cancelledAt: null, refundedAt: null,
+    }] : [])),
+  },
+  servicePlan: {
+    findMany: jest.fn(async () => [{ code: 'premium_month', months: 1, priceVnd: 49000 }, { code: 'premium_year', months: 12, priceVnd: 490000 }]),
+  },
+  payment: { findMany: jest.fn(async () => [] as unknown[]) },
+  planUsage: {
+    findUnique: jest.fn(async ({ where }: Row) => {
+      const { userId, month } = where.userId_month as { userId: string; month: Date };
+      const used = planUsage.get(`${userId}:${month.toISOString().slice(0, 10)}`);
+      return used === undefined ? null : { used };
+    }),
+  },
   isDatabaseReady: jest.fn(async () => true),
   hiddenRecipe: { findMany: jest.fn(async () => hiddenRecipeIds.map((recipeId) => ({ recipeId }))) },
   recipeTranslation: {
@@ -423,6 +461,9 @@ describe('Menu recommendation API (e2e)', () => {
   afterAll(async () => {
     await app.close();
   });
+
+  // Ch.136: every test starts the month with no plans made, so the Free limit never depends on the order of tests.
+  beforeEach(() => planUsage.clear());
 
   it('requires a valid bearer token for personal endpoints', async () => {
     await request(app.getHttpServer()).get('/api/v1/me/profile').expect(401);
@@ -2394,6 +2435,73 @@ describe('Menu recommendation API (e2e)', () => {
       expect((await http().get(url).set(auth(user)).expect(200)).body).toEqual({ feedback: null });
       const guest = await http().post('/api/v1/guest/sessions').expect(201);
       await http().get(url).set('X-Guest-Token', guest.body.guestToken).expect(403);
+    });
+
+    it('ch.136: Free makes 8 plans a month (new, rebuilt, reused), a failed plan is given back, Premium and guests are not limited', async () => {
+      const user = randomUUID();
+      await saveHealth(user);
+      const plans = await http().get('/api/v1/service-plans').expect(200);
+      expect(plans.body).toMatchObject({ freeMonthlyPlans: 8, paymentsOpen: false });
+      const first = await makePlan(user, { days: 1 });
+      await http().post(`/api/v1/meal-plans/${first.id}/reuse`).set(auth(user)).send({ startDate: '2026-12-10' }).expect(201);
+      const item = dishes(first)[0];
+      await http().post(`/api/v1/meal-plans/${first.id}/rebuild`).set(auth(user))
+        .send({ keepItemIds: [item.id] }).expect(200);
+      // Refused before anything is made: nothing is counted.
+      await http().post(`/api/v1/meal-plans/${first.id}/rebuild`).set(auth(user))
+        .send({ keepItemIds: dishes(first).map((d: any) => d.id) }).expect(400);
+      // Swapping one dish does not count.
+      await http().post(`/api/v1/meal-plans/${first.id}/items/${item.id}/replace`).set(auth(user)).send({}).expect(200);
+      let mine = (await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body;
+      expect(mine).toMatchObject({ tier: 'free', current: null, usedThisMonth: 3, remaining: 5, freeMonthlyPlans: 8 });
+      for (let n = 4; n <= 8; n += 1) await makePlan(user, { days: 1 });
+      const refused = await http().post('/api/v1/meal-plans').set(auth(user)).send({ days: 1 }).expect(403);
+      expect(refused.body.error).toMatchObject({ code: 'plan_limit_reached', details: { limit: 8 } });
+      await http().post(`/api/v1/meal-plans/${first.id}/reuse`).set(auth(user)).send({ startDate: '2026-12-11' }).expect(403);
+      // Deleting a plan does not give it back.
+      await http().delete(`/api/v1/meal-plans/${first.id}`).set(auth(user)).expect(204);
+      mine = (await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body;
+      expect(mine).toMatchObject({ usedThisMonth: 8, remaining: 0 });
+      await http().post('/api/v1/subscription/cancel').set(auth(user)).expect(409);
+
+      premiumUsers.add(user);
+      try {
+        await makePlan(user, { days: 1 });
+        mine = (await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body;
+        expect(mine).toMatchObject({ tier: 'premium', remaining: null, usedThisMonth: 9 });
+      } finally {
+        premiumUsers.delete(user);
+      }
+      const guest = await http().post('/api/v1/guest/sessions').expect(201);
+      await http().get('/api/v1/subscription').set('X-Guest-Token', guest.body.guestToken).expect(403);
+    }, 30_000);
+
+    it('ch.136: a plan that fails is not counted', async () => {
+      const user = randomUUID();
+      // No health profile: refused after the plan was counted, so it is given back.
+      await http().post('/api/v1/meal-plans').set(auth(user)).send({ days: 1 }).expect(422);
+      expect((await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body.usedThisMonth).toBe(0);
+    });
+
+    it('ch.137: without VNPay settings payments are closed; routes need an account and check their input', async () => {
+      const user = randomUUID();
+      expect((await http().get('/api/v1/payments').set(auth(user)).expect(200)).body).toEqual({ items: [] });
+      const closed = await http().post('/api/v1/payments/vnpay').set(auth(user)).send({ planCode: 'premium_month' }).expect(503);
+      expect(closed.body.error.code).toBe('payments_closed');
+      const back = await http().post('/api/v1/payments/vnpay/return').set(auth(user)).send({ params: { vnp_TxnRef: 'x' } }).expect(503);
+      expect(back.body.error.code).toBe('payments_closed');
+      await http().post(`/api/v1/payments/${randomUUID()}/check`).set(auth(user)).expect(503);
+      const bad = await http().post('/api/v1/payments/vnpay').set(auth(user))
+        .send({ planCode: 'premium_week', discountCode: 'a-b', language: 'fr' }).expect(400);
+      expect(bad.body.error.details.map((d: { field: string }) => d.field).sort()).toEqual(['discountCode', 'language', 'planCode']);
+      await http().post('/api/v1/payments/vnpay/return').set(auth(user)).send({ params: 'x' }).expect(400);
+      await http().post('/api/v1/payments/not-a-uuid/check').set(auth(user)).expect(400);
+      await http().get('/api/v1/payments').expect(401);
+      await http().post('/api/v1/payments/vnpay').send({ planCode: 'premium_month' }).expect(401);
+      const guest = await http().post('/api/v1/guest/sessions').expect(201);
+      await http().post('/api/v1/payments/vnpay').set('X-Guest-Token', guest.body.guestToken).send({ planCode: 'premium_month' }).expect(403);
+      // The IPN is public and always answers in the format of the VNPay docs.
+      expect((await http().get('/api/v1/payments/vnpay/ipn?vnp_TxnRef=x').expect(200)).body).toEqual({ RspCode: '99', Message: 'Unknow error' });
     });
 
     it('rebuilds the plan around the kept dishes, on target and without repeats', async () => {

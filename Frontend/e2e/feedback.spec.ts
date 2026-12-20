@@ -60,7 +60,7 @@ test('khách thấy bảng so sánh Guest/tài khoản, kể cả ở bề rộn
     await page.goto('/');
     const table = page.locator('[data-comparison]');
     await expect(table.getByRole('heading', { name: 'Guest trial or account' })).toBeVisible();
-    await expect(table.locator('tbody tr')).toHaveCount(11);
+    await expect(table.locator('tbody tr')).toHaveCount(12);
     await expect(table.getByRole('row', { name: /Meal plans from your body metrics/ })).toContainText('Up to 3 days');
     await table.scrollIntoViewIfNeeded();
     await shot(page, `ch134_comparison_${width}`);

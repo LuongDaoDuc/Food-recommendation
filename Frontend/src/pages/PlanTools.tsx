@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router';
 import { mealPlanApi, MealPlan, profileApi, RebuiltMealPlan, ReplacedDish, ReusedMealPlan } from '../api/endpoints';
 import { DoctorConsent, DoctorWarning, useDoctorGate } from '../conditions';
 import { t } from '../i18n';
+import { SUBSCRIPTION_KEY } from '../premium';
 import { ErrorBox, Field, label, todayIso } from '../ui';
 
 export type PlanTool = 'describe' | 'rebuild' | 'reuse';
@@ -86,6 +87,7 @@ export function RebuildPanel({ plan, kept, shownDay, onDone, onCancel }: {
   plan: MealPlan; kept: readonly string[]; shownDay: number;
   onDone: (result: RebuiltMealPlan) => void; onCancel: () => void;
 }) {
+  const queryClient = useQueryClient();
   const several = plan.dayPlans.length > 1;
   const [onlyDay, setOnlyDay] = useState(several);
   const days = onlyDay || !several ? plan.dayPlans.filter((day) => day.dayIndex === shownDay) : plan.dayPlans;
@@ -94,7 +96,11 @@ export function RebuildPanel({ plan, kept, shownDay, onDone, onCancel }: {
   const changing = items.length - keep.length;
   const rebuild = useMutation({
     mutationFn: () => mealPlanApi.rebuild(plan.id, keep, onlyDay && several ? shownDay : undefined),
-    onSuccess: onDone,
+    onSuccess: (result) => {
+      // Ch.136: a rebuilt plan counts towards the month.
+      void queryClient.invalidateQueries({ queryKey: SUBSCRIPTION_KEY });
+      onDone(result);
+    },
   });
   return (
     <Panel name="rebuild" title={t('Keep some dishes, rebuild the rest')} onSubmit={() => rebuild.mutate()}>
@@ -146,6 +152,7 @@ export function ReusePanel({ plan, onCancel }: { plan: MealPlan; onCancel: () =>
       queryClient.setQueryData(['meal-plan', made.id], made);
       void queryClient.invalidateQueries({ queryKey: ['meal-plans'] });
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
+      void queryClient.invalidateQueries({ queryKey: SUBSCRIPTION_KEY });
       navigate(`/meal-plans/${made.id}`, { state: { reused: reused satisfies ReuseResult } });
     },
   });

@@ -40,6 +40,9 @@ model User {
   notifications           Notification[]
   announcementReads       AnnouncementRead[]
   planFeedback            PlanFeedback[]
+  subscriptions           Subscription[]
+  planUsage               PlanUsage[]
+  payments                Payment[]
 
   @@map("users")
   @@schema("auth")
@@ -566,5 +569,122 @@ model PlanFeedback {
 
   @@index([userId], map: "plan_feedback_user_idx")
   @@map("plan_feedback")
+  @@schema("app")
+}
+
+// ---------------------------------------------------------------------------
+// Chapter 136 (U11, A8 part 1): Free / Premium
+
+/// A Premium plan on sale. Prices are illustrative; administrators change them (step-up, reason, audit).
+model ServicePlan {
+  /// premium_month | premium_year
+  code          String         @id @db.VarChar(32)
+  months        Int            @db.SmallInt
+  priceVnd      Int            @map("price_vnd")
+  active        Boolean        @default(true)
+  updatedAt     DateTime       @default(now()) @map("updated_at") @db.Timestamptz(6)
+  /// The administrator; no relation, never shown to people.
+  updatedBy     String?        @map("updated_by") @db.Uuid
+  subscriptions Subscription[]
+  payments      Payment[]
+
+  @@map("service_plans")
+  @@schema("app")
+}
+
+/// A Premium period of an account: active while startsAt <= now < endsAt and not refunded.
+model Subscription {
+  id          String      @id @db.Uuid
+  userId      String      @map("user_id") @db.Uuid
+  planCode    String      @map("plan_code") @db.VarChar(32)
+  priceVnd    Int         @map("price_vnd")
+  startsAt    DateTime    @map("starts_at") @db.Timestamptz(6)
+  endsAt      DateTime    @map("ends_at") @db.Timestamptz(6)
+  /// The owner stopped renewal; Premium stays until endsAt.
+  cancelledAt DateTime?   @map("cancelled_at") @db.Timestamptz(6)
+  refundedAt  DateTime?   @map("refunded_at") @db.Timestamptz(6)
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  plan        ServicePlan @relation(fields: [planCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  payments    Payment[]
+
+  @@index([userId, endsAt], map: "subscriptions_user_ends_idx")
+  @@map("subscriptions")
+  @@schema("app")
+}
+
+/// Meal plans an account made in a calendar month (APP_TIME_ZONE); deleting a plan does not give it back.
+model PlanUsage {
+  userId String   @map("user_id") @db.Uuid
+  /// First day of the month.
+  month  DateTime @db.Date
+  used   Int      @default(0)
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([userId, month], map: "plan_usage_pkey")
+  @@map("plan_usage")
+  @@schema("app")
+}
+
+/// A discount on Premium, used once payment exists (later chapter).
+model DiscountCode {
+  id         String    @id @db.Uuid
+  /// Upper-case letters and digits, 4-32.
+  code       String    @unique(map: "discount_codes_code_key") @db.VarChar(32)
+  percent    Int       @db.SmallInt
+  maxUses    Int?      @map("max_uses")
+  usedCount  Int       @default(0) @map("used_count")
+  expiresAt  DateTime? @map("expires_at") @db.Timestamptz(6)
+  disabledAt DateTime? @map("disabled_at") @db.Timestamptz(6)
+  /// The administrator; no relation, never shown to people.
+  createdBy  String    @map("created_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  payments   Payment[]
+
+  @@map("discount_codes")
+  @@schema("app")
+}
+
+// ---------------------------------------------------------------------------
+// Chapter 137 (A8 part 2): payment through VNPay (sandbox), refunds, revenue
+
+/// One attempt to pay for Premium. Kept without the account when the account is deleted (revenue still adds up).
+model Payment {
+  id                String        @id @db.Uuid
+  userId            String?       @map("user_id") @db.Uuid
+  gateway           String        @default("vnpay") @db.VarChar(16)
+  txnRef            String        @unique(map: "payments_txn_ref_key") @map("txn_ref") @db.VarChar(32)
+  planCode          String        @map("plan_code") @db.VarChar(32)
+  months            Int           @db.SmallInt
+  listPriceVnd      Int           @map("list_price_vnd")
+  discountCodeId    String?       @map("discount_code_id") @db.Uuid
+  discountPercent   Int           @default(0) @map("discount_percent") @db.SmallInt
+  amountVnd         Int           @map("amount_vnd")
+  /// pending | paid | failed | refunding | refunded
+  status            String        @default("pending") @db.VarChar(16)
+  /// vnp_CreateDate (yyyyMMddHHmmss, GMT+7)
+  gatewayCreateDate String        @map("gateway_create_date") @db.VarChar(14)
+  gatewayTxnNo      String?       @map("gateway_txn_no") @db.VarChar(32)
+  bankCode          String?       @map("bank_code") @db.VarChar(32)
+  responseCode      String?       @map("response_code") @db.VarChar(8)
+  gatewayPayDate    String?       @map("gateway_pay_date") @db.VarChar(14)
+  subscriptionId    String?       @map("subscription_id") @db.Uuid
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt         DateTime      @map("expires_at") @db.Timestamptz(6)
+  paidAt            DateTime?     @map("paid_at") @db.Timestamptz(6)
+  failedAt          DateTime?     @map("failed_at") @db.Timestamptz(6)
+  refundedAt        DateTime?     @map("refunded_at") @db.Timestamptz(6)
+  refundTxnNo       String?       @map("refund_txn_no") @db.VarChar(32)
+  /// The administrator; no relation, never shown to people.
+  refundedBy        String?       @map("refunded_by") @db.Uuid
+  user              User?         @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  plan              ServicePlan   @relation(fields: [planCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  discountCode      DiscountCode? @relation(fields: [discountCodeId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  subscription      Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([userId, createdAt], map: "payments_user_created_idx")
+  @@index([status, createdAt], map: "payments_status_created_idx")
+  @@index([discountCodeId], map: "payments_discount_code_idx")
+  @@map("payments")
   @@schema("app")
 }

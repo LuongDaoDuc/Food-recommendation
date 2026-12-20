@@ -392,6 +392,11 @@ export function AdminPage() {
         <p>{t('Whether accounts found their plans suitable and why not, as counts from many accounts.')}</p>
         <p className="links"><Link to="/admin/plan-feedback">{t('Open meal plan feedback')}</Link></p>
       </div>
+      <div className="card">
+        <h2>{t('Plans and prices')}</h2>
+        <p>{t('Free and Premium, Premium prices and discount codes.')}</p>
+        <p className="links"><Link to="/admin/plans">{t('Open plans and prices')}</Link></p>
+      </div>
       <MlStatus />
       <Users />
       <EmailOutbox />

@@ -34,6 +34,7 @@ import {
 import { ProfilesService } from '../profiles/profiles.service';
 import { RatingsService } from '../recipes/ratings.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { HealthCondition, refusesPlans, withConditionExclusions } from '../nutrition/health-conditions';
 import { BloodType, bloodTypeMatch, bloodTypePoints } from './blood-type-foods';
 import { conditionGoals } from './condition-points';
@@ -438,7 +439,24 @@ export class MealPlansService {
     private readonly config: ConfigService,
     /** Ch.131: optional so services built without a database in tests still work. */
     @Optional() private readonly hiddenRecipes?: HiddenRecipesService,
+    /** Ch.136: optional for the same reason; without it no plan is counted. */
+    @Optional() private readonly subscriptions?: SubscriptionsService,
   ) {}
+
+  /**
+   * Ch.136 (U11): an account's new, rebuilt or reused plan counts towards its month (8 on Free). Counted before the
+   * work so the ninth is refused at once; given back when making the plan fails. Guests are not counted.
+   */
+  private async counted<T>(principal: Principal, work: () => Promise<T>): Promise<T> {
+    if (principal.kind !== 'user' || !this.subscriptions) return work();
+    const release = await this.subscriptions.reservePlan(principal.userId);
+    try {
+      return await work();
+    } catch (error) {
+      await release().catch(() => undefined);
+      throw error;
+    }
+  }
 
   /**
    * Plan inputs of the caller: an account uses its stored health profile,
@@ -501,6 +519,10 @@ export class MealPlansService {
   }
 
   async create(principal: Principal, input: CreateMealPlanDto): Promise<MealPlanDto> {
+    return this.counted(principal, () => this.createPlan(principal, input));
+  }
+
+  private async createPlan(principal: Principal, input: CreateMealPlanDto): Promise<MealPlanDto> {
     // A guest plan fits in the 3-day trial (ch.93): checked before anything is stored.
     const maxDays = principal.kind === 'guest' ? GUEST_MAX_PLAN_DAYS : 7;
     const days = input.days ?? maxDays;
@@ -1127,6 +1149,10 @@ export class MealPlansService {
    * otherwise planned again, like a swap. See rebuildDays for what is accepted.
    */
   async rebuild(principal: Principal, planId: string, input: RebuildMealPlanDto): Promise<RebuiltMealPlanDto> {
+    return this.counted(principal, () => this.rebuildPlan(principal, planId, input));
+  }
+
+  private async rebuildPlan(principal: Principal, planId: string, input: RebuildMealPlanDto): Promise<RebuiltMealPlanDto> {
     return this.swaps.run(planId, async () => {
       for (let attempt = 1; attempt <= SWAP_ATTEMPTS; attempt += 1) {
         const plan = await this.findOwned(principal, planId);
@@ -1237,6 +1263,10 @@ export class MealPlansService {
    * not avoided here: repeating them is the point.
    */
   async reuse(principal: Principal, planId: string, input: ReuseMealPlanDto): Promise<ReusedMealPlanDto> {
+    return this.counted(principal, () => this.reusePlan(principal, planId, input));
+  }
+
+  private async reusePlan(principal: Principal, planId: string, input: ReuseMealPlanDto): Promise<ReusedMealPlanDto> {
     const old = await this.findOwned(principal, planId);
     const { filters, bloodType, conditions, history, metrics, goal } = await this.planContext(principal, {});
     const [known, preferred] = await Promise.all([this.knownDishes(old), this.preferredRecipes(history)]);

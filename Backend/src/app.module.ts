@@ -16,6 +16,8 @@ import { RecipeReportsModule } from './recipe-reports/recipe-reports.module';
 import { SupportModule } from './support/support.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { RecommendationsModule } from './recommendations/recommendations.module';
+import { SubscriptionsModule } from './subscriptions/subscriptions.module';
+import { PaymentsModule } from './payments/payments.module';
 
 const isLocalDevelopment =
   process.env.NODE_ENV === undefined ||
@@ -39,6 +41,8 @@ const isLocalDevelopment =
     RecipeReportsModule,
     SupportModule,
     NotificationsModule,
+    SubscriptionsModule,
+    PaymentsModule,
     RecommendationsModule,
     MealPlansModule,
     PrivacyModule,

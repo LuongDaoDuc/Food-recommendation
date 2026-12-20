@@ -10,6 +10,13 @@ import { dateTime, ErrorBox } from '../ui';
 /** The words of one notice; the Backend sends only its kind and what it points to. */
 export function noticeText(item: AppNotification): { text: string; link: string; linkText: string } {
   const title = item.title ?? '';
+  if (item.kind === 'premium_ending') {
+    // Ch.144: Premium does not renew by itself; the notice comes 7 days before it ends.
+    const text = item.endsAt
+      ? t('Your Premium ends on {date}. It does not renew by itself.', { date: dateTime(item.endsAt) })
+      : t('Your Premium ends soon. It does not renew by itself.');
+    return { text, link: '/account#service-plan', linkText: t('Add a Premium period') };
+  }
   if (item.kind === 'report_closed') {
     const text = item.outcome === 'dismissed'
       ? t('Your report about {recipe} was checked. No problem was found.', { recipe: title })

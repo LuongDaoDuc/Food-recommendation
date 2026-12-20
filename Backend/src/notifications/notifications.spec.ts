@@ -15,7 +15,9 @@ const ANN = 'f0000000-0000-4000-8000-000000000001';
 const NOW = new Date('2026-12-20T08:00:00.000Z');
 
 describe('chapter 133: notifications (U4) and announcements (A5)', () => {
-  function setup(opts: { active?: number; announcement?: Record<string, unknown> | null } = {}) {
+  function setup(opts: {
+    active?: number; announcement?: Record<string, unknown> | null; periods?: Array<{ id: string; startsAt: Date; endsAt: Date }>;
+  } = {}) {
     const read = (value: unknown) => jest.fn(async (_a?: unknown) => value);
     const announcementRow = {
       id: ANN, titleEn: 'Maintenance', bodyEn: 'Down at 9', titleVi: 'Bảo trì', bodyVi: 'Tạm dừng lúc 9 giờ',
@@ -38,7 +40,9 @@ describe('chapter 133: notifications (U4) and announcements (A5)', () => {
           { id: 'n2', userId: USER, kind: 'support_answered', refId: TICKET, createdAt: NOW, readAt: NOW },
         ]),
         updateMany: jest.fn(async (_a: unknown) => ({ count: 1 })),
+        createMany: jest.fn(async (_a: { data: Array<Record<string, unknown>>; skipDuplicates: boolean }) => ({ count: 1 })),
       },
+      subscription: { findMany: jest.fn(async (_a: { where: Record<string, unknown> }) => opts.periods ?? []) },
       announcement: {
         ...tx.announcement,
         findMany: read([{ ...announcementRow, reads: [] }]),
@@ -75,6 +79,46 @@ describe('chapter 133: notifications (U4) and announcements (A5)', () => {
     expect(prisma.supportTicket.findMany.mock.calls[0][0]).toMatchObject({ where: { userId: USER } });
     expect(list.announcements).toEqual([expect.objectContaining({ id: ANN, titleVi: 'Bảo trì', read: false })]);
     expect(JSON.stringify(list)).not.toContain(ADMIN);
+  });
+
+  it('ch.144: Premium ending within 7 days adds one notice for the last period; earlier or on Free, none', async () => {
+    const DAY = 86_400_000;
+    const P1 = 'd0000000-0000-4000-8000-000000000001';
+    const P2 = 'd0000000-0000-4000-8000-000000000002';
+    // Two periods back to back: Premium ends with the second, 12 days away, so no notice yet.
+    const far = setup({ periods: [
+      { id: P1, startsAt: new Date(NOW.getTime() - 20 * DAY), endsAt: new Date(NOW.getTime() + 5 * DAY) },
+      { id: P2, startsAt: new Date(NOW.getTime() + 5 * DAY), endsAt: new Date(NOW.getTime() + 12 * DAY) },
+    ] });
+    await far.service.unread(USER, NOW);
+    expect(far.prisma.notification.createMany).not.toHaveBeenCalled();
+    expect(far.prisma.subscription.findMany.mock.calls[0][0].where).toMatchObject({ userId: USER, refundedAt: null });
+    // Free now (only a period bought for later cannot happen, but it is not Premium): none.
+    const free = setup({ periods: [] });
+    await free.service.unread(USER, NOW);
+    expect(free.prisma.notification.createMany).not.toHaveBeenCalled();
+    // 7 days left: one notice whose id comes from the period, added without duplicates.
+    const near = setup({ periods: [{ id: P1, startsAt: new Date(NOW.getTime() - 23 * DAY), endsAt: new Date(NOW.getTime() + 7 * DAY) }] });
+    await near.service.unread(USER, NOW);
+    await near.service.unread(USER, NOW);
+    const calls = near.prisma.notification.createMany.mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][0]).toMatchObject({ skipDuplicates: true, data: [{ userId: USER, kind: 'premium_ending', refId: P1 }] });
+    expect(calls[0][0].data[0].id).toBe(calls[1][0].data[0].id);
+    expect(calls[0][0].data[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+
+  it('ch.144: the Premium notice in the list carries when Premium ends, from the person’s own period', async () => {
+    const P1 = 'd0000000-0000-4000-8000-000000000001';
+    const END = new Date(NOW.getTime() + 3 * 86_400_000);
+    const { service, prisma } = setup({ periods: [{ id: P1, startsAt: new Date(NOW.getTime() - 86_400_000), endsAt: END }] });
+    prisma.notification.findMany.mockResolvedValueOnce([
+      { id: 'n3', userId: USER, kind: 'premium_ending', refId: P1, createdAt: NOW, readAt: null },
+    ]);
+    const list = await service.list(USER, {}, NOW);
+    expect(list.items[0]).toMatchObject({ kind: 'premium_ending', endsAt: END.toISOString(), title: null, recipeId: null });
+    const lookup = prisma.subscription.findMany.mock.calls.find((c) => 'id' in c[0].where);
+    expect(lookup?.[0].where).toMatchObject({ id: { in: [P1] }, userId: USER });
   });
 
   it('marking read touches only the person’s own notices', async () => {

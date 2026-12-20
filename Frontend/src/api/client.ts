@@ -192,7 +192,9 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
     currentUser !== null && (sentBy === null ? sentByGuest : currentUser.email !== sentBy);
   const send = async (): Promise<Response> => {
     const headers: Record<string, string> = { 'X-Auth-Transport': 'cookie' };
-    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    // Ch.142: a FormData body (picture upload) sets its own multipart boundary.
+    const form = options.body instanceof FormData;
+    if (options.body !== undefined && !form) headers['Content-Type'] = 'application/json';
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
     const guest = guestToken.get();
     if (guest && !accessToken && !path.startsWith('/auth/')) headers['X-Guest-Token'] = guest;
@@ -200,7 +202,7 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
       method: options.method ?? 'GET',
       credentials: 'same-origin',
       headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: options.body === undefined ? undefined : form ? (options.body as FormData) : JSON.stringify(options.body),
     });
   };
 

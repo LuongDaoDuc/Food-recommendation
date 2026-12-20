@@ -99,11 +99,12 @@ describe('DayMicronutrients with the needs (ch.112)', () => {
     { nutrient: 'potassium', need: 2600, kind: 'ai', upperLimit: null, upperLimitScope: null, scopedUpperLimit: null },
   ];
 
-  it('shows each nutrient against its need and upper limit, open by default', () => {
+  it('shows each nutrient against its need and upper limit, closed unless an amount is above its limit (ch.145)', () => {
     render(<DayMicronutrients day={day} needs={needs} />);
     const box = document.querySelector('[data-day-micronutrients]') as HTMLDetailsElement;
+    // calcium is above its upper limit, so the box is open and the summary says so
     expect(box.open).toBe(true);
-    expect(box.querySelector('summary')!.textContent).toBe('Vitamins and minerals: 3 of 5 reach your need');
+    expect(box.querySelector('summary')!.textContent).toBe('Vitamins and minerals: 3 of 5 reach your need 1 above the upper limit');
     expect(box.querySelector('.note-list')!.textContent).toContain('Estimates for 2 of 3 dishes and 1 side foods.');
     const row = (key: string) => box.querySelector(`[data-nutrient="${key}"]`)!;
     const lines = (key: string) => [...row(key).querySelectorAll('dd > span')].map((s) => s.textContent);
@@ -131,6 +132,13 @@ describe('DayMicronutrients with the needs (ch.112)', () => {
     const deficiency = box.querySelector('[data-deficiency-note]')!;
     expect(deficiency.textContent).toContain('ask your doctor');
     expect(deficiency.querySelector('a')!.getAttribute('href')).toBe('https://medlineplus.gov/ency/article/002399.htm');
+  });
+
+  it('is closed when no amount is above its upper limit (ch.145)', () => {
+    render(<DayMicronutrients day={{ ...day, estimatedFromDishesWithEstimate: { ...day.estimatedFromDishesWithEstimate, calcium: 900 } }} needs={needs} />);
+    const box = document.querySelector('[data-day-micronutrients]') as HTMLDetailsElement;
+    expect(box.open).toBe(false);
+    expect(box.querySelector('summary')!.textContent).toBe('Vitamins and minerals: 2 of 5 reach your need');
   });
 
   it('draws the band to an upper limit only when it covers all food (ch.115)', () => {

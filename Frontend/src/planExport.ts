@@ -277,9 +277,9 @@ export function planToText(plan: MealPlan, recipes?: PlanRecipes, texts?: PlanTe
 
 // ---------------------------------------------------------------- workbook
 
-type Cell = string | number | null;
+export type Cell = string | number | null;
 /** `wrap`: columns whose cells keep their line breaks (ch.114). */
-interface Sheet { name: string; header: string[]; rows: Cell[][]; widths: number[]; wrap?: number[] }
+export interface Sheet { name: string; header: string[]; rows: Cell[][]; widths: number[]; wrap?: number[] }
 
 /** Excel keeps at most 32,767 characters in a cell. */
 const MAX_CELL = 32000;
@@ -425,7 +425,7 @@ function sheetXml(sheet: Sheet): string {
     + `<cols>${cols}</cols><sheetData>${rows}</sheetData></worksheet>`;
 }
 
-function workbook(sheets: Sheet[]): Uint8Array {
+export function workbook(sheets: Sheet[]): Uint8Array {
   const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
   const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const files: [string, string][] = [

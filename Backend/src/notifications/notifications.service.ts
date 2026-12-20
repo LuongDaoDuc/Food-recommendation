@@ -18,7 +18,9 @@ import {
   ANNOUNCEMENT_WITHDRAWN_EVENT,
   MAX_ACTIVE_ANNOUNCEMENTS,
   NotificationKind,
+  PREMIUM_ENDING_NOTICE_DAYS,
   activeAnnouncement,
+  premiumEndingNoticeId,
 } from './notifications';
 
 const SERIALIZABLE = { isolationLevel: Prisma.TransactionIsolationLevel.Serializable };
@@ -34,6 +36,7 @@ export class NotificationsService {
   async list(userId: string, query: PageQueryDto, now = new Date()): Promise<NotificationListDto> {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
+    await this.addPremiumEnding(userId, now);
     const where = { userId };
     const [total, rows, announcements] = await withDatabase(() => this.prisma.$transaction([
       this.prisma.notification.count({ where }),
@@ -47,15 +50,18 @@ export class NotificationsService {
       }),
     ]));
     const reportIds = rows.filter((row) => row.kind === 'report_closed').map((row) => row.refId);
-    const ticketIds = rows.filter((row) => row.kind !== 'report_closed').map((row) => row.refId);
-    // Only the person's own reports and questions: the notice never tells about someone else's row.
-    const [reports, tickets] = await withDatabase(() => this.prisma.$transaction([
+    const ticketIds = rows.filter((row) => row.kind === 'support_answered' || row.kind === 'support_closed').map((row) => row.refId);
+    const periodIds = rows.filter((row) => row.kind === 'premium_ending').map((row) => row.refId);
+    // Only the person's own reports, questions and periods: the notice never tells about someone else's row.
+    const [reports, tickets, periods] = await withDatabase(() => this.prisma.$transaction([
       this.prisma.recipeReport.findMany({
         where: { id: { in: reportIds }, userId },
         select: { id: true, recipeId: true, recipeName: true, status: true, recipeHidden: true },
       }),
       this.prisma.supportTicket.findMany({ where: { id: { in: ticketIds }, userId }, select: { id: true, subject: true } }),
+      this.prisma.subscription.findMany({ where: { id: { in: periodIds }, userId }, select: { id: true, endsAt: true } }),
     ]));
+    const endOf = new Map(periods.map((row) => [row.id, row.endsAt.toISOString()]));
     const reportOf = new Map(reports.map((row) => [row.id, row]));
     const subjectOf = new Map(tickets.map((row) => [row.id, row.subject]));
     const items: NotificationDto[] = rows.map((row) => {
@@ -70,6 +76,7 @@ export class NotificationsService {
         title: report?.recipeName ?? subjectOf.get(row.refId) ?? null,
         outcome: report && (report.status === 'resolved' || report.status === 'dismissed') ? report.status : null,
         recipeHidden: report?.recipeHidden ?? false,
+        endsAt: row.kind === 'premium_ending' ? endOf.get(row.refId) ?? null : null,
       };
     });
     return {
@@ -80,11 +87,30 @@ export class NotificationsService {
   }
 
   async unread(userId: string, now = new Date()): Promise<number> {
+    await this.addPremiumEnding(userId, now);
     const [notices, announcements] = await withDatabase(() => this.prisma.$transaction([
       this.prisma.notification.count({ where: { userId, readAt: null } }),
       this.prisma.announcement.count({ where: { ...activeAnnouncement(now), reads: { none: { userId } } } }),
     ]));
     return notices + announcements;
+  }
+
+  /**
+   * Ch.144: when the last Premium period in force ends within PREMIUM_ENDING_NOTICE_DAYS, add one notice for it.
+   * Periods bought in advance follow each other, so the last one (latest end) is when Premium stops; buying
+   * another period moves the end and a new notice comes for the new last period.
+   */
+  private async addPremiumEnding(userId: string, now: Date): Promise<void> {
+    const periods = await withDatabase(() => this.prisma.subscription.findMany({
+      where: { userId, refundedAt: null, endsAt: { gt: now } }, select: { id: true, startsAt: true, endsAt: true },
+    }));
+    if (!periods.some((row) => row.startsAt <= now)) return; // Free now: nothing ends.
+    const last = periods.reduce((a, b) => (b.endsAt > a.endsAt ? b : a));
+    if (last.endsAt.getTime() - now.getTime() > PREMIUM_ENDING_NOTICE_DAYS * DAY_MS) return;
+    await withDatabase(() => this.prisma.notification.createMany({
+      data: [{ id: premiumEndingNoticeId(last.id), userId, kind: 'premium_ending', refId: last.id, createdAt: now }],
+      skipDuplicates: true,
+    }));
   }
 
   /** Unknown ids, or ids of someone else, are ignored. */

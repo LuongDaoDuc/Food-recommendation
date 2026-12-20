@@ -1,5 +1,5 @@
 import { ApiError } from './api/client';
-import { t } from './i18n';
+import { locale, num, t } from './i18n';
 
 /**
  * User-facing text for Backend error codes (ch.40; English UI since ch.55;
@@ -43,7 +43,8 @@ export const ERROR_TEXT: Record<string, string> = {
   announcement_not_active: 'This announcement is no longer shown. Reload the page.',
   feedback_reasons_not_allowed: 'Reasons can only be given when the plan did not suit you.',
   // Free and Premium (ch.136)
-  plan_limit_reached: 'Free accounts can make 8 meal plans a month. You can make more next month; swapping a dish still works.',
+  // Ch.144: the number comes from `details` (errorText); this is the text when they are missing.
+  plan_limit_reached: 'Free accounts have a monthly limit on meal plans. You can make more next month; swapping a dish still works.',
   subscription_not_active: 'You have no Premium period in force.',
   subscription_already_cancelled: 'Renewal is already stopped.',
   service_plan_not_found: 'This plan does not exist. Reload the page.',
@@ -73,6 +74,12 @@ export const ERROR_TEXT: Record<string, string> = {
   sponsor_campaign_dates_invalid: 'The campaign must end on or after its first day.',
   sponsor_campaign_products_invalid: 'Every product must exist and belong to the sponsor.',
   sponsor_campaign_already_disabled: 'This campaign is already stopped.',
+  // Ch.142: pictures, coupon
+  sponsor_image_missing: 'Choose a picture file.',
+  sponsor_image_too_large: 'The picture is larger than 512 KB.',
+  sponsor_image_type_invalid: 'The picture must be a JPEG, PNG or WebP file.',
+  sponsor_image_not_found: 'Picture not found.',
+  sponsor_coupon_incomplete: 'A coupon needs both its code and the text of the offer.',
   sponsored_not_enabled: 'Sponsored suggestions are turned off.',
   sponsored_placement_not_allowed: 'Sponsored products are not shown here for your plan.',
   sponsored_offer_not_running: 'This product is not in a running campaign.',
@@ -91,6 +98,7 @@ export const ERROR_TEXT: Record<string, string> = {
   session_not_found: 'This device has already signed out or its session has expired.',
   // meal plans / recipes / profile
   calorie_target_required: 'Enter your body metrics (or save a health profile) so a calorie target can be calculated before creating a meal plan.',
+  plan_too_long: 'This meal plan has more days than your service plan allows. Premium plans can be longer.',
   guest_plan_too_long: 'A trial meal plan can have at most 3 days. Create an account to plan up to 7 days.',
   guest_fields_for_account: 'Accounts use the saved health profile and preferences. Please update them on the Profile page.',
   not_enough_recipes: 'Not enough recipes match your preferences. Try relaxing the diet, excluded ingredients or cooking time.',
@@ -258,6 +266,12 @@ function byStatus(status: number): string {
   return t('Something went wrong.');
 }
 
+/** "YYYY-MM-DD" as ui.tsx dateText does (ui.tsx imports this file, so it is not imported back). */
+function resetDate(day: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString(locale('date'), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
 /** User-facing text for any error the web can meet. */
 export function errorText(error: unknown): string {
   if (error instanceof ApiError) {
@@ -277,6 +291,24 @@ export function errorText(error: unknown): string {
           ? t(seconds === 1 ? '{n} second' : '{n} seconds', { n: seconds })
           : t(minutes === 1 ? '{n} minute' : '{n} minutes', { n: minutes });
         return t('Too many requests. Please try again in {wait}.', { wait });
+      }
+    }
+    if (error.code === 'plan_limit_reached' && details && !Array.isArray(details)) {
+      const limit = Number(details.limit);
+      const resetsOn = typeof details.resetsOn === 'string' ? details.resetsOn : null;
+      if (Number.isInteger(limit) && limit > 0 && resetsOn) {
+        return t('Free accounts can make {n} meal plans a month. You can make more from {date}; swapping a dish still works. Premium has no monthly limit.', {
+          n: num(limit), date: resetDate(resetsOn),
+        });
+      }
+    }
+    if (error.code === 'plan_too_long' && details && !Array.isArray(details)) {
+      const maxDays = Number(details.maxDays);
+      const premiumMaxDays = Number(details.premiumMaxDays);
+      if (Number.isInteger(maxDays) && maxDays > 0 && Number.isInteger(premiumMaxDays) && premiumMaxDays > maxDays) {
+        return t('Free meal plans can have at most {n} days. Premium plans can have up to {m}.', {
+          n: num(maxDays), m: num(premiumMaxDays),
+        });
       }
     }
     if (error.code === 'goal_not_allowed' && details && !Array.isArray(details)) {

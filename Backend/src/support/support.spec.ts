@@ -33,7 +33,7 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function setup(opts: { ticket?: Record<string, unknown> | null; openCount?: number; outbox?: 'ok' | 'off' } = {}) {
+function setup(opts: { ticket?: Record<string, unknown> | null; openCount?: number; outbox?: 'ok' | 'off'; premium?: boolean } = {}) {
   const ticket = opts.ticket === undefined ? row() : opts.ticket;
   const tx: Record<string, Record<string, jest.Mock>> = {
     supportTicket: {
@@ -52,6 +52,8 @@ function setup(opts: { ticket?: Record<string, unknown> | null; openCount?: numb
       findUnique: jest.fn(async () => ticket ?? row()),
       findFirst: jest.fn(async () => ticket),
     },
+    // Ch.145: accounts with Premium in force (priority support).
+    subscription: { findMany: jest.fn(async () => (opts.premium ? [{ userId: USER }] : [])) },
     $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<void>) => fn(tx)) as jest.Mock,
   };
   const outbox = opts.outbox === 'off'
@@ -246,5 +248,42 @@ describe('chapter 132: the answer e-mail', () => {
     expect(transport.send.mock.calls[0][1].subject).toContain('Trả lời câu hỏi: S');
     expect(prisma.emailOutbox.updateMany.mock.calls[0][0].data).toMatchObject({ status: 'sent', payloadCiphertext: null });
     jest.restoreAllMocks();
+  });
+});
+
+describe('chapter 145: priority support for Premium', () => {
+  const OTHER = '33333333-3333-4333-8333-333333333333';
+  function listSetup(premiumRows: unknown[], otherRows: unknown[], premiumCount: number) {
+    const { service, prisma } = setup({ premium: true });
+    const findMany = jest.fn(async (args: { where: Record<string, unknown>; skip: number; take: number }) =>
+      ('user' in args.where ? premiumRows : otherRows).slice(0, args.take));
+    const count = jest.fn(async (args: { where: Record<string, unknown> }) => ('user' in args.where ? premiumCount : 3));
+    Object.assign(prisma.supportTicket, { findMany, count });
+    (prisma.$transaction as jest.Mock).mockImplementation(async (arg: unknown) => Promise.all(arg as Promise<unknown>[]));
+    return { service, findMany };
+  }
+
+  it('lists questions from Premium accounts first in the open queue, marked priority', async () => {
+    const premiumRow = row({ id: 'p1' });
+    const guestRow = row({ id: 'g1', userId: null, guestSessionId: GUEST });
+    const { service, findMany } = listSetup([premiumRow], [guestRow, row({ id: 'f1', userId: OTHER })], 1);
+    const result = await service.adminList({ status: 'open' }, NOW);
+    expect(result.items.map((item) => [item.id, item.priority])).toEqual([['p1', true], ['g1', false], ['f1', false]]);
+    expect(result).toMatchObject({ total: 3, open: 3 });
+    // Oldest first inside each group; the second query starts after the Premium ones.
+    expect(findMany.mock.calls[0][0]).toMatchObject({ orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], skip: 0, take: 20 });
+    expect(findMany.mock.calls[1][0]).toMatchObject({ skip: 0, take: 19 });
+  });
+
+  it('a later page skips the Premium questions already shown', async () => {
+    const { service, findMany } = listSetup([], [row({ id: 'f2', userId: OTHER })], 1);
+    await service.adminList({ status: 'open', page: 2, limit: 1 }, NOW);
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(findMany.mock.calls[0][0]).toMatchObject({ skip: 0, take: 1 });
+  });
+
+  it('marks one question as priority while its asker has Premium', async () => {
+    expect((await setup({ premium: true }).service.adminGet(TICKET)).priority).toBe(true);
+    expect((await setup().service.adminGet(TICKET)).priority).toBe(false);
   });
 });

@@ -8,9 +8,10 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { SponsoredItem, sponsoredApi } from './api/endpoints';
+import { SponsoredItem, sponsoredApi, sponsorImageUrl } from './api/endpoints';
 import { NUTRIENT_NAMES } from './healthSummary';
 import { num, t } from './i18n';
+import { vnd } from './premium';
 import { dateTime, ErrorBox } from './ui';
 
 export const SPONSORED_SETTINGS_KEY = ['sponsored', 'settings'] as const;
@@ -36,19 +37,47 @@ export function SponsoredCard({ item, placement, page }: { item: SponsoredItem; 
   const [open, setOpen] = useState(false);
   const [clicked, setClicked] = useState(false);
   useEffect(() => { countViewOnce(item, placement, page); }, [item, placement, page]);
+  /** A click is counted once per card: opening the details or following a link of the sponsor. */
+  const countClick = () => {
+    if (clicked) return;
+    setClicked(true);
+    void sponsoredApi.event({ productId: item.productId, campaignId: item.campaignId, placement, kind: 'click' }).catch(() => undefined);
+  };
   const toggle = () => {
-    if (!open && !clicked) {
-      setClicked(true);
-      void sponsoredApi.event({ productId: item.productId, campaignId: item.campaignId, placement, kind: 'click' }).catch(() => undefined);
-    }
+    if (!open) countClick();
     setOpen(!open);
   };
+  const [copied, setCopied] = useState(false);
+  const copy = (code: string) => {
+    countClick();
+    void navigator.clipboard?.writeText(code).then(() => setCopied(true), () => undefined);
+  };
+  const link = (url: string, text: string) => (
+    <a href={url} target="_blank" rel="sponsored noopener noreferrer" onClick={countClick}>{text}</a>
+  );
   return (
-    <li className="card sponsored-item" data-sponsored-product={item.productId} data-kind={item.kind}>
-      <p>
+    <li className={item.imageId ? 'card sponsored-item with-image' : 'card sponsored-item'} data-sponsored-product={item.productId} data-kind={item.kind}>
+      {item.imageId && <img className="sponsored-image" src={sponsorImageUrl(item.imageId)} alt={item.name} loading="lazy" />}
+      <div className="sponsored-body">
+      <p className="sponsored-sponsor">
         <span className="pill closed">{t('Sponsored')}</span>{' '}
-        <strong>{item.name}</strong> <span className="muted small">({item.sponsorName})</span>
+        {item.sponsorLogoId && <img className="sponsored-logo" src={sponsorImageUrl(item.sponsorLogoId)} alt="" />}
+        <span className="muted small">{item.sponsorName}</span>
       </p>
+      {item.headline && <p className="sponsored-headline">{item.headline}</p>}
+      <p>
+        <strong>{item.name}</strong>
+        {item.priceVnd !== null && <span className="muted small"> · {t('Reference price {amount}', { amount: vnd(item.priceVnd) })}</span>}
+      </p>
+      {item.body && <p className="small">{item.body}</p>}
+      {item.couponCode && (
+        <div className="sponsored-coupon" data-coupon>
+          <span className="small">{item.couponText}</span>{' '}
+          <code>{item.couponCode}</code>{' '}
+          <button type="button" className="link" onClick={() => copy(item.couponCode as string)}>{copied ? t('Copied') : t('Copy code')}</button>
+          <span className="muted small"> {t('Valid until {date}.', { date: item.endsOn })}</span>
+        </div>
+      )}
       <ul className="small">
         {item.reasons.slice(0, 3).map((reason) => (
           <li key={reason.nutrient}>
@@ -68,10 +97,13 @@ export function SponsoredCard({ item, placement, page }: { item: SponsoredItem; 
       )}
       <div className="row">
         <button type="button" className="link" aria-expanded={open} onClick={toggle}>{open ? t('Hide details') : t('Details')}</button>
+        {item.productUrl && link(item.productUrl, t('View the product'))}
+        {item.sponsorUrl && link(item.sponsorUrl, t('About {sponsor}', { sponsor: item.sponsorName }))}
       </div>
       {open && (
         <div className="small" data-sponsored-details>
           {item.description && <p>{item.description}</p>}
+          {item.sponsorDescription && <p className="muted">{item.sponsorName}: {item.sponsorDescription}</p>}
           <p>
             {item.kind === 'food'
               ? t('One portion: {portion}, about {kcal} kcal. Amounts from USDA FoodData Central for this kind of food.', {
@@ -83,6 +115,7 @@ export function SponsoredCard({ item, placement, page }: { item: SponsoredItem; 
         </div>
       )}
       {item.sample && <p className="muted small">{t('Sample product made for this project; not a real brand or offer.')}</p>}
+      </div>
     </li>
   );
 }

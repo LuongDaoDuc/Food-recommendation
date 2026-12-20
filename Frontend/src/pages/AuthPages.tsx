@@ -8,6 +8,7 @@ import { PageTitle } from '../pageTitle';
 import { t } from '../i18n';
 import { passwordHint, PasswordField } from '../passwordField';
 import { ErrorBox, Field } from '../ui';
+import { clearPremiumIntent, peekPremiumIntent, rememberPremiumIntent } from '../signupIntent';
 
 export const INVALID_LOGIN = 'Incorrect email or password, or the account is locked.';
 // The Backend words these neutrally on purpose (no account enumeration); the
@@ -73,8 +74,13 @@ export function LoginPage() {
     });
   };
 
+  // Ch.144: chosen Premium before registering; read once, on the first render that has the account.
+  const [intent] = useState(() => (state?.from ? null : peekPremiumIntent()));
   // Just signed in, or opened while signed in.
-  if (ready && user) return <Navigate to={pageAfterLogin(user.role, state?.from)} replace />;
+  if (ready && user) {
+    if (intent) clearPremiumIntent();
+    return <Navigate to={user.role === 'user' && intent ? intent : pageAfterLogin(user.role, state?.from)} replace />;
+  }
   return (
     <form className="card narrow" onSubmit={submit}>
       <PageTitle>{t('Sign in')}</PageTitle>
@@ -100,6 +106,8 @@ export function LoginPage() {
 }
 
 export function RegisterPage() {
+  const [params] = useSearchParams();
+  const premium = params.get('next') === 'premium';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -111,6 +119,7 @@ export function RegisterPage() {
     void run(async () => {
       if (password !== confirm) throw new Error('The two passwords do not match.');
       await authApi.register(email, password);
+      if (premium) rememberPremiumIntent();
       setDone(REGISTER_ACCEPTED);
     });
   };
@@ -131,6 +140,11 @@ export function RegisterPage() {
   return (
     <form className="card narrow" onSubmit={submit}>
       <PageTitle>{t('Create account')}</PageTitle>
+      {premium && (
+        <p className="muted" data-signup-premium>
+          {t('You chose Premium. After you verify your email and sign in on this browser, the page to buy it opens.')}
+        </p>
+      )}
       <Field label={t('Email')}>
         <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
       </Field>

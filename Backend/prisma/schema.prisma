@@ -329,7 +329,7 @@ model SupportMessage {
 model Notification {
   id        String    @id @db.Uuid
   userId    String    @map("user_id") @db.Uuid
-  /// report_closed | support_answered | support_closed
+  /// report_closed | support_answered | support_closed | premium_ending (ch.144, refId = the Premium period)
   kind      String    @db.VarChar(24)
   /// The recipe report or support question; no relation (both are deleted with the account anyway).
   refId     String    @map("ref_id") @db.Uuid
@@ -695,17 +695,27 @@ model Payment {
 
 /// A sponsor. Sponsors only ever get totals (src/sponsored), never anything about a person.
 model Sponsor {
-  id        String             @id @db.Uuid
-  name      String             @db.VarChar(80)
+  id           String             @id @db.Uuid
+  name         String             @db.VarChar(80)
+  /// Ch.142, shown to people: website, description, logo.
+  websiteUrl   String?            @map("website_url") @db.VarChar(300)
+  description  String?            @db.VarChar(300)
+  logoImageId  String?            @map("logo_image_id") @db.Uuid
+  /// Ch.142, administrators only: the contact at the sponsor and notes.
+  contactName  String?            @map("contact_name") @db.VarChar(80)
+  contactEmail String?            @map("contact_email") @db.VarChar(254)
+  contactPhone String?            @map("contact_phone") @db.VarChar(20)
+  notes        String?            @db.VarChar(500)
   /// Sample data made for the project (shown as illustrative).
-  sample    Boolean            @default(true)
-  active    Boolean            @default(true)
+  sample       Boolean            @default(true)
+  active       Boolean            @default(true)
   /// The administrator; no relation, never shown to people.
-  createdBy String?            @map("created_by") @db.Uuid
-  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  products  SponsoredProduct[]
-  campaigns SponsorCampaign[]
+  createdBy    String?            @map("created_by") @db.Uuid
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  products     SponsoredProduct[]
+  campaigns    SponsorCampaign[]
+  logo         SponsorImage?      @relation("SponsorLogo", fields: [logoImageId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
   @@map("sponsors")
   @@schema("app")
@@ -713,27 +723,32 @@ model Sponsor {
 
 /// A product that may be suggested. Food: the amounts of a USDA side food (side_food_key). Supplement: per dose.
 model SponsoredProduct {
-  id          String   @id @db.Uuid
-  sponsorId   String   @map("sponsor_id") @db.Uuid
-  name        String   @db.VarChar(120)
+  id          String        @id @db.Uuid
+  sponsorId   String        @map("sponsor_id") @db.Uuid
+  name        String        @db.VarChar(120)
   /// food | supplement
-  kind        String   @db.VarChar(16)
-  sideFoodKey String?  @map("side_food_key") @db.VarChar(48)
+  kind        String        @db.VarChar(16)
+  sideFoodKey String?       @map("side_food_key") @db.VarChar(48)
   /// Supplement: one dose as shown ("1 tablet").
-  portion     String?  @db.VarChar(60)
+  portion     String?       @db.VarChar(60)
   /// Supplement: amounts per dose, in the units of micronutrientTargets.
   amounts     Json?
   /// Supplement: dietary flags it meets.
-  dietary     String[] @default([]) @db.VarChar(32)
+  dietary     String[]      @default([]) @db.VarChar(32)
   /// Supplement: words an excluded ingredient is matched against.
-  words       String[] @default([]) @db.VarChar(60)
-  description String?  @db.VarChar(300)
-  sample      Boolean  @default(true)
-  active      Boolean  @default(true)
-  createdBy   String?  @map("created_by") @db.Uuid
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  sponsor     Sponsor  @relation(fields: [sponsorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  words       String[]      @default([]) @db.VarChar(60)
+  description String?       @db.VarChar(300)
+  sample      Boolean       @default(true)
+  active      Boolean       @default(true)
+  /// Ch.142: its picture, its page at the sponsor, a reference price (the app sells nothing).
+  imageId     String?       @map("image_id") @db.Uuid
+  productUrl  String?       @map("product_url") @db.VarChar(300)
+  priceVnd    Int?          @map("price_vnd")
+  createdBy   String?       @map("created_by") @db.Uuid
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  sponsor     Sponsor       @relation(fields: [sponsorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  image       SponsorImage? @relation(fields: [imageId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
   @@index([sponsorId], map: "sponsored_products_sponsor_idx")
   @@map("sponsored_products")
@@ -750,13 +765,36 @@ model SponsorCampaign {
   clickRateVnd Int                @default(0) @map("click_rate_vnd")
   productIds   String[]           @map("product_ids") @db.Uuid
   disabledAt   DateTime?          @map("disabled_at") @db.Timestamptz(6)
+  /// Ch.142: its picture, headline and text, and a coupon valid while it runs.
+  imageId      String?            @map("image_id") @db.Uuid
+  headline     String?            @db.VarChar(100)
+  body         String?            @db.VarChar(300)
+  couponCode   String?            @map("coupon_code") @db.VarChar(30)
+  couponText   String?            @map("coupon_text") @db.VarChar(120)
   createdBy    String?            @map("created_by") @db.Uuid
   createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   sponsor      Sponsor            @relation(fields: [sponsorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  image        SponsorImage?      @relation(fields: [imageId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   stats        SponsorDailyStat[]
 
   @@index([sponsorId], map: "sponsor_campaigns_sponsor_idx")
   @@map("sponsor_campaigns")
+  @@schema("app")
+}
+
+/// Ch.142: a sponsor logo or a picture of a sponsored product or campaign (JPEG, PNG or WebP, at most 512 KB). It never changes.
+model SponsorImage {
+  id          String             @id @db.Uuid
+  contentType String             @map("content_type") @db.VarChar(16)
+  bytes       Bytes              @db.ByteA
+  sha256      String             @db.Char(64)
+  createdBy   String?            @map("created_by") @db.Uuid
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  products    SponsoredProduct[]
+  campaigns   SponsorCampaign[]
+  sponsors    Sponsor[]          @relation("SponsorLogo")
+
+  @@map("sponsor_images")
   @@schema("app")
 }
 

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MySubscription, PlansOverview } from './api/endpoints';
@@ -14,11 +14,11 @@ vi.mock('./api/endpoints', async (importOriginal) => ({
 import { PriceCards, yearSaving } from './pricing';
 
 const PLANS: PlansOverview = {
-  freeMonthlyPlans: 8, paymentsOpen: true,
+  freeMonthlyPlans: 4, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, freePlansAvoided: 2, premiumPlansAvoided: 5, paymentsOpen: true,
   plans: [{ code: 'premium_month', months: 1, priceVnd: 49000 }, { code: 'premium_year', months: 12, priceVnd: 490000 }],
 };
 const sub = (tier: 'free' | 'premium'): MySubscription => ({
-  ...PLANS, tier, current: null, usedThisMonth: 3, remaining: tier === 'free' ? 5 : null, resetsOn: '2027-01-01',
+  ...PLANS, tier, current: null, usedThisMonth: 3, remaining: tier === 'free' ? 1 : null, resetsOn: '2027-01-01',
   history: tier === 'premium' ? [{
     id: 'p', planCode: 'premium_month', priceVnd: 49000, startsAt: '2026-12-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z',
     cancelledAt: null, refundedAt: null,
@@ -45,12 +45,16 @@ describe('Plans and prices (ch.140)', () => {
 
   it('shows Free and both Premium plans with prices from the API; a visitor is asked to create an account', () => {
     show();
-    expect(card('free').textContent).toContain('0 VND');
-    expect(card('free').textContent).toContain('8 meal plans a month');
+    // Ch.142 (user request): the Free card says "Free", not "0 VND", and invites to try.
+    expect(card('free').querySelector('.price')?.textContent).toBe('Free');
+    expect(card('free').textContent).not.toContain('0 VND');
+    expect(card('free').textContent).toContain('4 meal plans a month, up to 7 days each');
     expect(card('premium_month').textContent).toContain('49,000 VND');
     expect(card('premium_year').textContent).toContain('Save 16%');
     expect(card('premium_year').textContent).toContain('About 40,833 VND a month');
-    expect(screen.getAllByRole('link', { name: 'Create account' }).every((a) => a.getAttribute('href') === '/register')).toBe(true);
+    expect(within(card('free')).getByRole('link', { name: 'Try it now' }).getAttribute('href')).toBe('/register');
+    expect(screen.getAllByRole('link', { name: 'Create account' }).map((a) => a.getAttribute('href')))
+      .toEqual(['/register?next=premium', '/register?next=premium']);
   });
 
   it('a Free account sees its plan and an Upgrade button to the Account page', async () => {
@@ -77,5 +81,16 @@ describe('Plans and prices (ch.140)', () => {
     show({ ...PLANS, paymentsOpen: false });
     expect((await screen.findAllByText(/payment is not set up/)).length).toBe(2);
     expect(screen.queryByRole('link', { name: 'Upgrade to Premium' })).toBeNull();
+  });
+
+  it('ch.145: the Premium card lists its perks with numbers from the API', () => {
+    show({ ...PLANS, freeMonthlyPlans: 3, freeMaxPlanDays: 6, premiumMaxPlanDays: 12, premiumPlansAvoided: 4 });
+    expect(card('free').textContent).toContain('3 meal plans a month, up to 6 days each');
+    const premium = card('premium_month').textContent ?? '';
+    expect(premium).toContain('Up to 12 days, no monthly limit');
+    expect(premium).toContain('New plans avoid the dishes of your 4 latest plans');
+    expect(premium).toContain('An Offers page with coupons from sponsors');
+    expect(premium).toContain('Your questions to support are answered first');
+    expect(premium).not.toContain('14');
   });
 });

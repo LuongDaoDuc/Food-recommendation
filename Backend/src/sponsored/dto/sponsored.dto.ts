@@ -1,8 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID,
-  Length, Matches, Max, Min,
+  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID,
+  Length, Matches, Max, Min, ValidateIf,
 } from 'class-validator';
 import { DIETARY_FLAGS } from '../../ml/ml.types';
 import {
@@ -46,6 +46,19 @@ export class SponsoredItemDto {
   @ApiProperty({ description: 'Energy of one portion (0 for supplements).' }) calories!: number;
   @ApiProperty({ nullable: true, type: String }) description!: string | null;
   @ApiProperty({ description: 'Sample data made for the project.' }) sample!: boolean;
+  @ApiProperty({ nullable: true, type: String, description: "The sponsor's website (ch.142)." }) sponsorUrl!: string | null;
+  @ApiProperty({ nullable: true, type: String }) sponsorDescription!: string | null;
+  @ApiProperty({ nullable: true, type: String, description: 'GET /sponsored/images/{id}.' }) sponsorLogoId!: string | null;
+  @ApiProperty({ nullable: true, type: String, description: "The product's page at the sponsor." }) productUrl!: string | null;
+  @ApiProperty({ nullable: true, type: Number, description: 'Reference price stated by the sponsor; the app sells nothing.' })
+  priceVnd!: number | null;
+  @ApiProperty({ nullable: true, type: String }) headline!: string | null;
+  @ApiProperty({ nullable: true, type: String, description: 'Text of the campaign.' }) body!: string | null;
+  @ApiProperty({ nullable: true, type: String }) couponCode!: string | null;
+  @ApiProperty({ nullable: true, type: String, example: '10 % off' }) couponText!: string | null;
+  @ApiProperty({ description: 'Last day of the campaign: the coupon is valid until then.' }) endsOn!: string;
+  @ApiProperty({ nullable: true, type: String, description: 'GET /sponsored/images/{imageId}: the product picture, else the campaign one.' })
+  imageId!: string | null;
   @ApiProperty({ type: [SponsoredReasonDto] }) reasons!: SponsoredReasonDto[];
 }
 
@@ -76,6 +89,13 @@ export class SponsoredEventDto {
 export class AdminSponsorDto {
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
+  @ApiProperty({ nullable: true, type: String }) websiteUrl!: string | null;
+  @ApiProperty({ nullable: true, type: String }) description!: string | null;
+  @ApiProperty({ nullable: true, type: String, description: 'GET /sponsored/images/{id}.' }) logoImageId!: string | null;
+  @ApiProperty({ nullable: true, type: String }) contactName!: string | null;
+  @ApiProperty({ nullable: true, type: String }) contactEmail!: string | null;
+  @ApiProperty({ nullable: true, type: String }) contactPhone!: string | null;
+  @ApiProperty({ nullable: true, type: String }) notes!: string | null;
   @ApiProperty() sample!: boolean;
   @ApiProperty() active!: boolean;
   @ApiProperty() products!: number;
@@ -84,10 +104,46 @@ export class AdminSponsorDto {
 
 export class AdminSponsorListDto {
   @ApiProperty({ type: [AdminSponsorDto] }) items!: AdminSponsorDto[];
+  @ApiPropertyOptional({ description: 'Id of the sponsor just added (ch.142: its logo is uploaded next).' }) createdId?: string;
 }
 
-export class CreateSponsorDto {
+/** http(s) with a host; javascript:, data: and the like are refused (ch.142). */
+export const WEBSITE_URL = /^https?:\/\/[^\s/$.?#][^\s]*$/i;
+export const PHONE = /^[+0-9 ().-]{6,20}$/;
+export const COUPON_CODE = /^[A-Za-z0-9_-]{3,30}$/;
+export const MAX_PRICE_VND = 100_000_000;
+/** Ch.142: an empty string clears a field (null); a field left out keeps its value. */
+const emptyToNull = ({ value }: { value: unknown }) => {
+  const v = typeof value === 'string' ? value.trim() : value;
+  return v === '' ? null : v;
+};
+/** Validate only when a value is given (null clears). */
+const given = ValidateIf((_o, v) => v !== undefined && v !== null);
+
+/** Ch.142: what people see about a sponsor, and its contact for administrators only. */
+class SponsorFieldsDto {
+  @ApiPropertyOptional({ nullable: true, maxLength: 300, example: 'https://example.com' })
+  @Transform(emptyToNull) @given @IsString() @Length(10, 300) @Matches(WEBSITE_URL) websiteUrl?: string | null;
+  @ApiPropertyOptional({ nullable: true, maxLength: 300 }) @Transform(emptyToNull) @given @IsString() @Length(1, 300) description?: string | null;
+  @ApiPropertyOptional({ nullable: true, maxLength: 80, description: 'Administrators only.' })
+  @Transform(emptyToNull) @given @IsString() @Length(1, 80) contactName?: string | null;
+  @ApiPropertyOptional({ nullable: true, maxLength: 254, description: 'Administrators only.' })
+  @Transform(emptyToNull) @given @IsEmail() @Length(3, 254) contactEmail?: string | null;
+  @ApiPropertyOptional({ nullable: true, maxLength: 20, description: 'Administrators only.' })
+  @Transform(emptyToNull) @given @Matches(PHONE) contactPhone?: string | null;
+  @ApiPropertyOptional({ nullable: true, maxLength: 500, description: 'Administrators only.' })
+  @Transform(emptyToNull) @given @IsString() @Length(1, 500) notes?: string | null;
+}
+
+export class CreateSponsorDto extends SponsorFieldsDto {
   @ApiProperty({ minLength: 2, maxLength: 80 }) @Transform(trim) @IsString() @Length(2, 80) name!: string;
+  @ApiProperty({ minLength: 3, maxLength: 200 }) @Transform(trim) @IsString() @Length(3, 200) reason!: string;
+}
+
+/** Ch.142: turn a sponsor on or off and/or change its details; a field left out keeps its value. */
+export class UpdateSponsorDto extends SponsorFieldsDto {
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() active?: boolean;
+  @ApiPropertyOptional({ minLength: 2, maxLength: 80 }) @IsOptional() @Transform(trim) @IsString() @Length(2, 80) name?: string;
   @ApiProperty({ minLength: 3, maxLength: 200 }) @Transform(trim) @IsString() @Length(3, 200) reason!: string;
 }
 
@@ -110,6 +166,9 @@ export class AdminSponsoredProductDto {
   @ApiProperty({ nullable: true, type: String }) description!: string | null;
   @ApiProperty() sample!: boolean;
   @ApiProperty() active!: boolean;
+  @ApiProperty({ nullable: true, type: String, description: 'GET /sponsored/images/{imageId} (ch.142).' }) imageId!: string | null;
+  @ApiProperty({ nullable: true, type: String }) productUrl!: string | null;
+  @ApiProperty({ nullable: true, type: Number }) priceVnd!: number | null;
 }
 
 export class SideFoodOptionDto {
@@ -124,6 +183,7 @@ export class AdminSponsoredProductListDto {
   sideFoods!: SideFoodOptionDto[];
   @ApiProperty({ type: [String], description: 'Nutrients a supplement may state (no vitamin K).' })
   supplementNutrients!: string[];
+  @ApiPropertyOptional({ description: 'Id of the product just added (ch.142: its picture is uploaded next).' }) createdId?: string;
 }
 
 export class CreateSponsoredProductDto {
@@ -147,6 +207,22 @@ export class CreateSponsoredProductDto {
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @Length(1, 60, { each: true }) words?: string[];
 
   @ApiPropertyOptional({ maxLength: 300 }) @IsOptional() @Transform(trim) @IsString() @Length(0, 300) description?: string;
+  @ApiPropertyOptional({ nullable: true, maxLength: 300, description: "The product's page at the sponsor (ch.142)." })
+  @Transform(emptyToNull) @given @IsString() @Length(10, 300) @Matches(WEBSITE_URL) productUrl?: string | null;
+  @ApiPropertyOptional({ nullable: true, minimum: 0, maximum: MAX_PRICE_VND, description: 'Reference price (ch.142).' })
+  @given @IsInt() @Min(0) @Max(MAX_PRICE_VND) priceVnd?: number | null;
+  @ApiProperty({ minLength: 3, maxLength: 200 }) @Transform(trim) @IsString() @Length(3, 200) reason!: string;
+}
+
+/** Ch.142: what people see about a product; its kind and amounts never change (add a new product instead). */
+export class UpdateSponsoredProductDto {
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() active?: boolean;
+  @ApiPropertyOptional({ minLength: 2, maxLength: 120 }) @IsOptional() @Transform(trim) @IsString() @Length(2, 120) name?: string;
+  @ApiPropertyOptional({ nullable: true, maxLength: 300 }) @Transform(emptyToNull) @given @IsString() @Length(1, 300) description?: string | null;
+  @ApiPropertyOptional({ nullable: true, maxLength: 300 })
+  @Transform(emptyToNull) @given @IsString() @Length(10, 300) @Matches(WEBSITE_URL) productUrl?: string | null;
+  @ApiPropertyOptional({ nullable: true, minimum: 0, maximum: MAX_PRICE_VND })
+  @given @IsInt() @Min(0) @Max(MAX_PRICE_VND) priceVnd?: number | null;
   @ApiProperty({ minLength: 3, maxLength: 200 }) @Transform(trim) @IsString() @Length(3, 200) reason!: string;
 }
 
@@ -161,14 +237,24 @@ export class AdminCampaignDto {
   @ApiProperty({ type: [String] }) productIds!: string[];
   @ApiProperty({ nullable: true, type: String }) disabledAt!: string | null;
   @ApiProperty({ enum: ['scheduled', 'running', 'ended', 'disabled'] }) state!: 'scheduled' | 'running' | 'ended' | 'disabled';
+  @ApiProperty({ nullable: true, type: String, description: 'GET /sponsored/images/{imageId} (ch.142).' }) imageId!: string | null;
+  @ApiProperty({ nullable: true, type: String }) headline!: string | null;
+  @ApiProperty({ nullable: true, type: String }) body!: string | null;
+  @ApiProperty({ nullable: true, type: String }) couponCode!: string | null;
+  @ApiProperty({ nullable: true, type: String }) couponText!: string | null;
 }
 
 export class AdminCampaignListDto {
   @ApiProperty({ type: [AdminCampaignDto] }) items!: AdminCampaignDto[];
+  @ApiPropertyOptional({ description: 'Id of the campaign just added (ch.142: its picture is uploaded next).' }) createdId?: string;
 }
 
 export class CreateCampaignDto {
   @ApiProperty() @IsUUID() sponsorId!: string;
+  @ApiPropertyOptional({ nullable: true, maxLength: 100 }) @Transform(emptyToNull) @given @IsString() @Length(3, 100) headline?: string | null;
+  @ApiPropertyOptional({ nullable: true, maxLength: 300 }) @Transform(emptyToNull) @given @IsString() @Length(1, 300) body?: string | null;
+  @ApiPropertyOptional({ nullable: true, example: 'MILK10' }) @Transform(emptyToNull) @given @Matches(COUPON_CODE) couponCode?: string | null;
+  @ApiPropertyOptional({ nullable: true, maxLength: 120 }) @Transform(emptyToNull) @given @IsString() @Length(3, 120) couponText?: string | null;
   @ApiProperty({ minLength: 2, maxLength: 80 }) @Transform(trim) @IsString() @Length(2, 80) name!: string;
   @ApiProperty({ example: '2027-01-01' }) @Matches(DATE) startsOn!: string;
   @ApiProperty({ example: '2027-03-31' }) @Matches(DATE) endsOn!: string;
@@ -177,6 +263,20 @@ export class CreateCampaignDto {
   @ApiProperty({ type: [String] })
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAX_PRODUCTS_PER_CAMPAIGN) @ArrayUnique() @IsUUID('all', { each: true })
   productIds!: string[];
+  @ApiProperty({ minLength: 3, maxLength: 200 }) @Transform(trim) @IsString() @Length(3, 200) reason!: string;
+}
+
+/** Ch.142: the advert of a campaign; the coupon is valid while the campaign runs (code and text go together). */
+class CampaignAdvertDto {
+  @ApiPropertyOptional({ nullable: true, maxLength: 100 }) @Transform(emptyToNull) @given @IsString() @Length(3, 100) headline?: string | null;
+  @ApiPropertyOptional({ nullable: true, maxLength: 300 }) @Transform(emptyToNull) @given @IsString() @Length(1, 300) body?: string | null;
+  @ApiPropertyOptional({ nullable: true, example: 'MILK10' }) @Transform(emptyToNull) @given @Matches(COUPON_CODE) couponCode?: string | null;
+  @ApiPropertyOptional({ nullable: true, maxLength: 120, example: '10 % off the first order' })
+  @Transform(emptyToNull) @given @IsString() @Length(3, 120) couponText?: string | null;
+}
+
+export class UpdateCampaignDto extends CampaignAdvertDto {
+  @ApiPropertyOptional({ minLength: 2, maxLength: 80 }) @IsOptional() @Transform(trim) @IsString() @Length(2, 80) name?: string;
   @ApiProperty({ minLength: 3, maxLength: 200 }) @Transform(trim) @IsString() @Length(3, 200) reason!: string;
 }
 

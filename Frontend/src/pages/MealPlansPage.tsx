@@ -1,4 +1,4 @@
-import { FormEvent, Fragment, useState } from 'react';
+import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../api/client';
@@ -90,6 +90,19 @@ function CreatePlanForm() {
   });
   // Ch.136: how many plans are left this month (accounts only).
   const allowance = useSubscription(!isGuest);
+  // Ch.145: Free plans up to freeMaxPlanDays, Premium up to premiumMaxPlanDays (both from the Backend).
+  const tierData = allowance.data;
+  const accountMaxDays = tierData
+    ? (tierData.tier === 'premium' ? tierData.premiumMaxPlanDays : tierData.freeMaxPlanDays)
+    : 7;
+  const daysHint = isGuest
+    ? t('Up to {n} days in the trial, 7 with an account.', { n: GUEST_MAX_PLAN_DAYS })
+    : !tierData ? undefined
+      : tierData.tier === 'premium'
+        ? t('Up to {n} days with Premium.', { n: num(tierData.premiumMaxPlanDays) })
+        : t('Up to {n} days; Premium plans can have up to {m}.', {
+          n: num(tierData.freeMaxPlanDays), m: num(tierData.premiumMaxPlanDays),
+        });
 
   const live = useLiveMetrics(health, isGuest);
   // The same problem is already shown above the button.
@@ -110,9 +123,8 @@ function CreatePlanForm() {
     <form className="card" onSubmit={submit}>
       <h2>{t('New meal plan')}</h2>
       <div className="grid">
-        <Field label={t('Number of days')}
-          hint={isGuest ? t('Up to {n} days in the trial, 7 with an account.', { n: GUEST_MAX_PLAN_DAYS }) : undefined}>
-          <RequiredNumberInput min={1} max={isGuest ? GUEST_MAX_PLAN_DAYS : 7} value={days} onChange={setDays} />
+        <Field label={t('Number of days')} hint={daysHint}>
+          <RequiredNumberInput min={1} max={isGuest ? GUEST_MAX_PLAN_DAYS : accountMaxDays} value={days} onChange={setDays} />
         </Field>
         <Field label={t('Meals per day')} hint={mealsHint(mealsPerDay)}>
           <RequiredNumberInput min={3} max={6} value={mealsPerDay} onChange={setMealsPerDay} />
@@ -871,6 +883,19 @@ export function DayTabs({ days, selected, onSelect }: {
     onSelect(next);
     document.getElementById(`day-tab-${days[next].dayIndex}`)?.focus();
   };
+  // Ch.145: on a phone the tabs scroll sideways; keep the chosen day in view (also when opened from a link).
+  const selectedIndex = days[selected]?.dayIndex;
+  useEffect(() => {
+    // Only the strip scrolls, never the page (scrollIntoView could move the page down on opening).
+    const tab = document.getElementById(`day-tab-${selectedIndex}`);
+    const strip = tab?.parentElement;
+    if (!tab || !strip || strip.scrollWidth <= strip.clientWidth) return;
+    const box = strip.getBoundingClientRect();
+    const own = tab.getBoundingClientRect();
+    if (own.left < box.left || own.right > box.right) {
+      strip.scrollLeft += own.left - box.left - (box.width - own.width) / 2;
+    }
+  }, [selectedIndex]);
   return (
     <div className="day-tabs" role="tablist" aria-label={t('Days of the plan')}>
       {days.map((day, i) => {

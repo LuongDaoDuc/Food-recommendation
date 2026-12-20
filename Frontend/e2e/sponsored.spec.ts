@@ -19,6 +19,8 @@ test.describe.configure({ mode: 'serial' });
 const facts = new Facts('ui_sponsored');
 const issues = newIssues();
 const ADMIN = adminEmail('sponsor');
+/** A 1×1 PNG (ch.142 uploads). */
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const FREE = userEmail('sponsorfree');
 const PREMIUM = userEmail('sponsorprem');
 const SPONSOR = `PW sponsor ${RUN}`;
@@ -173,7 +175,9 @@ test('Premium: không có khối dưới thực đơn, tự mở trang Ưu đãi
 test('quản trị viên: lượt xem/bấm, thêm nhà tài trợ, sản phẩm, chiến dịch (step-up), dừng và tắt', async () => {
   test.setTimeout(150_000);
   await admin.goto('/admin');
-  await admin.getByRole('link', { name: 'Open sponsored products' }).click();
+  // Ch.145: through the Money group of the Admin menu.
+  await admin.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Money' }).click();
+  await admin.getByRole('navigation', { name: 'Money pages' }).getByRole('link', { name: 'Sponsored products' }).click();
   await expect(admin).toHaveURL(/\/admin\/sponsored$/);
   await expect(admin.getByRole('heading', { level: 1 })).toHaveText('Sponsored products');
   const stats = admin.locator('[data-sponsor-stats]');
@@ -184,18 +188,31 @@ test('quản trị viên: lượt xem/bấm, thêm nhà tài trợ, sản phẩm
   expect(Number(views.replace(/,/g, ''))).toBeGreaterThanOrEqual(1);
   expect(Number(clicks.replace(/,/g, ''))).toBeGreaterThanOrEqual(1);
 
+  // Ch.142: each form opens from its button; pictures are uploaded with the record.
+  await admin.getByRole('button', { name: 'New sponsor' }).click();
   const sponsorForm = admin.locator('[data-sponsor-form]');
-  await sponsorForm.getByLabel('Name').fill(SPONSOR);
+  await sponsorForm.getByLabel('Name', { exact: true }).fill(SPONSOR);
+  await sponsorForm.getByLabel('Website, for readers to learn more').fill('https://example.com/playwright');
+  await sponsorForm.getByLabel('Contact email').fill('sales@example.com');
+  await sponsorForm.getByLabel('Logo (optional)').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
   await sponsorForm.getByLabel('Reason for the audit log').fill('Playwright sponsored run');
   await sponsorForm.getByRole('button', { name: 'Add sponsor' }).click();
   const sponsorRow = admin.locator('[data-sponsor]', { hasText: SPONSOR });
   const asked = [await stepUpIfAsked(admin, sponsorRow)];
   await expect(sponsorRow).toContainText('On');
   await expect(sponsorRow).not.toContainText('(sample data)');
+  await expect(sponsorRow.getByRole('link', { name: 'https://example.com/playwright' })).toHaveAttribute('rel', /sponsored/);
+  await expect(sponsorRow).toContainText('Contact: sales@example.com');
+  const logo = sponsorRow.locator('img.sp-thumb');
+  await expect(logo).toBeVisible();
+  facts.set('logoLoaded', await logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0));
 
+  await admin.getByRole('button', { name: 'New product' }).click();
   const productForm = admin.locator('[data-product-form]');
-  await productForm.getByLabel('Sponsor').selectOption({ label: SPONSOR });
-  await productForm.getByLabel('Name').fill(PRODUCT);
+  await productForm.getByRole('combobox', { name: 'Sponsor', exact: true }).selectOption({ label: SPONSOR });
+  await productForm.getByLabel('Name', { exact: true }).fill(PRODUCT);
+  await productForm.getByLabel('Reference price (VND, optional)').fill('25000');
+  await productForm.getByLabel('Product picture (optional)').setInputFiles({ name: 'p.png', mimeType: 'image/png', buffer: PNG });
   await productForm.getByLabel('Kind').selectOption('food');
   await productForm.getByLabel('USDA side food it is (its amounts are used)').selectOption('tofu');
   await productForm.getByLabel('Reason for the audit log').fill('Playwright sponsored run');
@@ -203,12 +220,19 @@ test('quản trị viên: lượt xem/bấm, thêm nhà tài trợ, sản phẩm
   const productRow = admin.locator('[data-sponsored-product-row]', { hasText: PRODUCT });
   asked.push(await stepUpIfAsked(admin, productRow));
   await expect(productRow).toContainText('On');
-  facts.set('productAmounts', (await productRow.locator('p.muted').textContent())?.trim());
+  facts.set('productAmounts', (await productRow.locator('[data-amounts]').textContent())?.trim());
+  await expect(productRow).toContainText('Reference price 25,000 VND');
+  facts.set('productImageLoaded', await productRow.locator('img.sp-thumb')
+    .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0));
 
+  await admin.getByRole('button', { name: 'New campaign' }).click();
   const campaignForm = admin.locator('[data-campaign-form]');
   const today = new Date().toISOString().slice(0, 10);
-  await campaignForm.getByLabel('Sponsor').selectOption({ label: SPONSOR });
-  await campaignForm.getByLabel('Name').fill(CAMPAIGN);
+  await campaignForm.getByRole('combobox', { name: 'Sponsor', exact: true }).selectOption({ label: SPONSOR });
+  await campaignForm.getByLabel('Name', { exact: true }).fill(CAMPAIGN);
+  await campaignForm.getByLabel('Headline (shown to people)').fill('Playwright headline');
+  await campaignForm.getByLabel('Coupon code (optional)').fill('PW10');
+  await campaignForm.getByLabel('What the coupon gives').fill('10 % off');
   await campaignForm.getByLabel('First day').fill(today);
   await campaignForm.getByLabel('Last day').fill('2027-12-31');
   await campaignForm.getByLabel('Estimated commission per click (VND)').fill('500');
@@ -218,6 +242,7 @@ test('quản trị viên: lượt xem/bấm, thêm nhà tài trợ, sản phẩm
   const campaignRow = admin.locator('[data-campaign]', { hasText: CAMPAIGN });
   asked.push(await stepUpIfAsked(admin, campaignRow));
   await expect(campaignRow).toContainText('1 products');
+  await expect(campaignRow.locator('[data-coupon]')).toHaveText('Coupon PW10: 10 % off');
   facts.set('campaignState', (await campaignRow.locator('.pill').textContent())?.trim());
 
   await campaignRow.getByRole('button', { name: 'Stop campaign' }).click();

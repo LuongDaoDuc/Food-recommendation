@@ -1,6 +1,7 @@
 import { Fragment, ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, NavLinkProps, Outlet, Route, Routes, useLocation } from 'react-router';
 import { AccountMenu, AccountMenuLink } from './accountMenu';
+import { ADMIN_GROUPS, adminGroupOf } from './pages/AdminMoneyNav';
 import { Role, useAuth } from './auth/AuthProvider';
 import { t, useLang } from './i18n';
 import { LanguageSwitch } from './languageSwitch';
@@ -52,6 +53,7 @@ const AdminPlansPage = page(() => import('./pages/AdminPlans'), 'AdminPlansPage'
 const PaymentResultPage = page(() => import('./pages/PaymentResult'), 'PaymentResultPage');
 const OffersPage = page(() => import('./pages/OffersPage'), 'OffersPage');
 const AdminSponsoredPage = page(() => import('./pages/AdminSponsored'), 'AdminSponsoredPage');
+const AdminRevenuePage = page(() => import('./pages/AdminRevenue'), 'AdminRevenuePage');
 const PricingPage = page(() => import('./pages/PricingPage'), 'PricingPage');
 
 /** Nav link that starts downloading its page chunk on hover/focus/touch. */
@@ -149,6 +151,8 @@ function Layout() {
       { to: '/recipes/saved', text: t('Saved recipes'), preload: warm(SavedRecipesPage.preload) },
       { to: '/support', text: t('Help and support'), preload: warm(SupportPage.preload) },
       ...(tier === 'free' ? [{ to: '/pricing', text: t('Upgrade to Premium'), preload: warm(PricingPage.preload), highlight: true }] : []),
+      // Ch.145: the Offers page is a Premium perk.
+      ...(tier === 'premium' ? [{ to: '/offers', text: t('Offers from sponsors'), preload: warm(OffersPage.preload) }] : []),
     ];
   useFocusOnNavigation(main);
   return (
@@ -167,10 +171,19 @@ function Layout() {
         </NavLink>
         {role === 'admin' ? (
           <nav aria-label={t('Admin')}>
-            <Nav to="/admin" end preload={AdminPage.preload}>{t('Admin')}</Nav>
-            <Nav to="/admin/reports" preload={AdminReportsPage.preload}>{t('Recipe reports')}</Nav>
-            <Nav to="/admin/support" preload={AdminSupportPage.preload}>{t('Support questions')}</Nav>
-            <Nav to="/admin/announcements" preload={AdminAnnouncementsPage.preload}>{t('Announcements')}</Nav>
+            {/* Ch.145: one link per group; the group of the open page is marked (adminGroupOf). */}
+            {([
+              ['overview', '/admin', AdminPage.preload],
+              ['operations', '/admin/reports', AdminReportsPage.preload],
+              ['insights', '/admin/health', AdminHealthPage.preload],
+              ['money', '/admin/revenue', AdminRevenuePage.preload],
+            ] as const).map(([group, to, preload]) => (
+              <Link key={group} to={to} className={adminGroupOf(pathname) === group ? 'active' : undefined}
+                aria-current={adminGroupOf(pathname) === group ? 'page' : undefined}
+                onMouseEnter={warm(preload)} onFocus={warm(preload)} onTouchStart={warm(preload)}>
+                {t(ADMIN_GROUPS[group].name)}
+              </Link>
+            ))}
           </nav>
         ) : (
           <nav>
@@ -278,6 +291,7 @@ export function App() {
         <Route path="admin/activity" element={<RequireRole allow={['admin']}><AdminActivityPage /></RequireRole>} />
         <Route path="admin/plans" element={<RequireRole allow={['admin']}><AdminPlansPage /></RequireRole>} />
         <Route path="admin/sponsored" element={<RequireRole allow={['admin']}><AdminSponsoredPage /></RequireRole>} />
+        <Route path="admin/revenue" element={<RequireRole allow={['admin']}><AdminRevenuePage /></RequireRole>} />
         <Route path="admin/users/:id" element={<RequireRole allow={['admin']}><AdminUserPage /></RequireRole>} />
         <Route path="*" element={
           <section>

@@ -40,7 +40,9 @@ test.afterAll(async () => {
 });
 
 test('quản trị viên mở biểu đồ: 5 biểu đồ, 30 ngày, có tài khoản mới hôm nay', async () => {
-  await admin.getByRole('link', { name: 'Open activity over time' }).click();
+  // Ch.145: through the Insights group of the Admin menu.
+  await admin.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Insights' }).click();
+  await admin.getByRole('navigation', { name: 'Insights pages' }).getByRole('link', { name: 'Activity over time' }).click();
   await expect(admin).toHaveURL(/\/admin\/activity$/);
   await expect(admin.getByRole('heading', { level: 1 })).toHaveText('Activity over time');
   await expect(admin.locator('[data-activity]')).toHaveCount(5);

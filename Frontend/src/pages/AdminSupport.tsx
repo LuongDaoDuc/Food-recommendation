@@ -8,6 +8,7 @@ import { Pager, usePage } from '../paging';
 import { useStepUp } from '../stepUp';
 import { dateTime, ErrorBox } from '../ui';
 import { SUPPORT_CATEGORY_TEXT, SupportStatusPill, SupportThread } from './SupportPage';
+import { AdminSubNav } from './AdminMoneyNav';
 
 const STATUS_TABS: SupportStatus[] = ['open', 'answered', 'closed'];
 const TAB_TEXT: Record<SupportStatus, string> = { open: 'Waiting', answered: 'Answered', closed: 'Closed' };
@@ -30,6 +31,7 @@ export function AdminSupportPage() {
     <section>
       <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
       <PageTitle>{t('Support questions')}</PageTitle>
+      <AdminSubNav group="operations" />
       <p className="muted">
         {t('You see whether a question came from an account or a trial, never which one or its email address. Accounts read your answer on the web. A trial gets one answer by email; the question then closes and the address is deleted.')}
       </p>
@@ -51,7 +53,10 @@ export function AdminSupportPage() {
         <ul className="report-list">
           {list.data.items.map((item) => (
             <li key={item.id} className="card" data-admin-support={item.id}>
-              <p><Link to={`/admin/support/${item.id}`}>{item.subject}</Link></p>
+              <p>
+                {item.priority && <><span className="pill ok" data-support-priority>{t('Premium, answer first')}</span>{' '}</>}
+                <Link to={`/admin/support/${item.id}`}>{item.subject}</Link>
+              </p>
               <p className="muted small">
                 {t(SUPPORT_CATEGORY_TEXT[item.category])}.{' '}
                 {item.asker === 'account'
@@ -82,6 +87,7 @@ export function AdminSupportTicketPage() {
         <>
           <p className="small">
             <SupportStatusPill status={data.status} />{' '}
+            {data.priority && <><span className="pill ok" data-support-priority>{t('Premium, answer first')}</span>{' '}</>}
             <span className="muted">
               {t(SUPPORT_CATEGORY_TEXT[data.category])}.{' '}
               {data.asker === 'account' ? t('From an account.') : t('From a trial.')}{' '}

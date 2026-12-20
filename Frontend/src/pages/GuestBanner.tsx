@@ -12,7 +12,7 @@ const plural = (n: number, one: string, many: string) => t(n === 1 ? one : many,
 
 /** What an account adds to the trial (ch.93). */
 export const ACCOUNT_BENEFITS =
-  'An account keeps your details and meal plans, plans up to 7 days instead of 3, and learns from the recipes you rate.';
+  'An account keeps your details and meal plans, makes longer plans than the trial, and learns from the recipes you rate.';
 
 /** Both ways of replacing the token of an expired trial ask first. */
 const LOSE_PLANS = 'This browser will forget the expired trial. Its meal plans can no longer be opened.';

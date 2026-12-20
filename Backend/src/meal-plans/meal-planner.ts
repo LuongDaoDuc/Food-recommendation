@@ -993,10 +993,13 @@ function summarizeDay(
   };
 }
 
+/** The longest plan the planner makes (ch.145: Premium, PREMIUM_MAX_PLAN_DAYS in subscriptions.ts; 7 before). */
+export const PLANNER_MAX_DAYS = 14;
+
 export function buildMealPlan(input: PlanInput): PlannedDay[] {
   const layout = slotLayout(input.mealsPerDay);
-  if (!Number.isInteger(input.days) || input.days < 1 || input.days > 7) {
-    throw new RangeError('days must be from 1 to 7.');
+  if (!Number.isInteger(input.days) || input.days < 1 || input.days > PLANNER_MAX_DAYS) {
+    throw new RangeError(`days must be from 1 to ${PLANNER_MAX_DAYS}.`);
   }
   if (!(input.targetDailyCalories > 0)) {
     throw new RangeError('targetDailyCalories must be positive.');
@@ -1825,8 +1828,7 @@ export async function planWithFallbacks(
   }
 }
 
-/** How many of the account's latest plans a new plan avoids (ch.107, user choice: two, so plans do not alternate). */
-export const PREVIOUS_PLANS_AVOIDED = 2;
+// How many latest plans a new plan avoids: FREE_PLANS_AVOIDED / PREMIUM_PLANS_AVOIDED (subscriptions.ts, ch.107/ch.145).
 
 /**
  * A day meets every target as the planner sees it: calories within the daily

@@ -19,7 +19,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); act(() => setLang('en')); });
 const AT = '2026-12-20T08:00:00.000Z';
 const notice = (over: Partial<AppNotification>): AppNotification => ({
   id: 'n1', kind: 'report_closed', refId: 'r1', createdAt: AT, read: false, recipeId: 42, title: 'Soup',
-  outcome: 'resolved', recipeHidden: false, ...over,
+  outcome: 'resolved', recipeHidden: false, endsAt: null, ...over,
 });
 const announcement = {
   id: 'a1', titleEn: 'Maintenance', bodyEn: 'Down at 9', titleVi: 'Bảo trì', bodyVi: 'Tạm dừng lúc 9 giờ',
@@ -46,6 +46,13 @@ describe('chapter 133: notifications', () => {
     const answered = noticeText(notice({ kind: 'support_answered', refId: 't1', title: 'Plan too salty', recipeId: null, outcome: null }));
     expect(answered).toMatchObject({ text: 'Your question “Plan too salty” has an answer.', link: '/support/t1' });
     expect(noticeText(notice({ kind: 'support_closed', title: 'X' })).text).toBe('Your question “X” was closed by an administrator.');
+  });
+
+  it('ch.144: Premium ending says when, and links to adding a period', () => {
+    const ending = noticeText(notice({ kind: 'premium_ending', title: null, recipeId: null, outcome: null, endsAt: '2026-12-27T08:00:00.000Z' }));
+    expect(ending.text).toMatch(/^Your Premium ends on .+2026.*\. It does not renew by itself\.$/);
+    expect(ending.link).toBe('/account#service-plan');
+    expect(noticeText(notice({ kind: 'premium_ending', endsAt: null })).text).toBe('Your Premium ends soon. It does not renew by itself.');
   });
 
   it('opening the page marks what it shows as read, keeps the New mark for this visit, and shows the announcement in Vietnamese', async () => {

@@ -1,8 +1,11 @@
 import { ConfigService } from '@nestjs/config';
 import { MICRONUTRIENT_INTAKES, MICRONUTRIENT_UPPER_LIMITS } from '../nutrition/micronutrients';
 import { ESTIMATED_MICRONUTRIENTS, type EstimatedMicronutrient } from '../ml/ml.types';
-import { AdminSponsoredService, productData } from './admin-sponsored.service';
-import { type MatchContext, matchProducts, type ProductRow, resolveProduct } from './sponsored';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { AdminSponsoredService, checkCoupon, checkedImage, productData } from './admin-sponsored.service';
+import { CreateSponsorDto } from './dto/sponsored.dto';
+import { imageTypeOf, type MatchContext, matchProducts, MAX_IMAGE_BYTES, type ProductRow, resolveProduct } from './sponsored';
 import { SponsoredService } from './sponsored.service';
 
 /** The sample products of migration 20261222090000_sponsorship. */
@@ -165,7 +168,8 @@ function userSetup(opts: { premium?: boolean; optIn?: boolean; photosFail?: bool
     healthProfile: { findUnique: jest.fn(async () => (opts.health === false ? null : { gender: 'female', age: 40, conditions: [] })) },
     sponsorCampaign: {
       findMany: jest.fn(async () => [{
-        id: CAMPAIGN, sponsorId: 's1', productIds: [PRODUCT], sponsor: { name: 'Sample Dairy Co.' },
+        id: CAMPAIGN, sponsorId: 's1', productIds: [PRODUCT], sponsor: { name: 'Sample Dairy Co.', websiteUrl: 'https://example.com/d' },
+        endsOn: new Date('2027-12-31T00:00:00.000Z'), couponCode: 'MILK10', couponText: '10 % off', imageId: 'campaign-picture',
       }]),
     },
     sponsoredProduct: {
@@ -282,5 +286,90 @@ describe('chapter 138: AdminSponsoredService', () => {
     const stats = await new AdminSponsoredService(prisma as never, config).stats(30, NOW);
     expect(stats).toMatchObject({ from: '2026-11-21', to: '2026-12-20', views: 14, clicks: 3, estimatedCommissionVnd: 3000 });
     expect(stats.campaigns[0]).toMatchObject({ free: { views: 10, clicks: 2 }, premium: { views: 4, clicks: 1 } });
+  });
+});
+
+describe('chapter 142: pictures and sponsor websites', () => {
+  const file = (bytes: number[], pad = 0) => {
+    const buffer = Buffer.concat([Buffer.from(bytes), Buffer.alloc(pad)]);
+    return { buffer, size: buffer.length, mimetype: 'image/png' };
+  };
+  const JPEG = [0xff, 0xd8, 0xff, 0xe0];
+  const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  const WEBP = [0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50];
+
+  it('the type comes from the first bytes, not from what the browser declared; SVG and others are refused', () => {
+    expect(imageTypeOf(Buffer.from(JPEG))).toBe('image/jpeg');
+    expect(imageTypeOf(Buffer.from(PNG))).toBe('image/png');
+    expect(imageTypeOf(Buffer.from(WEBP))).toBe('image/webp');
+    expect(imageTypeOf(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>'))).toBeNull();
+    expect(imageTypeOf(Buffer.from('GIF89a'))).toBeNull();
+    expect(checkedImage(file(JPEG))).toMatchObject({ contentType: 'image/jpeg' });
+    const code = (f: unknown) => { try { checkedImage(f as never); return null; } catch (e) { return (e as { response: { code: string } }).response.code; } };
+    expect(code(undefined)).toBe('sponsor_image_missing');
+    expect(code(file([0x3c, 0x73, 0x76, 0x67]))).toBe('sponsor_image_type_invalid');
+    expect(code(file(JPEG, MAX_IMAGE_BYTES - JPEG.length))).toBeNull();
+    expect(code(file(JPEG, MAX_IMAGE_BYTES - JPEG.length + 1))).toBe('sponsor_image_too_large');
+  });
+
+  it('a website must be http or https with a host; empty means none', () => {
+    const errors = (websiteUrl: unknown) =>
+      validateSync(plainToInstance(CreateSponsorDto, { name: 'Sponsor', reason: 'test run', websiteUrl })).map((e) => e.property);
+    expect(errors('https://example.com/sample')).toEqual([]);
+    expect(errors('')).toEqual([]);
+    expect(errors(undefined)).toEqual([]);
+    for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'ftp://example.com', 'https:// example.com', 'example.com']) {
+      expect(errors(bad)).toEqual(['websiteUrl']);
+    }
+  });
+
+  it('a product picture is stored, linked and audited with the reason; a missing product stores nothing', async () => {
+    const tx = {
+      sponsoredProduct: { findUnique: jest.fn(async () => ({ id: PRODUCT, imageId: null })), update: jest.fn(), findMany: jest.fn(async () => []) },
+      sponsorImage: { create: jest.fn() },
+      auditEvent: { create: jest.fn() },
+    };
+    const prisma = { ...tx, $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)) };
+    const service = new AdminSponsoredService(prisma as never, config);
+    await service.setProductImage(ADMIN, PRODUCT, file(PNG, 100), 'new photo', NOW);
+    const stored = (tx.sponsorImage.create.mock.calls[0] as unknown as [{ data: { id: string; contentType: string; sha256: string } }])[0].data;
+    expect(stored).toMatchObject({ contentType: 'image/png', createdBy: ADMIN });
+    expect(stored.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(tx.sponsoredProduct.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ imageId: stored.id }) }));
+    expect(tx.auditEvent.create.mock.calls[0]).toMatchObject([{ data: {
+      eventType: 'admin.sponsored_product_image_set', metadata: { reason: 'new photo', productId: PRODUCT, imageId: stored.id } } }]);
+    tx.sponsoredProduct.findUnique.mockResolvedValueOnce(null as never);
+    tx.sponsorImage.create.mockClear();
+    await expect(service.setProductImage(ADMIN, PRODUCT, file(PNG), 'x photo', NOW)).rejects.toMatchObject({ response: { code: 'sponsored_product_not_found' } });
+    expect(tx.sponsorImage.create).not.toHaveBeenCalled();
+  });
+
+  it('a coupon needs both its code and its text', () => {
+    expect(() => checkCoupon('MILK10', null)).toThrow();
+    expect(() => checkCoupon(null, '10 % off')).toThrow();
+    expect(() => checkCoupon('MILK10', '10 % off')).not.toThrow();
+    expect(() => checkCoupon(null, null)).not.toThrow();
+  });
+
+  it('the advert reaches people (website, coupon, campaign picture when the product has none), never the contact', async () => {
+    const offers = await userSetup().service.offers(NOW);
+    expect(offers[0]).toMatchObject({
+      sponsorUrl: 'https://example.com/d', couponCode: 'MILK10', couponText: '10 % off', endsOn: '2027-12-31', imageId: 'campaign-picture',
+    });
+    expect(JSON.stringify(offers)).not.toMatch(/contact/i);
+  });
+
+  it('a sponsor update changes only what was sent; the same values are refused', async () => {
+    const row = { id: 's1', active: true, websiteUrl: 'https://example.com/a' };
+    const tx = {
+      sponsor: { findUnique: jest.fn(async () => row), update: jest.fn(), findMany: jest.fn(async () => []) },
+      auditEvent: { create: jest.fn() },
+    };
+    const prisma = { ...tx, $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)) };
+    const service = new AdminSponsoredService(prisma as never, config);
+    await service.updateSponsor(ADMIN, 's1', { websiteUrl: null, reason: 'no site' }, NOW);
+    expect(tx.sponsor.update).toHaveBeenCalledWith({ where: { id: 's1' }, data: { websiteUrl: null, updatedAt: NOW } });
+    await expect(service.updateSponsor(ADMIN, 's1', { active: true, websiteUrl: 'https://example.com/a', reason: 'same' }, NOW))
+      .rejects.toMatchObject({ response: { code: 'sponsored_no_change' } });
   });
 });

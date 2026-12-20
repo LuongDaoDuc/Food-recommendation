@@ -17,6 +17,10 @@ export class ServicePlanDto {
 
 export class PlansOverviewDto {
   @ApiProperty({ description: 'Meal plans an account can make each month on Free.' }) freeMonthlyPlans!: number;
+  @ApiProperty({ description: 'Most days of one meal plan on Free (ch.145).' }) freeMaxPlanDays!: number;
+  @ApiProperty({ description: 'Most days of one meal plan on Premium (ch.145).' }) premiumMaxPlanDays!: number;
+  @ApiProperty({ description: 'A new Free plan avoids the dishes of this many latest plans (ch.107).' }) freePlansAvoided!: number;
+  @ApiProperty({ description: 'A new Premium plan avoids the dishes of this many latest plans (ch.145).' }) premiumPlansAvoided!: number;
   @ApiProperty({ type: [ServicePlanDto], description: 'Premium plans on sale.' }) plans!: ServicePlanDto[];
   @ApiProperty({ description: 'True when the VNPay settings are present on the server (ch.137).' }) paymentsOpen!: boolean;
 }

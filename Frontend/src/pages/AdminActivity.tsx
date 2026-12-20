@@ -6,6 +6,7 @@ import { locale, num, t } from '../i18n';
 import { PageTitle } from '../pageTitle';
 import { download } from '../planExport';
 import { ErrorBox } from '../ui';
+import { AdminSubNav } from './AdminMoneyNav';
 
 type Measure = Exclude<keyof ActivityDay, 'day'>;
 
@@ -95,6 +96,7 @@ export function AdminActivityPage() {
     <section>
       <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
       <PageTitle>{t('Activity over time')}</PageTitle>
+      <AdminSubNav group="insights" />
       <ErrorBox error={activity.error} />
       <div className="activity-controls">
         <div className="segmented" role="group" aria-label={t('Days shown')}>

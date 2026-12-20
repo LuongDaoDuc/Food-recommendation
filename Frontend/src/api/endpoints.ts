@@ -1,6 +1,6 @@
 import { flash } from '../flash';
 import { getLang } from '../i18n';
-import { api, ApiError, guestToken, setSession, TokenResponse, withoutRefresh } from './client';
+import { api, API_BASE, ApiError, guestToken, setSession, TokenResponse, withoutRefresh } from './client';
 
 // ---- shared vocabularies (mirror Backend DTOs) ----
 export const DIETARY_FLAGS = ['vegetarian', 'vegan', 'gluten_free', 'dairy_free', 'nut_free'] as const;
@@ -621,6 +621,8 @@ export interface AdminUser {
   emailVerified: boolean;
   /** Ch.130: the person lets administrators view their health data. */
   sharesHealth: boolean;
+  /** Ch.144: a Premium period in force now. */
+  tier: 'free' | 'premium';
   lockedUntil: string | null;
   activeSessions: number;
   createdAt: string;
@@ -1057,8 +1059,9 @@ export interface SupportTicket extends SupportTicketSummary {
   /** A guest's question: the answer goes to the e-mail address given. */
   answerByEmail: boolean;
 }
-export interface AdminSupportSummary extends SupportTicketSummary { asker: 'account' | 'guest'; language: 'en' | 'vi' }
-export interface AdminSupportTicket extends SupportTicket { asker: 'account' | 'guest'; language: 'en' | 'vi' }
+/** priority (ch.145): asked from an account with Premium in force now; such questions come first in the open queue. */
+export interface AdminSupportSummary extends SupportTicketSummary { asker: 'account' | 'guest'; language: 'en' | 'vi'; priority: boolean }
+export interface AdminSupportTicket extends SupportTicket { asker: 'account' | 'guest'; language: 'en' | 'vi'; priority: boolean }
 
 /** Ch.132 (U3, G4): accounts and guests; a guest gives an e-mail address. */
 export const supportApi = {
@@ -1076,7 +1079,7 @@ export const supportApi = {
 };
 
 /** Ch.133 (U4): in-web notices; accounts only. */
-export type NotificationKind = 'report_closed' | 'support_answered' | 'support_closed';
+export type NotificationKind = 'report_closed' | 'support_answered' | 'support_closed' | 'premium_ending';
 export interface AppNotification {
   id: string;
   kind: NotificationKind;
@@ -1088,6 +1091,8 @@ export interface AppNotification {
   title: string | null;
   outcome: 'resolved' | 'dismissed' | null;
   recipeHidden: boolean;
+  /** Ch.144, premium_ending: when Premium ends. */
+  endsAt: string | null;
 }
 export interface Announcement {
   id: string;
@@ -1128,7 +1133,9 @@ export const adminApi = {
   activity: (days: number) => api<ActivityOverview>(`/admin/activity?days=${days}`),
   viewHealth: (id: string, reason: string) =>
     api<AdminHealthView>(`/admin/users/${id}/health-view`, { method: 'POST', body: { reason } }),
-  users: (query: { page?: number; limit?: number; q?: string; role?: string; status?: string; sharesHealth?: 'true' }) =>
+  users: (query: {
+    page?: number; limit?: number; q?: string; role?: string; status?: string; sharesHealth?: 'true'; tier?: 'free' | 'premium';
+  }) =>
     api<{ items: AdminUser[]; page: number; limit: number; total: number }>('/admin/users', { query }),
   user: (id: string) => api<AdminUser>(`/admin/users/${id}`),
   setStatus: (id: string, isActive: boolean, reason: string) =>
@@ -1188,6 +1195,8 @@ export const adminApi = {
   refundPayment: (id: string, reason: string) =>
     api<AdminPayment>(`/admin/payments/${id}/refund`, { method: 'POST', body: { reason } }),
   revenue: (days: number) => api<Revenue>('/admin/revenue', { query: { days } }),
+  // ch.143: the revenue page
+  revenueOverview: (days: number) => api<RevenueOverview>('/admin/revenue/overview', { query: { days } }),
   resendEmail: (id: string, reason: string) =>
     api<{ previousOutboxId: string; outbox: EmailOutboxItem }>(`/admin/email-outbox/${id}/resend`, {
       method: 'POST', body: { reason },
@@ -1198,7 +1207,16 @@ export const adminApi = {
 // Chapter 136 (U11, A8 part 1): Free and Premium. Payment: chapter 137 below.
 export type ServicePlanCode = 'premium_month' | 'premium_year';
 export interface ServicePlan { code: ServicePlanCode; months: number; priceVnd: number }
-export interface PlansOverview { freeMonthlyPlans: number; plans: ServicePlan[]; paymentsOpen: boolean }
+/** Ch.145: days and avoided plans per tier come from the Backend (subscriptions.ts), never from numbers of the web. */
+export interface PlansOverview {
+  freeMonthlyPlans: number;
+  freeMaxPlanDays: number;
+  premiumMaxPlanDays: number;
+  freePlansAvoided: number;
+  premiumPlansAvoided: number;
+  plans: ServicePlan[];
+  paymentsOpen: boolean;
+}
 export interface SubscriptionPeriod {
   id: string; planCode: ServicePlanCode; priceVnd: number; startsAt: string; endsAt: string;
   cancelledAt: string | null; refundedAt: string | null;
@@ -1255,6 +1273,24 @@ export interface Revenue {
   sandbox: boolean;
 }
 
+// Chapter 143: the revenue page (Premium net + estimated sponsor commission).
+export interface RevenueOverviewDay {
+  day: string; premiumPaidVnd: number; premiumRefundedVnd: number; premiumNetVnd: number; payments: number;
+  sponsorClicks: number; commissionVnd: number; totalVnd: number;
+}
+export interface RevenueCampaign {
+  campaignId: string; campaignName: string; sponsorName: string; clickRateVnd: number; views: number; clicks: number; commissionVnd: number;
+}
+export interface RevenueTransaction {
+  txnRef: string; planCode: ServicePlanCode; status: string; listPriceVnd: number; discountPercent: number;
+  discountCode: string | null; amountVnd: number; paidAt: string | null; refundedAt: string | null;
+}
+export interface RevenueOverview {
+  from: string; to: string; timeZone: string; premium: Revenue;
+  sponsorViews: number; sponsorClicks: number; commissionVnd: number; totalVnd: number;
+  days: RevenueOverviewDay[]; campaigns: RevenueCampaign[]; transactions: RevenueTransaction[]; transactionCount: number;
+}
+
 export const paymentApi = {
   mine: () => api<{ items: Payment[] }>('/payments'),
   quote: (input: { planCode: ServicePlanCode; discountCode?: string }) =>
@@ -1278,6 +1314,10 @@ export interface SponsoredReason {
 export interface SponsoredItem {
   productId: string; campaignId: string; sponsorName: string; name: string; kind: SponsoredKind; portion: string;
   calories: number; description: string | null; sample: boolean; reasons: SponsoredReason[];
+  /** Ch.142: the advert. imageId: the product's picture, else the campaign's. The coupon is valid until endsOn. */
+  sponsorUrl: string | null; sponsorDescription: string | null; sponsorLogoId: string | null; imageId: string | null;
+  productUrl: string | null; priceVnd: number | null; headline: string | null; body: string | null;
+  couponCode: string | null; couponText: string | null; endsOn: string;
 }
 export interface SponsoredPlan { status: 'shown' | 'off' | 'premium' | 'none' | 'unavailable'; items: SponsoredItem[] }
 export interface SponsoredOffers { status: 'shown' | 'free' | 'no_health_profile'; items: SponsoredItem[]; leftOut: number }
@@ -1291,18 +1331,33 @@ export const sponsoredApi = {
   event: (input: SponsoredEvent) => api<void>('/sponsored/events', { method: 'POST', body: input }),
 };
 
-export interface AdminSponsor { id: string; name: string; sample: boolean; active: boolean; products: number; createdAt: string }
+export interface AdminSponsor {
+  id: string; name: string; websiteUrl: string | null; description: string | null; logoImageId: string | null;
+  /** Administrators only. */
+  contactName: string | null; contactEmail: string | null; contactPhone: string | null; notes: string | null;
+  sample: boolean; active: boolean; products: number; createdAt: string;
+}
+/** Ch.142: text fields of a sponsor; an empty string clears one, a field left out keeps its value. */
+export interface SponsorFields {
+  websiteUrl?: string; description?: string; contactName?: string; contactEmail?: string; contactPhone?: string; notes?: string;
+}
+export interface ProductFields { name?: string; description?: string; productUrl?: string; priceVnd?: number | null }
+export interface CampaignAdvert { name?: string; headline?: string; body?: string; couponCode?: string; couponText?: string }
 export interface AdminSponsoredProduct {
   id: string; sponsorId: string; sponsorName: string; name: string; kind: SponsoredKind; sideFoodKey: string | null;
   portion: string; amounts: Record<string, number>; dietary: string[]; description: string | null; sample: boolean; active: boolean;
+  imageId: string | null; productUrl: string | null; priceVnd: number | null;
 }
 export interface AdminSponsoredProductList {
   items: AdminSponsoredProduct[]; sideFoods: Array<{ key: string; name: string; portion: string }>; supplementNutrients: string[];
+  createdId?: string;
 }
 export interface AdminCampaign {
   id: string; sponsorId: string; sponsorName: string; name: string; startsOn: string; endsOn: string; clickRateVnd: number;
-  productIds: string[]; disabledAt: string | null; state: 'scheduled' | 'running' | 'ended' | 'disabled';
+  productIds: string[]; disabledAt: string | null; state: 'scheduled' | 'running' | 'ended' | 'disabled'; imageId: string | null;
+  headline: string | null; body: string | null; couponCode: string | null; couponText: string | null;
 }
+export interface AdminCampaignList { items: AdminCampaign[]; createdId?: string }
 export interface ViewsClicks { views: number; clicks: number }
 export interface CampaignStats extends ViewsClicks {
   campaignId: string; campaignName: string; sponsorName: string; clickRateVnd: number; estimatedCommissionVnd: number;
@@ -1314,24 +1369,46 @@ export interface SponsorStats extends ViewsClicks {
 export interface NewSponsoredProduct {
   sponsorId: string; name: string; kind: SponsoredKind; sideFoodKey?: string; portion?: string;
   amounts?: Record<string, number>; dietary?: string[]; words?: string[]; description?: string; reason: string;
+  productUrl?: string; priceVnd?: number;
 }
 export interface NewCampaign {
   sponsorId: string; name: string; startsOn: string; endsOn: string; clickRateVnd: number; productIds: string[]; reason: string;
+  headline?: string; body?: string; couponCode?: string; couponText?: string;
+}
+
+function imageForm(file: File, reason: string): FormData {
+  const form = new FormData();
+  form.append('reason', reason);
+  form.append('file', file);
+  return form;
+}
+
+/** Ch.142: pictures are public and never change (an <img> sends no token). */
+export function sponsorImageUrl(id: string): string {
+  return `${API_BASE}/sponsored/images/${id}`;
 }
 
 export const adminSponsoredApi = {
   sponsors: () => api<{ items: AdminSponsor[] }>('/admin/sponsors'),
-  createSponsor: (input: { name: string; reason: string }) =>
-    api<{ items: AdminSponsor[] }>('/admin/sponsors', { method: 'POST', body: input }),
-  updateSponsor: (id: string, input: { active: boolean; reason: string }) =>
+  createSponsor: (input: SponsorFields & { name: string; reason: string }) =>
+    api<{ items: AdminSponsor[]; createdId?: string }>('/admin/sponsors', { method: 'POST', body: input }),
+  setSponsorLogo: (id: string, file: File, reason: string) =>
+    api<{ items: AdminSponsor[] }>(`/admin/sponsors/${id}/logo`, { method: 'PUT', body: imageForm(file, reason) }),
+  updateSponsor: (id: string, input: SponsorFields & { active?: boolean; name?: string; reason: string }) =>
     api<{ items: AdminSponsor[] }>(`/admin/sponsors/${id}`, { method: 'PATCH', body: input }),
   products: () => api<AdminSponsoredProductList>('/admin/sponsored-products'),
   createProduct: (input: NewSponsoredProduct) =>
     api<AdminSponsoredProductList>('/admin/sponsored-products', { method: 'POST', body: input }),
-  updateProduct: (id: string, input: { active: boolean; reason: string }) =>
+  updateProduct: (id: string, input: ProductFields & { active?: boolean; reason: string }) =>
     api<AdminSponsoredProductList>(`/admin/sponsored-products/${id}`, { method: 'PATCH', body: input }),
-  campaigns: () => api<{ items: AdminCampaign[] }>('/admin/sponsor-campaigns'),
-  createCampaign: (input: NewCampaign) => api<{ items: AdminCampaign[] }>('/admin/sponsor-campaigns', { method: 'POST', body: input }),
+  setProductImage: (id: string, file: File, reason: string) =>
+    api<AdminSponsoredProductList>(`/admin/sponsored-products/${id}/image`, { method: 'PUT', body: imageForm(file, reason) }),
+  campaigns: () => api<AdminCampaignList>('/admin/sponsor-campaigns'),
+  createCampaign: (input: NewCampaign) => api<AdminCampaignList>('/admin/sponsor-campaigns', { method: 'POST', body: input }),
+  updateCampaign: (id: string, input: CampaignAdvert & { reason: string }) =>
+    api<AdminCampaignList>(`/admin/sponsor-campaigns/${id}`, { method: 'PATCH', body: input }),
+  setCampaignImage: (id: string, file: File, reason: string) =>
+    api<AdminCampaignList>(`/admin/sponsor-campaigns/${id}/image`, { method: 'PUT', body: imageForm(file, reason) }),
   disableCampaign: (id: string, reason: string) =>
     api<{ items: AdminCampaign[] }>(`/admin/sponsor-campaigns/${id}/disable`, { method: 'POST', body: { reason } }),
   stats: (days: number) => api<SponsorStats>('/admin/sponsor-stats', { query: { days } }),

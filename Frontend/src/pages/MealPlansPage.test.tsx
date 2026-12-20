@@ -8,6 +8,8 @@ import type { DayNutrition, DayPotassium, MealPlan, MealPlanDay, MealPlanSummary
 const session = vi.hoisted(() => ({ role: 'user' }));
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => session }));
 const profile = vi.hoisted(() => ({ getHealth: vi.fn(), calculate: vi.fn() }));
+/** Ch.145: the tier of the account decides the longest plan; null = the request fails (no numbers). */
+const tier = vi.hoisted(() => ({ value: null as null | 'free' | 'premium' }));
 const api = vi.hoisted(() => ({
   list: vi.fn(), remove: vi.fn(), get: vi.fn(), replaceItem: vi.fn(), setServings: vi.fn(), create: vi.fn(),
   replaceSideFood: vi.fn(), itemChoices: vi.fn(), photos: async () => ({ items: [] }),
@@ -17,6 +19,18 @@ vi.mock('../api/endpoints', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/endpoints')>()),
   mealPlanApi: api,
   profileApi: profile,
+  subscriptionApi: {
+    mine: async () => {
+      if (!tier.value) throw new Error('no subscription in this test');
+      return {
+        tier: tier.value, freeMonthlyPlans: 4, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, freePlansAvoided: 2,
+        premiumPlansAvoided: 5, plans: [], paymentsOpen: true, current: null, usedThisMonth: 0,
+        remaining: tier.value === 'free' ? 4 : null, resetsOn: '2027-01-01', history: [],
+      };
+    },
+    plans: vi.fn(),
+    cancel: vi.fn(),
+  },
   recipeApi: recipes,
 }));
 import { ERROR_TEXT } from '../errors';
@@ -308,6 +322,23 @@ describe('New meal plan: details and daily needs (ch.84)', () => {
     session.role = 'user';
     show();
     expect((screen.getByLabelText('Number of days') as HTMLInputElement).max).toBe('7');
+  });
+
+  it('ch.145: Free plans up to 7 days, Premium up to 14, both numbers from the API', async () => {
+    session.role = 'user';
+    tier.value = 'free';
+    try {
+      show();
+      expect(await screen.findByText('Up to 7 days; Premium plans can have up to 14.')).toBeTruthy();
+      expect((screen.getByLabelText(/^Number of days/) as HTMLInputElement).max).toBe('7');
+      cleanup();
+      tier.value = 'premium';
+      show();
+      expect(await screen.findByText('Up to 14 days with Premium.')).toBeTruthy();
+      expect((screen.getByLabelText(/^Number of days/) as HTMLInputElement).max).toBe('14');
+    } finally {
+      tier.value = null;
+    }
   });
 
   it('shows why a guest’s details cannot be used before a plan is made', async () => {

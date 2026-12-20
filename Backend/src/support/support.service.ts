@@ -36,6 +36,7 @@ import {
   SupportCategory,
   SupportStatus,
 } from './support';
+import { activeSubscription } from '../subscriptions/subscriptions';
 
 const SERIALIZABLE = { isolationLevel: Prisma.TransactionIsolationLevel.Serializable };
 
@@ -151,28 +152,78 @@ export class SupportService {
   }
 
   // -------------------------------------------------------------- admin
-  async adminList(query: AdminSupportQueryDto): Promise<AdminSupportListDto> {
+  /**
+   * Ch.145 (user decision): priority support. A question asked from an account
+   * with Premium in force now is marked `priority` and comes first in the queue
+   * of waiting questions (oldest first within each group); the other lists only
+   * mark it. Worked out when listed, so a question follows the asker's Premium.
+   */
+  async adminList(query: AdminSupportQueryDto, now = new Date()): Promise<AdminSupportListDto> {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const status = query.status ?? 'open';
     const where = { status };
+    const skip = (page - 1) * limit;
     // Waiting ones oldest first (the queue); the others newest first.
     const orderBy = status === 'open'
       ? [{ updatedAt: 'asc' as const }, { id: 'asc' as const }]
       : [{ updatedAt: 'desc' as const }, { id: 'desc' as const }];
-    const [total, open, rows] = await withDatabase(() => this.prisma.$transaction([
-      this.prisma.supportTicket.count({ where }),
-      this.prisma.supportTicket.count({ where: { status: 'open' } }),
-      this.prisma.supportTicket.findMany({ where, include: WITH_COUNT, orderBy, skip: (page - 1) * limit, take: limit }),
-    ]));
+    let rows: TicketRow[];
+    let total: number;
+    let open: number;
+    if (status === 'open') {
+      const premium = { status, user: { is: { subscriptions: { some: activeSubscription(now) } } } };
+      const others = {
+        status, OR: [{ userId: null }, { user: { is: { subscriptions: { none: activeSubscription(now) } } } }],
+      };
+      let first: number;
+      [total, open, first] = await withDatabase(() => this.prisma.$transaction([
+        this.prisma.supportTicket.count({ where }),
+        this.prisma.supportTicket.count({ where: { status: 'open' } }),
+        this.prisma.supportTicket.count({ where: premium }),
+      ]));
+      const top = skip < first
+        ? await withDatabase(() => this.prisma.supportTicket.findMany({ where: premium, include: WITH_COUNT, orderBy, skip, take: limit }))
+        : [];
+      const rest = limit - top.length;
+      const tail = rest > 0
+        ? await withDatabase(() => this.prisma.supportTicket.findMany({
+          where: others, include: WITH_COUNT, orderBy, skip: Math.max(0, skip - first), take: rest,
+        }))
+        : [];
+      rows = [...top, ...tail];
+    } else {
+      [total, open, rows] = await withDatabase(() => this.prisma.$transaction([
+        this.prisma.supportTicket.count({ where }),
+        this.prisma.supportTicket.count({ where: { status: 'open' } }),
+        this.prisma.supportTicket.findMany({ where, include: WITH_COUNT, orderBy, skip, take: limit }),
+      ]));
+    }
+    const priority = await this.premiumAskers(rows.map((row) => row.userId), now);
     const items: AdminSupportSummaryDto[] = rows.map((row) => ({
       ...this.summary(row), asker: row.userId ? 'account' : 'guest', language: emailLanguage(row.language),
+      priority: row.userId !== null && priority.has(row.userId),
     }));
     return { items, page, limit, total, open };
   }
 
   async adminGet(id: string): Promise<AdminSupportTicketDto> {
-    return this.forAdmin(await this.load(id));
+    return this.forAdminWithPriority(await this.load(id));
+  }
+
+  /** Accounts among `userIds` with Premium in force at `now` (ch.145). */
+  private async premiumAskers(userIds: ReadonlyArray<string | null>, now: Date): Promise<Set<string>> {
+    const ids = [...new Set(userIds.filter((id): id is string => id !== null))];
+    if (ids.length === 0) return new Set();
+    const rows = await withDatabase(() => this.prisma.subscription.findMany({
+      where: { userId: { in: ids }, ...activeSubscription(now) }, select: { userId: true },
+    }));
+    return new Set(rows.map((row) => row.userId));
+  }
+
+  private async forAdminWithPriority(row: FullTicketRow): Promise<AdminSupportTicketDto> {
+    const priority = await this.premiumAskers([row.userId], new Date());
+    return { ...this.forAdmin(row), priority: row.userId !== null && priority.has(row.userId) };
   }
 
   /**
@@ -219,7 +270,7 @@ export class SupportService {
         },
       });
     });
-    return this.forAdmin(await this.load(id));
+    return this.forAdminWithPriority(await this.load(id));
   }
 
   async adminClose(actorId: string, id: string, input: AdminSupportCloseDto, now = new Date()): Promise<AdminSupportTicketDto> {
@@ -236,7 +287,7 @@ export class SupportService {
         },
       });
     });
-    return this.forAdmin(await this.load(id));
+    return this.forAdminWithPriority(await this.load(id));
   }
 
   // -------------------------------------------------------------------
@@ -313,7 +364,7 @@ export class SupportService {
     };
   }
 
-  private forAdmin(row: FullTicketRow): AdminSupportTicketDto {
+  private forAdmin(row: FullTicketRow): Omit<AdminSupportTicketDto, 'priority'> {
     return {
       ...this.forPerson(row),
       asker: row.userId ? 'account' : 'guest',

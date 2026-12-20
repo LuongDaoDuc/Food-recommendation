@@ -40,7 +40,7 @@ describe('chapter 136: SubscriptionsService', () => {
   }
   const sql = (call: unknown[]) => (call[0] as string[]).join('?');
 
-  it('counts a plan in the month of the app time zone and limits Free to 8', async () => {
+  it('counts a plan in the month of the app time zone and limits Free to 4 (ch.145; 8 before)', async () => {
     const { prisma, service } = setup();
     const release = await service.reservePlan(USER, NEW_YEAR_VN);
     const call = prisma.$queryRaw.mock.calls[0] as unknown[];
@@ -51,12 +51,12 @@ describe('chapter 136: SubscriptionsService', () => {
     expect(prisma.$executeRaw.mock.calls[0]).toContain('2027-01-01');
   });
 
-  it('refuses the ninth plan with plan_limit_reached and the day the count starts again', async () => {
+  it('refuses the fifth plan with plan_limit_reached and the day the count starts again', async () => {
     const { service } = setup({ rows: [] });
     const error = await service.reservePlan(USER, NOW).catch((e: { getStatus(): number; getResponse(): unknown }) => e);
     expect((error as { getStatus(): number }).getStatus()).toBe(403);
     expect((error as { getResponse(): unknown }).getResponse()).toMatchObject({
-      code: 'plan_limit_reached', details: { limit: 8, resetsOn: '2027-01-01' },
+      code: 'plan_limit_reached', details: { limit: 4, resetsOn: '2027-01-01' },
     });
   });
 
@@ -68,7 +68,7 @@ describe('chapter 136: SubscriptionsService', () => {
 
   it('shows Free with plans left, and Premium with no limit', async () => {
     const free = await setup({ used: 3 }).service.mine(USER, NOW);
-    expect(free).toMatchObject({ tier: 'free', current: null, usedThisMonth: 3, remaining: 5, resetsOn: '2027-01-01', paymentsOpen: false });
+    expect(free).toMatchObject({ tier: 'free', current: null, usedThisMonth: 3, remaining: 1, resetsOn: '2027-01-01', paymentsOpen: false });
     const refunded = await setup({ used: 3, history: [period({ refundedAt: NOW })] }).service.mine(USER, NOW);
     expect(refunded.tier).toBe('free');
     const premium = await setup({ used: 12, history: [period()] }).service.mine(USER, NOW);
@@ -118,7 +118,7 @@ describe('chapter 136: AdminPlansService', () => {
   it('lists plans with active Premium accounts per plan', async () => {
     const result = await setup().service.plans(NOW);
     expect(result.items[0]).toMatchObject({ code: 'premium_month', priceVnd: 49000, activeSubscribers: 2 });
-    expect(result.freeMonthlyPlans).toBe(8);
+    expect(result.freeMonthlyPlans).toBe(4);
   });
 
   it('changes a price with the reason and both prices in the audit event', async () => {

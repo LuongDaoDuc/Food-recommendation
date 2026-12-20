@@ -4,7 +4,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { num, t } from '../i18n';
 import { page } from '../lazy';
 import { ErrorBox } from '../ui';
-import { HomePrices } from '../pricing';
+import { HomePrices, usePlans } from '../pricing';
 
 // Ch.126: only accounts need it, so a first visit does not download it.
 const HomeOverview = page(() => import('./HomeOverview'), 'HomeOverview');
@@ -61,30 +61,49 @@ export function HomePage() {
 /**
  * Ch.134 (G3): what a Guest trial has and what an account adds, from the
  * access rules of the Backend (GUEST_TRIAL_DAYS, GUEST_MAX_PLAN_DAYS, routes
- * open to guests). Ch.136: Premium column (FREE_MONTHLY_PLANS); every other
- * account feature is the same on Free and Premium. A row changes when those rules change.
+ * open to guests). Ch.136: Premium column (FREE_MONTHLY_PLANS). Ch.145: Premium
+ * also has longer plans, more variety, the Offers page and support answered
+ * first; safety and nutrition rows stay the same on Free and Premium. Numbers in
+ * braces come from GET /service-plans (PLAN_NUMBERS). A row changes when those rules change.
  */
 export const COMPARISON: Array<[feature: string, guest: string | false, free: string | true, premium: string | true]> = [
   ['Search recipes, find dishes by the ingredients you have', 'Yes', true, true],
   ['Recommendations', 'From what you enter each time', 'Also learn from the recipes you rate', 'Also learn from the recipes you rate'],
-  ['Meal plans from your body metrics', 'Up to 3 days', 'Up to 7 days, 8 plans a month', 'Up to 7 days, no monthly limit'],
+  // Ch.144/145: numbers in braces come from GET /service-plans, not from the web.
+  ['Meal plans from your body metrics', 'Up to 3 days', 'Up to {freeDays} days, {n} plans a month', 'Up to {premiumDays} days, no monthly limit'],
   ['Allergy and health-condition filters, safe upper limits, nutrient targets', 'Yes', true, true],
   ['Your details and meal plans are kept', '3 days, in this browser; never moved into an account', 'Until you delete them', 'Until you delete them'],
-  ['New plans avoid the dishes of your 2 latest plans', false, true, true],
+  ['New plans avoid the dishes of your latest plans', false, 'Your {freeAvoided} latest plans', 'Your {premiumAvoided} latest plans'],
   ['Rate, save and block recipes, write notes on them', false, true, true],
   ['Name, rebuild and reuse plans, add a dish from its page, say whether a plan suited you', false, true, true],
   ['Home overview and notifications', false, true, true],
   ['Report a mistake in a recipe', 'Yes', true, true],
-  ['Ask for help', 'One answer by email', 'Conversation on the site', 'Conversation on the site'],
+  ['Offers from sponsors', false, 'Under your plans, only if you turn them on', 'An Offers page with coupons; never inside plans'],
+  ['Ask for help', 'One answer by email', 'Conversation on the site', 'Conversation on the site, answered first'],
   ['Download your data, choose who may see your health data', false, true, true],
 ];
 
-export function Comparison() {
-  const cell = (value: string | boolean) =>
-    value === true ? t('Yes') : value === false ? <span className="muted">{t('No')}</span> : t(value);
+/** Ch.144: /pricing names the table after the plans; the home page keeps "Guest trial or account". */
+export function Comparison({ title }: { title?: string }) {
+  const plans = usePlans();
+  const data = plans.data;
+  const numbers = data && {
+    n: num(data.freeMonthlyPlans),
+    freeDays: num(data.freeMaxPlanDays),
+    premiumDays: num(data.premiumMaxPlanDays),
+    freeAvoided: num(data.freePlansAvoided),
+    premiumAvoided: num(data.premiumPlansAvoided),
+  };
+  const cell = (value: string | boolean) => {
+    if (value === true) return t('Yes');
+    if (value === false) return <span className="muted">{t('No')}</span>;
+    // Without the numbers (still loading, or the request failed) the cell says nothing wrong.
+    if (value.includes('{')) return numbers ? t(value, numbers) : <span className="muted">…</span>;
+    return t(value);
+  };
   return (
     <section className="comparison" aria-labelledby="comparison-title" data-comparison>
-      <h2 id="comparison-title">{t('Guest trial or account')}</h2>
+      <h2 id="comparison-title">{title ?? t('Guest trial or account')}</h2>
       <div className="table-wrap">
         <table className="table">
           <thead><tr><th>{t('Feature')}</th><th>{t('Guest')}</th><th>{t('Free account')}</th><th>{t('Premium')}</th></tr></thead>
@@ -102,6 +121,7 @@ export function Comparison() {
 
 /** What the app does, for visitors and Guests. */
 function Landing() {
+  const longest = usePlans().data?.premiumMaxPlanDays;
   const { role, trial, startGuest, continueGuest } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState<unknown>(null);
@@ -131,7 +151,7 @@ function Landing() {
         <div className="hero-copy">
           <h1>{t('Meal plans that hit your calorie and macro targets')}</h1>
           <p>
-            {t('Enter your body metrics once. Food Recommender works out how much energy, protein, fat and carbohydrate you need, then fills 1–7 days with Food.com recipes that fit (up to 3 days in the trial).')}
+            {t('Enter your body metrics once. Food Recommender works out how much energy, protein, fat and carbohydrate you need, then fills a plan of several days with Food.com recipes that fit.')}
           </p>
           {role === 'anonymous' && (
             <div className="actions">
@@ -179,7 +199,8 @@ function Landing() {
         <dl>
           <div><dt>{t('Food.com recipes')}</dt><dd>{num(500000)}+</dd></div>
           <div><dt>{t('Calories each day')}</dt><dd>±5%</dd></div>
-          <div><dt>{t('Days in a plan')}</dt><dd>1–7</dd></div>
+          {/* Ch.145: the longest plan (Premium) comes from GET /service-plans. */}
+          <div><dt>{t('Days in a plan')}</dt><dd>{longest ? `1–${num(longest)}` : '…'}</dd></div>
         </dl>
       </section>
       <HomePrices />

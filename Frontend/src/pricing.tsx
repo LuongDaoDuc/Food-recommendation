@@ -39,10 +39,10 @@ export function PriceCards({ data, compact = false }: { data: PlansOverview; com
   const signedOut = role === 'anonymous' || role === 'guest';
 
   const freeAction: Action = signedOut
-    ? { to: '/register', text: t('Create account') }
+    ? { to: '/register', text: t('Try it now') }
     : tier === 'free' ? { note: t('Your plan') } : { note: '' };
   const premiumAction: Action = signedOut
-    ? { to: '/register', text: t('Create account'), primary: true }
+    ? { to: '/register?next=premium', text: t('Create account'), primary: true }
     : !data.paymentsOpen ? { note: t('Premium cannot be bought on this server: payment is not set up.') }
       : tier === 'premium' ? { to: '/account#service-plan', text: t('Add a Premium period') }
         : { to: '/account#service-plan', text: t('Upgrade to Premium'), primary: true };
@@ -55,9 +55,9 @@ export function PriceCards({ data, compact = false }: { data: PlansOverview; com
     <div className={compact ? 'price-cards compact' : 'price-cards'} data-price-cards>
       <article className="price-card" data-price-plan="free">
         <h3>{t('Free')}</h3>
-        <p className="price">{vnd(0)}</p>
+        <p className="price">{t('Free')}</p>
         <ul>
-          <li>{t('{n} meal plans a month, up to 7 days each', { n: num(data.freeMonthlyPlans) })}</li>
+          <li>{t('{n} meal plans a month, up to {days} days each', { n: num(data.freeMonthlyPlans), days: num(data.freeMaxPlanDays) })}</li>
           <li>{t('Recommendations that learn from the recipes you rate')}</li>
           <li>{t('Allergy and health-condition filters, safe upper limits, nutrient targets')}</li>
         </ul>
@@ -74,7 +74,10 @@ export function PriceCards({ data, compact = false }: { data: PlansOverview; com
             <p className="muted small">{t('About {amount} a month', { amount: vnd(Math.round(plan.priceVnd / plan.months)) })}</p>
           )}
           <ul>
-            <li>{t('Up to 7 days, no monthly limit')}</li>
+            <li>{t('Up to {days} days, no monthly limit', { days: num(data.premiumMaxPlanDays) })}</li>
+            <li>{t('New plans avoid the dishes of your {n} latest plans', { n: num(data.premiumPlansAvoided) })}</li>
+            <li>{t('An Offers page with coupons from sponsors; never sponsored products inside plans')}</li>
+            <li>{t('Your questions to support are answered first')}</li>
             <li>{t('Everything in Free')}</li>
             <li>{t('Pay once through VNPay; it does not renew by itself')}</li>
           </ul>
@@ -94,7 +97,7 @@ export function HomePrices() {
   return (
     <section className="home-prices" aria-labelledby="home-prices-title" data-home-prices>
       <h2 id="home-prices-title">{t('Plans and prices')}</h2>
-      <p>{t('Start free. Premium removes the monthly limit on meal plans; everything else is the same.')}</p>
+      <p>{t('Start free. Premium adds longer and more varied meal plans with no monthly limit; safety and nutrition features are the same on both.')}</p>
       <PriceCards data={plans.data} compact />
       <p><Link to="/pricing">{t('Compare the plans')}</Link></p>
     </section>

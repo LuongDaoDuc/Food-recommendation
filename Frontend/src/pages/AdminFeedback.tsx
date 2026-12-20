@@ -5,6 +5,7 @@ import { num, t } from '../i18n';
 import { PageTitle } from '../pageTitle';
 import { reasonText } from '../planFeedback';
 import { ErrorBox } from '../ui';
+import { AdminSubNav } from './AdminMoneyNav';
 
 const shown = (count: number | null) => (count === null ? <span className="muted">{t('Hidden')}</span> : num(count));
 const share = (count: number | null, total: number | null) =>
@@ -18,6 +19,7 @@ export function AdminFeedbackPage() {
     <section>
       <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
       <PageTitle>{t('Meal plan feedback')}</PageTitle>
+      <AdminSubNav group="operations" />
       <ErrorBox error={overview.error} />
       {overview.isLoading && <p className="muted">{t('Loading…')}</p>}
       {data && (

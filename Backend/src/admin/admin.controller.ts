@@ -9,12 +9,18 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
+  ApiBody,
   ApiConflictResponse,
+  ApiConsumes,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -23,6 +29,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import type { ApiBodyOptions } from '@nestjs/swagger';
 import { Access, AuthenticatedUser, CurrentUser, RequireStepUp } from '../auth/access';
 import { ML_RATE_LIMITS, RateLimit, RateLimitGuard } from '../common/rate-limit';
 import { MlClientService } from '../ml/ml-client.service';
@@ -86,16 +93,29 @@ import {
 } from '../subscriptions/dto/subscription.dto';
 import { AdminPlansService } from '../subscriptions/admin-plans.service';
 import { AdminPaymentsService } from '../payments/admin-payments.service';
-import { AdminSponsoredService } from '../sponsored/admin-sponsored.service';
+import { AdminSponsoredService, type UploadedImage } from '../sponsored/admin-sponsored.service';
 import {
   AdminCampaignListDto, AdminSponsoredProductListDto, AdminSponsorListDto, CreateCampaignDto, CreateSponsorDto,
-  CreateSponsoredProductDto, ReasonDto, SponsorStatsDto, SponsorStatsQueryDto, UpdateActiveDto,
+  CreateSponsoredProductDto, ReasonDto, SponsorStatsDto, SponsorStatsQueryDto, UpdateCampaignDto, UpdateSponsorDto, UpdateSponsoredProductDto,
 } from '../sponsored/dto/sponsored.dto';
 import {
   AdminPaymentDto, AdminPaymentListDto, AdminPaymentQueryDto, RefundPaymentDto, RevenueDto, RevenueQueryDto,
 } from '../payments/dto/payment.dto';
+import { AdminRevenueService } from './admin-revenue.service';
+import { RevenueOverviewDto, RevenueOverviewQueryDto } from './dto/admin-revenue.dto';
 
 const uuidPipe = new ParseUUIDPipe({ version: '4' });
+/**
+ * Ch.142: one picture per request, kept in memory. Multer stops at 2 MB; the service refuses anything above 512 KB
+ * or not JPEG/PNG/WebP with its own error codes.
+ */
+const IMAGE_UPLOAD = FileInterceptor('file', { limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 4, parts: 5 } });
+const IMAGE_BODY: ApiBodyOptions = {
+  schema: {
+    type: 'object', required: ['file', 'reason'],
+    properties: { file: { type: 'string', format: 'binary' }, reason: { type: 'string', minLength: 3, maxLength: 200 } },
+  },
+};
 const recipeIdPipe = new PositiveIntPipe();
 
 @ApiTags('admin')
@@ -120,6 +140,7 @@ export class AdminController {
     private readonly adminPlans: AdminPlansService,
     private readonly adminSponsored: AdminSponsoredService,
     private readonly adminPayments: AdminPaymentsService,
+    private readonly adminRevenue: AdminRevenueService,
   ) {}
 
   @Get('stats')
@@ -508,6 +529,15 @@ export class AdminController {
     return this.adminPayments.revenue(query.days ?? 30);
   }
 
+  @Get('revenue/overview')
+  @ApiOperation({
+    summary: 'Revenue page (ch.143): Premium net plus the estimated sponsor commission, by day, by campaign, and the payments of the period',
+  })
+  @ApiOkResponse({ type: RevenueOverviewDto })
+  revenueOverview(@Query() query: RevenueOverviewQueryDto): Promise<RevenueOverviewDto> {
+    return this.adminRevenue.overview(query.days ?? 30);
+  }
+
   // ------------------------------------------------------------ ch.138: sponsors, products, campaigns, statistics (A7)
   @Get('sponsors')
   @ApiOperation({ summary: 'Sponsors (sample data is marked) (ch.138)' })
@@ -527,15 +557,32 @@ export class AdminController {
 
   @Patch('sponsors/:id')
   @RequireStepUp()
-  @ApiOperation({ summary: 'Turn a sponsor on or off; its products are not suggested while it is off' })
+  @ApiOperation({ summary: 'Turn a sponsor on or off (its products are not suggested while it is off) and/or change its website' })
   @ApiOkResponse({ type: AdminSponsorListDto })
   @ApiNotFoundResponse({ description: 'sponsor_not_found' })
   updateSponsor(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', uuidPipe) id: string,
-    @Body() input: UpdateActiveDto,
+    @Body() input: UpdateSponsorDto,
   ): Promise<AdminSponsorListDto> {
     return this.adminSponsored.updateSponsor(actor.id, id, input);
+  }
+
+  @Put('sponsors/:id/logo')
+  @RequireStepUp()
+  @UseInterceptors(IMAGE_UPLOAD)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(IMAGE_BODY)
+  @ApiOperation({ summary: 'Upload the logo of a sponsor: JPEG, PNG or WebP, at most 512 KB (ch.142)' })
+  @ApiOkResponse({ type: AdminSponsorListDto })
+  @ApiNotFoundResponse({ description: 'sponsor_not_found' })
+  setSponsorLogo(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', uuidPipe) id: string,
+    @UploadedFile() file: UploadedImage | undefined,
+    @Body() input: ReasonDto,
+  ): Promise<AdminSponsorListDto> {
+    return this.adminSponsored.setSponsorLogo(actor.id, id, file, input.reason);
   }
 
   @Get('sponsored-products')
@@ -560,15 +607,32 @@ export class AdminController {
 
   @Patch('sponsored-products/:id')
   @RequireStepUp()
-  @ApiOperation({ summary: 'Turn a product on or off' })
+  @ApiOperation({ summary: 'Turn a product on or off and/or change what people see (name, text, page, price); amounts never change' })
   @ApiOkResponse({ type: AdminSponsoredProductListDto })
   @ApiNotFoundResponse({ description: 'sponsored_product_not_found' })
   updateSponsoredProduct(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', uuidPipe) id: string,
-    @Body() input: UpdateActiveDto,
+    @Body() input: UpdateSponsoredProductDto,
   ): Promise<AdminSponsoredProductListDto> {
     return this.adminSponsored.updateProduct(actor.id, id, input);
+  }
+
+  @Put('sponsored-products/:id/image')
+  @RequireStepUp()
+  @UseInterceptors(IMAGE_UPLOAD)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(IMAGE_BODY)
+  @ApiOperation({ summary: 'Upload the picture of a product: JPEG, PNG or WebP, at most 512 KB (ch.142)' })
+  @ApiOkResponse({ type: AdminSponsoredProductListDto })
+  @ApiNotFoundResponse({ description: 'sponsored_product_not_found' })
+  setSponsoredProductImage(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', uuidPipe) id: string,
+    @UploadedFile() file: UploadedImage | undefined,
+    @Body() input: ReasonDto,
+  ): Promise<AdminSponsoredProductListDto> {
+    return this.adminSponsored.setProductImage(actor.id, id, file, input.reason);
   }
 
   @Get('sponsor-campaigns')
@@ -600,6 +664,36 @@ export class AdminController {
     @Body() input: ReasonDto,
   ): Promise<AdminCampaignListDto> {
     return this.adminSponsored.disableCampaign(actor.id, id, input.reason);
+  }
+
+  @Patch('sponsor-campaigns/:id')
+  @RequireStepUp()
+  @ApiOperation({ summary: 'Change the name, headline, text or coupon of a campaign (ch.142); dates, products and rate stay' })
+  @ApiOkResponse({ type: AdminCampaignListDto })
+  @ApiNotFoundResponse({ description: 'sponsor_campaign_not_found' })
+  updateSponsorCampaign(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: UpdateCampaignDto,
+  ): Promise<AdminCampaignListDto> {
+    return this.adminSponsored.updateCampaign(actor.id, id, input);
+  }
+
+  @Put('sponsor-campaigns/:id/image')
+  @RequireStepUp()
+  @UseInterceptors(IMAGE_UPLOAD)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(IMAGE_BODY)
+  @ApiOperation({ summary: 'Upload the picture of a campaign, shown when a product has none (ch.142)' })
+  @ApiOkResponse({ type: AdminCampaignListDto })
+  @ApiNotFoundResponse({ description: 'sponsor_campaign_not_found' })
+  setSponsorCampaignImage(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', uuidPipe) id: string,
+    @UploadedFile() file: UploadedImage | undefined,
+    @Body() input: ReasonDto,
+  ): Promise<AdminCampaignListDto> {
+    return this.adminSponsored.setCampaignImage(actor.id, id, file, input.reason);
   }
 
   @Get('sponsor-stats')

@@ -64,6 +64,23 @@ export const SPONSORED_PRODUCT_CREATED_EVENT = 'admin.sponsored_product_created'
 export const SPONSORED_PRODUCT_UPDATED_EVENT = 'admin.sponsored_product_updated';
 export const SPONSOR_CAMPAIGN_CREATED_EVENT = 'admin.sponsor_campaign_created';
 export const SPONSOR_CAMPAIGN_DISABLED_EVENT = 'admin.sponsor_campaign_disabled';
+export const SPONSORED_PRODUCT_IMAGE_EVENT = 'admin.sponsored_product_image_set';
+export const SPONSOR_CAMPAIGN_IMAGE_EVENT = 'admin.sponsor_campaign_image_set';
+export const SPONSOR_LOGO_EVENT = 'admin.sponsor_logo_set';
+export const SPONSOR_CAMPAIGN_UPDATED_EVENT = 'admin.sponsor_campaign_updated';
+
+/** Ch.142: pictures. 512 KB is a team choice (enough for a 1200 px JPEG); SVG is never accepted (it can carry script). */
+export const MAX_IMAGE_BYTES = 512 * 1024;
+export type ImageType = 'image/jpeg' | 'image/png' | 'image/webp';
+
+/** The type the first bytes show, whatever the browser declared; null for anything else. */
+export function imageTypeOf(bytes: Uint8Array): ImageType | null {
+  const at = (i: number, ...values: number[]) => values.every((v, k) => bytes[i + k] === v);
+  if (bytes.length >= 3 && at(0, 0xff, 0xd8, 0xff)) return 'image/jpeg';
+  if (bytes.length >= 8 && at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'image/png';
+  if (bytes.length >= 12 && at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return 'image/webp';
+  return null;
+}
 export const SPONSORED_OPT_IN_EVENT = 'sponsored.opt_in';
 export const SPONSORED_OPT_OUT_EVENT = 'sponsored.opt_out';
 

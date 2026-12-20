@@ -71,17 +71,18 @@ export function MlStatus() {
   );
 }
 
-function Users() {
+export function Users() {
   const [q, setQ] = useState('');
   const [role, setRole] = useState('');
   const [st, setSt] = useState('');
   const [shares, setShares] = useState(false);
+  const [tier, setTier] = useState<'' | 'free' | 'premium'>('');
   const [page, setPage] = useState(1);
   const users = useQuery({
-    queryKey: ['admin', 'users', q, role, st, shares, page],
+    queryKey: ['admin', 'users', q, role, st, shares, tier, page],
     queryFn: () => adminApi.users({
       q: q.trim() || undefined, role: role || undefined, status: st || undefined,
-      sharesHealth: shares ? 'true' : undefined, page, limit: 20,
+      sharesHealth: shares ? 'true' : undefined, tier: tier || undefined, page, limit: 20,
     }),
   });
   const pages = users.data ? Math.max(1, Math.ceil(users.data.total / users.data.limit)) : 1;
@@ -99,6 +100,12 @@ function Users() {
           <option value="">{t('All statuses')}</option>
           {STATUS_FILTERS.map((s) => <option key={s} value={s}>{label(s === 'active' ? 'active_status' : s)}</option>)}
         </select>
+        <select aria-label={t('Service plan')} value={tier}
+          onChange={(e) => { setTier(e.target.value as '' | 'free' | 'premium'); setPage(1); }}>
+          <option value="">{t('Free and Premium')}</option>
+          <option value="free">{t('Free')}</option>
+          <option value="premium">{t('Premium')}</option>
+        </select>
         <label className="small">
           <input type="checkbox" checked={shares} onChange={(e) => { setShares(e.target.checked); setPage(1); }} />{' '}
           {t('Shares health data')}
@@ -106,12 +113,13 @@ function Users() {
       </div>
       <ErrorBox error={users.error} />
       <table className="table">
-        <thead><tr><th>{t('Email')}</th><th>{t('Role')}</th><th>{t('Status')}</th><th>{t('Sessions')}</th><th>{t('Last sign-in')}</th></tr></thead>
+        <thead><tr><th>{t('Email')}</th><th>{t('Role')}</th><th>{t('Service plan')}</th><th>{t('Status')}</th><th>{t('Sessions')}</th><th>{t('Last sign-in')}</th></tr></thead>
         <tbody>
           {users.data?.items.map((u) => (
             <tr key={u.id}>
               <td><Link to={`/admin/users/${u.id}`}>{u.email}</Link></td>
               <td>{label(u.role)}</td>
+              <td data-tier={u.tier}>{u.tier === 'premium' ? <span className="pill ok">{t('Premium')}</span> : t('Free')}</td>
               <td>{status(u)}</td>
               <td>{u.activeSessions}</td>
               <td className="muted">{dateTime(u.lastLoginAt)}</td>
@@ -370,38 +378,10 @@ export function AdminPage() {
     <section>
       <PageTitle>{t('Admin')}</PageTitle>
       <Stats />
-      <div className="card">
-        <h2>{t('Health overview')}</h2>
-        <p>{t('BMI groups, health conditions and the vitamins and minerals meal plans are often short of, as counts without names.')}</p>
-        <p className="links"><Link to="/admin/health">{t('Open the health overview')}</Link></p>
-      </div>
+      {/* Ch.145: the other Admin pages are in the top menu (Operations, Insights, Money); this page keeps the
+          work waiting now and the system itself. */}
       <RecipeReportsCard />
       <SupportCard />
-      <div className="card">
-        <h2>{t('Announcements')}</h2>
-        <p>{t('A notice to every account, in English and Vietnamese, shown on the Notifications page for up to 30 days.')}</p>
-        <p className="links"><Link to="/admin/announcements">{t('Open announcements')}</Link></p>
-      </div>
-      <div className="card">
-        <h2>{t('Activity over time')}</h2>
-        <p>{t('New accounts, returning accounts, meal plans and guest trials per day, as charts and a downloadable table.')}</p>
-        <p className="links"><Link to="/admin/activity">{t('Open activity over time')}</Link></p>
-      </div>
-      <div className="card">
-        <h2>{t('Meal plan feedback')}</h2>
-        <p>{t('Whether accounts found their plans suitable and why not, as counts from many accounts.')}</p>
-        <p className="links"><Link to="/admin/plan-feedback">{t('Open meal plan feedback')}</Link></p>
-      </div>
-      <div className="card">
-        <h2>{t('Plans and prices')}</h2>
-        <p>{t('Free and Premium, Premium prices and discount codes.')}</p>
-        <p className="links"><Link to="/admin/plans">{t('Open plans and prices')}</Link></p>
-      </div>
-      <div className="card">
-        <h2>{t('Sponsored products')}</h2>
-        <p>{t('Sponsors, products, campaigns and their views and clicks (sample data).')}</p>
-        <p className="links"><Link to="/admin/sponsored">{t('Open sponsored products')}</Link></p>
-      </div>
       <MlStatus />
       <Users />
       <EmailOutbox />

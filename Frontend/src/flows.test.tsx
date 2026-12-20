@@ -163,7 +163,7 @@ describe('Top bar by role (ch.139)', () => {
     auth.value = { ...base, role: 'admin', user: { email: 'boss@example.com', role: 'admin' } };
     app('/meal-plans');
     expect([...navLinks()].map((a) => a.getAttribute('href')))
-      .toEqual(['/admin', '/admin/reports', '/admin/support', '/admin/announcements']);
+      .toEqual(['/admin', '/admin/reports', '/admin/health', '/admin/revenue']);
     expect(screen.queryByRole('link', { name: 'Notifications' })).toBeNull();
     expect(await screen.findByRole('heading', { level: 1, name: 'Admin' }, { timeout: 5000 })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
@@ -192,7 +192,7 @@ describe('Top bar by role (ch.139)', () => {
 
   it.each([['free', true], ['premium', false]] as const)('a %s account: Pricing in the menu and Upgrade in the account menu = %s (ch.140)', async (tier, shown) => {
     auth.value = { ...base, role: 'user', user: { email: 'ann@example.com', role: 'user' } };
-    api.mine.mockResolvedValue({ tier, freeMonthlyPlans: 8, plans: [], paymentsOpen: true, current: null, usedThisMonth: 0, remaining: 8, resetsOn: '2027-01-01', history: [] });
+    api.mine.mockResolvedValue({ tier, freeMonthlyPlans: 8, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, freePlansAvoided: 2, premiumPlansAvoided: 5, plans: [], paymentsOpen: true, current: null, usedThisMonth: 0, remaining: 8, resetsOn: '2027-01-01', history: [] });
     app('/methods');
     await waitFor(() => expect(api.mine).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 50));
@@ -200,5 +200,8 @@ describe('Top bar by role (ch.139)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
     const upgrade = screen.queryByRole('link', { name: 'Upgrade to Premium' });
     expect(upgrade?.getAttribute('href') ?? null).toBe(shown ? '/pricing' : null);
+    // Ch.145: the Offers page is a Premium perk, in the Premium account menu only.
+    const offers = screen.queryByRole('link', { name: 'Offers from sponsors' });
+    expect(offers?.getAttribute('href') ?? null).toBe(shown ? null : '/offers');
   });
 });

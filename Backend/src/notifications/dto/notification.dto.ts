@@ -8,7 +8,7 @@ const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? val
 export class NotificationDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty({ enum: NOTIFICATION_KINDS }) kind!: NotificationKind;
-  @ApiProperty({ format: 'uuid', description: 'The recipe report or support question.' }) refId!: string;
+  @ApiProperty({ format: 'uuid', description: 'The recipe report, support question or Premium period.' }) refId!: string;
   @ApiProperty() createdAt!: string;
   @ApiProperty() read!: boolean;
   @ApiProperty({ nullable: true, type: Number, description: 'report_closed: the recipe.' }) recipeId!: number | null;
@@ -17,6 +17,8 @@ export class NotificationDto {
   @ApiProperty({ nullable: true, type: String, enum: ['resolved', 'dismissed'], description: 'report_closed only.' })
   outcome!: 'resolved' | 'dismissed' | null;
   @ApiProperty({ description: 'report_closed: the recipe was hidden.' }) recipeHidden!: boolean;
+  @ApiProperty({ nullable: true, type: String, format: 'date-time', description: 'premium_ending: when Premium ends.' })
+  endsAt!: string | null;
 }
 
 export class AnnouncementDto {

@@ -30,7 +30,7 @@ function GettingStarted({ done }: { done: Overview['checklist'] }) {
   const [hidden, setHidden] = useState(readHidden);
   const steps: Array<[ok: boolean, to: string, title: string, text: string]> = [
     [done.healthProfile, '/profile', 'Enter your body metrics', 'Your calorie and nutrient targets are calculated from them.'],
-    [done.mealPlan, '/meal-plans', 'Create a meal plan', 'For 1 to 7 days, checked against your targets.'],
+    [done.mealPlan, '/meal-plans', 'Create a meal plan', 'For one day or more, checked against your targets.'],
     [done.preferences, '/profile', 'Set your food preferences', 'Diet, ingredients to avoid, cuisines and cooking time.'],
     [done.taste, '/recipes', 'Rate or save a recipe you like', 'Ratings make suggestions fit your taste.'],
   ];

@@ -8,6 +8,7 @@ import { Pager, usePage } from '../paging';
 import { useStepUp } from '../stepUp';
 import { dateTime, ErrorBox } from '../ui';
 import { REPORT_CATEGORY_TEXT, REPORT_STATUS_TEXT } from './RecipeReport';
+import { AdminSubNav } from './AdminMoneyNav';
 
 const STATUS_TABS: ReportStatus[] = ['open', 'resolved', 'dismissed'];
 const TAB_TEXT: Record<ReportStatus, string> = { open: 'Waiting', resolved: 'Resolved', dismissed: 'No error found' };
@@ -29,6 +30,7 @@ export function AdminReportsPage() {
     <section>
       <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
       <PageTitle>{t('Recipe reports')}</PageTitle>
+      <AdminSubNav group="operations" />
       <p className="muted">
         {t('Hiding a recipe takes it out of search, recommendations, new meal plans and swaps. Saved meal plans keep it with a note. The recipe data is never edited. You do not see who reported, only whether it was an account or a trial.')}
       </p>

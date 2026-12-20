@@ -29,7 +29,7 @@ describe('chapter 135: activity over time (A6)', () => {
   it('shows one chart per count with its total, and asks for another range', async () => {
     admin.activity.mockImplementation(async (days: number) => overview(days));
     renderPage();
-    await screen.findByText('Activity over time');
+    await screen.findByRole('heading', { level: 1, name: 'Activity over time' });
     await waitFor(() => expect(document.querySelectorAll('[data-activity]')).toHaveLength(MEASURES.length));
     expect(admin.activity).toHaveBeenCalledWith(30);
     expect(document.querySelector('[data-activity="guestSessions"] .activity-total strong')?.textContent).toBe('90');

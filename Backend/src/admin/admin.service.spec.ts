@@ -197,7 +197,7 @@ describe('AdminService', () => {
     const { service } = setup({ [USER]: { role: 'user', isActive: true } });
     const dto = await service.getUser(USER);
     expect(Object.keys(dto).sort()).toEqual(
-      ['activeSessions', 'createdAt', 'email', 'emailVerified', 'id', 'isActive', 'lastLoginAt', 'lockedUntil', 'role', 'sharesHealth'],
+      ['activeSessions', 'createdAt', 'email', 'emailVerified', 'id', 'isActive', 'lastLoginAt', 'lockedUntil', 'role', 'sharesHealth', 'tier'],
     );
   });
 });

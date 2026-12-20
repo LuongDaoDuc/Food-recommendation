@@ -30,6 +30,17 @@ interface Offer extends ProductRow {
   sponsorName: string;
   description: string | null;
   sample: boolean;
+  sponsorUrl: string | null;
+  sponsorDescription: string | null;
+  sponsorLogoId: string | null;
+  imageId: string | null;
+  productUrl: string | null;
+  priceVnd: number | null;
+  headline: string | null;
+  body: string | null;
+  couponCode: string | null;
+  couponText: string | null;
+  endsOn: string;
 }
 
 interface Person {
@@ -148,13 +159,20 @@ export class SponsoredService {
         "clicks" = "app"."sponsor_daily_stats"."clicks" + EXCLUDED."clicks"`);
   }
 
+  /** Ch.142: one stored picture (bytes and type). */
+  async image(id: string): Promise<{ contentType: string; bytes: Uint8Array }> {
+    const row = await withDatabase(() => this.prisma.sponsorImage.findUnique({ where: { id }, select: { contentType: true, bytes: true } }));
+    if (!row) throw new NotFoundException({ code: 'sponsor_image_not_found', message: 'Picture not found.' });
+    return { contentType: row.contentType, bytes: row.bytes };
+  }
+
   /** Active products in running campaigns of active sponsors; a product in two campaigns counts for the older one. */
   async offers(now = new Date()): Promise<Offer[]> {
     const today = new Date(`${todayInTimeZone(this.timeZone, now)}T00:00:00.000Z`);
     const campaigns = await withDatabase(() => this.prisma.sponsorCampaign.findMany({
       where: { disabledAt: null, startsOn: { lte: today }, endsOn: { gte: today }, sponsor: { active: true } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      include: { sponsor: { select: { name: true } } },
+      include: { sponsor: { select: { name: true, websiteUrl: true, description: true, logoImageId: true } } },
     }));
     const ids = [...new Set(campaigns.flatMap((campaign) => campaign.productIds))];
     if (ids.length === 0) return [];
@@ -173,6 +191,11 @@ export class SponsoredService {
           id, name: product.name, kind: product.kind, sideFoodKey: product.sideFoodKey, portion: product.portion,
           amounts: product.amounts, dietary: product.dietary, words: product.words,
           campaignId: campaign.id, sponsorName: campaign.sponsor.name, description: product.description, sample: product.sample,
+          // Ch.142: the advert. The product's picture, else the campaign's; the contact of the sponsor is never sent.
+          sponsorUrl: campaign.sponsor.websiteUrl, sponsorDescription: campaign.sponsor.description,
+          sponsorLogoId: campaign.sponsor.logoImageId, imageId: product.imageId ?? campaign.imageId ?? null,
+          productUrl: product.productUrl, priceVnd: product.priceVnd, headline: campaign.headline, body: campaign.body,
+          couponCode: campaign.couponCode, couponText: campaign.couponText, endsOn: campaign.endsOn.toISOString().slice(0, 10),
         });
       }
     }
@@ -211,6 +234,9 @@ function itemDto(match: Match, offers: readonly Offer[]): SponsoredItemDto {
     productId: offer.id, campaignId: offer.campaignId, sponsorName: offer.sponsorName, name: offer.name,
     kind: match.product.productKind, portion: match.product.portion,
     calories: Math.round(match.product.nutrition.calories), description: offer.description, sample: offer.sample,
+    sponsorUrl: offer.sponsorUrl, sponsorDescription: offer.sponsorDescription, sponsorLogoId: offer.sponsorLogoId,
+    imageId: offer.imageId, productUrl: offer.productUrl, priceVnd: offer.priceVnd, headline: offer.headline, body: offer.body,
+    couponCode: offer.couponCode, couponText: offer.couponText, endsOn: offer.endsOn,
     reasons: match.reasons.map((reason) => ({ ...reason, unit: UNITS[reason.nutrient] })),
   };
 }

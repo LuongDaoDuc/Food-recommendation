@@ -10,14 +10,14 @@ export function PricingPage() {
   return (
     <section className="pricing-page">
       <PageTitle>{t('Plans and prices')}</PageTitle>
-      <p className="lead">{t('Start free. Premium removes the monthly limit on meal plans; everything else is the same.')}</p>
+      <p className="lead">{t('Start free. Premium adds longer and more varied meal plans with no monthly limit; safety and nutrition features are the same on both.')}</p>
       <ErrorBox error={plans.error} />
       {plans.isLoading && <p className="muted" role="status">{t('Loading…')}</p>}
       {plans.data && <PriceCards data={plans.data} />}
       <p className="muted small">
         {t('Allergy and health-condition filters, safe upper limits, nutrient targets and the Excel download are the same on Free and Premium.')}
       </p>
-      <Comparison />
+      <Comparison title={t('Compare Guest, Free and Premium')} />
     </section>
   );
 }

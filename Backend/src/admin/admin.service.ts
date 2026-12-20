@@ -9,6 +9,7 @@ import { USABLE_ADMIN } from '../auth/usable-admin';
 import { rethrowDatabaseError, withDatabase } from '../common/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { ACTIVE_HEALTH_SHARING } from '../privacy/health-sharing';
+import { activeSubscription } from '../subscriptions/subscriptions';
 import {
   AdminStatsDto,
   AdminUserDto,
@@ -35,6 +36,8 @@ const USER_SELECT = (now: Date) =>
       select: {
         sessions: { where: { revokedAt: null, absoluteExpiresAt: { gt: now } } },
         healthSharing: { where: ACTIVE_HEALTH_SHARING },
+        // Ch.144: Free or Premium at `now`, for the Accounts table (a payment complaint starts there).
+        subscriptions: { where: activeSubscription(now) },
       },
     },
   }) satisfies Prisma.UserSelect;
@@ -74,6 +77,8 @@ export class AdminService {
     if (query.q) where.emailNormalized = { contains: query.q };
     if (query.role) where.role = query.role;
     if (query.sharesHealth) where.healthSharing = { some: ACTIVE_HEALTH_SHARING };
+    if (query.tier === 'premium') where.subscriptions = { some: activeSubscription(now) };
+    if (query.tier === 'free') where.subscriptions = { none: activeSubscription(now) };
     const [total, rows] = await withDatabase(() =>
       this.prisma.$transaction([
         this.prisma.user.count({ where }),
@@ -299,6 +304,7 @@ function toDto(row: UserRow, now: Date): AdminUserDto {
     lockedUntil: row.lockedUntil && row.lockedUntil > now ? row.lockedUntil.toISOString() : null,
     activeSessions: row._count.sessions,
     sharesHealth: row._count.healthSharing > 0,
+    tier: row._count.subscriptions > 0 ? 'premium' : 'free',
     createdAt: row.createdAt.toISOString(),
     lastLoginAt: row.lastLoginAt?.toISOString() ?? null,
   };

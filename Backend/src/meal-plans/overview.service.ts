@@ -10,9 +10,11 @@ import { OverviewDto, OverviewNutrientsDto } from './dto/overview.dto';
 import { scaleRecipe } from './meal-planner';
 import { DEFAULT_TIME_ZONE, MealPlansService, todayInTimeZone } from './meal-plans.service';
 import { daySideFoods, parseSideFoods, storedSideRecipe } from './side-foods';
+import { PREMIUM_MAX_PLAN_DAYS } from '../subscriptions/subscriptions';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const MAX_PLAN_DAYS = 7;
+/** The longest plan (Premium, ch.145): a plan that started this many days ago may still cover today. */
+const MAX_PLAN_DAYS = PREMIUM_MAX_PLAN_DAYS;
 /** Plans looked at for "often below the daily need". */
 export const NUTRIENT_PLANS = 3;
 

@@ -57,7 +57,7 @@ function UserRecommendations() {
           {t('Prefer recipes close to the per-meal calorie target (requires a health profile)')}
         </label>
       </div>
-      {query.isFetching && <p className="muted">{t('Computing recommendations…')}</p>}
+      {query.isFetching && <p className="muted" role="status">{t('Computing recommendations…')}</p>}
       <ErrorBox error={query.error} />
       {query.data && (
         <>

@@ -1,4 +1,7 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
+import {
+  Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, Res, StreamableFile, UseGuards,
+} from '@nestjs/common';
+import type { Response } from 'express';
 import {
   ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiNoContentResponse, ApiNotFoundResponse, ApiOkResponse,
   ApiOperation, ApiServiceUnavailableResponse, ApiTags, ApiUnauthorizedResponse,
@@ -62,6 +65,21 @@ export class SponsoredController {
   @ApiOkResponse({ type: SponsoredOffersDto })
   offers(@CurrentUser() user: AuthenticatedUser): Promise<SponsoredOffersDto> {
     return this.sponsored.offersPage(user.id);
+  }
+
+  @Get('images/:id')
+  @Access('public')
+  @ApiOperation({
+    summary: 'A picture of a sponsored product or campaign (ch.142). Public: an <img> sends no token; pictures never change.',
+  })
+  @ApiOkResponse({ description: 'image/jpeg, image/png or image/webp' })
+  @ApiNotFoundResponse({ description: 'sponsor_image_not_found' })
+  async image(@Param('id', uuidPipe) id: string, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
+    const image = await this.sponsored.image(id);
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    return new StreamableFile(image.bytes, { type: image.contentType, length: image.bytes.length });
   }
 
   @Post('events')

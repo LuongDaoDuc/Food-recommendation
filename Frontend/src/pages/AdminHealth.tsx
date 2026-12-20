@@ -7,6 +7,7 @@ import { num, t } from '../i18n';
 import { PageTitle } from '../pageTitle';
 import { useStepUp } from '../stepUp';
 import { dateText, dateTime, ErrorBox, kcal, label } from '../ui';
+import { AdminSubNav } from './AdminMoneyNav';
 
 const BMI_TEXT: Record<string, string> = {
   Underweight: 'Underweight (BMI below 18.5)',
@@ -43,6 +44,7 @@ export function AdminHealthPage() {
     <section>
       <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
       <PageTitle>{t('Health overview')}</PageTitle>
+      <AdminSubNav group="insights" />
       <ErrorBox error={overview.error} />
       {overview.isLoading && <p className="muted">{t('Loading…')}</p>}
       {data && (

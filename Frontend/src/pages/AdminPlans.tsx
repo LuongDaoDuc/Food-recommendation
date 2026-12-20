@@ -7,6 +7,7 @@ import {
 } from '../api/endpoints';
 import { num, t } from '../i18n';
 import { PageTitle } from '../pageTitle';
+import { AdminMoneyNav } from './AdminMoneyNav';
 import { Pager, usePage } from '../paging';
 import { PAYMENT_STATUS_TEXT, PaymentSummary, PLAN_NAME, vnd } from '../premium';
 import { useStepUp } from '../stepUp';
@@ -21,9 +22,10 @@ export function AdminPlansPage() {
     <section>
       <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
       <PageTitle>{t('Plans and prices')}</PageTitle>
+      <AdminMoneyNav />
       <p className="muted">
         {t('Free accounts make {n} meal plans a month; Premium has no monthly limit. Filters, safe limits and targets are the same on both. Prices are examples; payment goes through the VNPay test environment, so no real money is taken.', {
-          n: num(plans.data?.freeMonthlyPlans ?? 8),
+          n: num(plans.data?.freeMonthlyPlans ?? 4),
         })}
       </p>
       <ErrorBox error={plans.error} />
@@ -74,7 +76,7 @@ function RevenuePanel() {
           {data.sandbox && <p className="muted small">{t('VNPay test environment: these amounts are not real money.')}</p>}
           <table className="table small">
             <caption className="small">{t('By plan')}</caption>
-            <thead><tr><th scope="col">{t('Plan')}</th><th scope="col">{t('Payments')}</th><th scope="col">{t('Paid')}</th></tr></thead>
+            <thead><tr><th scope="col">{t('Service plan')}</th><th scope="col">{t('Payments')}</th><th scope="col">{t('Paid')}</th></tr></thead>
             <tbody>
               {data.byPlan.map((row) => (
                 <tr key={row.planCode}><td>{t(PLAN_NAME[row.planCode])}</td><td>{num(row.payments)}</td><td>{vnd(row.paidVnd)}</td></tr>

@@ -2437,11 +2437,14 @@ describe('Menu recommendation API (e2e)', () => {
       await http().get(url).set('X-Guest-Token', guest.body.guestToken).expect(403);
     });
 
-    it('ch.136: Free makes 8 plans a month (new, rebuilt, reused), a failed plan is given back, Premium and guests are not limited', async () => {
+    it('ch.136/145: Free makes 4 plans a month (new, rebuilt, reused), a failed plan is given back, Premium and guests are not limited', async () => {
       const user = randomUUID();
       await saveHealth(user);
       const plans = await http().get('/api/v1/service-plans').expect(200);
-      expect(plans.body).toMatchObject({ freeMonthlyPlans: 8, paymentsOpen: false });
+      expect(plans.body).toMatchObject({
+        freeMonthlyPlans: 4, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, freePlansAvoided: 2, premiumPlansAvoided: 5,
+        paymentsOpen: false,
+      });
       const first = await makePlan(user, { days: 1 });
       await http().post(`/api/v1/meal-plans/${first.id}/reuse`).set(auth(user)).send({ startDate: '2026-12-10' }).expect(201);
       const item = dishes(first)[0];
@@ -2453,28 +2456,58 @@ describe('Menu recommendation API (e2e)', () => {
       // Swapping one dish does not count.
       await http().post(`/api/v1/meal-plans/${first.id}/items/${item.id}/replace`).set(auth(user)).send({}).expect(200);
       let mine = (await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body;
-      expect(mine).toMatchObject({ tier: 'free', current: null, usedThisMonth: 3, remaining: 5, freeMonthlyPlans: 8 });
-      for (let n = 4; n <= 8; n += 1) await makePlan(user, { days: 1 });
+      expect(mine).toMatchObject({ tier: 'free', current: null, usedThisMonth: 3, remaining: 1, freeMonthlyPlans: 4 });
+      await makePlan(user, { days: 1 });
       const refused = await http().post('/api/v1/meal-plans').set(auth(user)).send({ days: 1 }).expect(403);
-      expect(refused.body.error).toMatchObject({ code: 'plan_limit_reached', details: { limit: 8 } });
+      expect(refused.body.error).toMatchObject({ code: 'plan_limit_reached', details: { limit: 4 } });
       await http().post(`/api/v1/meal-plans/${first.id}/reuse`).set(auth(user)).send({ startDate: '2026-12-11' }).expect(403);
       // Deleting a plan does not give it back.
       await http().delete(`/api/v1/meal-plans/${first.id}`).set(auth(user)).expect(204);
       mine = (await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body;
-      expect(mine).toMatchObject({ usedThisMonth: 8, remaining: 0 });
+      expect(mine).toMatchObject({ usedThisMonth: 4, remaining: 0 });
       await http().post('/api/v1/subscription/cancel').set(auth(user)).expect(409);
 
       premiumUsers.add(user);
       try {
         await makePlan(user, { days: 1 });
         mine = (await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body;
-        expect(mine).toMatchObject({ tier: 'premium', remaining: null, usedThisMonth: 9 });
+        expect(mine).toMatchObject({ tier: 'premium', remaining: null, usedThisMonth: 5 });
       } finally {
         premiumUsers.delete(user);
       }
       const guest = await http().post('/api/v1/guest/sessions').expect(201);
       await http().get('/api/v1/subscription').set('X-Guest-Token', guest.body.guestToken).expect(403);
     }, 30_000);
+
+    it('ch.145: Free plans up to 7 days and avoid 2 plans; Premium up to 14 days and avoids 5', async () => {
+      const user = randomUUID();
+      await saveHealth(user);
+      const tooLong = await http().post('/api/v1/meal-plans').set(auth(user)).send({ days: 8 }).expect(403);
+      expect(tooLong.body.error).toMatchObject({ code: 'plan_too_long', details: { maxDays: 7, premiumMaxDays: 14 } });
+      // Refused before the plan is counted.
+      expect((await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body.usedThisMonth).toBe(0);
+      const free = await makePlan(user, { days: 1 });
+      expect(free.days).toBe(1);
+      const avoided = () => prismaMock.mealPlan.findMany.mock.calls
+        .map(([args]: [Row]) => args)
+        .filter((args: Row) => args.where?.userId === user && args.select?.items).at(-1)?.take;
+      expect(avoided()).toBe(2);
+      // Above the largest tier the request itself is invalid.
+      await http().post('/api/v1/meal-plans').set(auth(user)).send({ days: 15 }).expect(400);
+
+      premiumUsers.add(user);
+      try {
+        const long = await http().post('/api/v1/meal-plans').set(auth(user)).send({ days: 14 }).expect(201);
+        expect(long.body.days).toBe(14);
+        expect(long.body.dayPlans.map((d: Row) => d.dayIndex)).toEqual([...Array(14).keys()]);
+        expect(avoided()).toBe(5);
+        // The default stays 7 days.
+        const plain = await http().post('/api/v1/meal-plans').set(auth(user)).send({}).expect(201);
+        expect(plain.body.days).toBe(7);
+      } finally {
+        premiumUsers.delete(user);
+      }
+    }, 60_000);
 
     it('ch.136: a plan that fails is not counted', async () => {
       const user = randomUUID();

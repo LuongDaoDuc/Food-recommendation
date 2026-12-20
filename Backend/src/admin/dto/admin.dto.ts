@@ -60,6 +60,11 @@ export class ListUsersQueryDto {
   @IsOptional()
   @IsIn(['true'])
   sharesHealth?: 'true';
+
+  @ApiPropertyOptional({ enum: ['free', 'premium'], description: 'Free or Premium now (ch.144); Admin accounts are always Free.' })
+  @IsOptional()
+  @IsIn(['free', 'premium'])
+  tier?: 'free' | 'premium';
 }
 
 /** Every administrative change carries a reason that goes to the audit log. */
@@ -126,6 +131,7 @@ export class AdminUserDto {
   lockedUntil!: string | null;
   @ApiProperty() activeSessions!: number;
   @ApiProperty({ description: 'The person lets administrators view their health data (ch.130).' }) sharesHealth!: boolean;
+  @ApiProperty({ enum: ['free', 'premium'], description: 'A Premium period in force now (ch.144).' }) tier!: 'free' | 'premium';
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ nullable: true, type: String, format: 'date-time' }) lastLoginAt!: string | null;
 }

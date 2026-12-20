@@ -60,8 +60,10 @@ test('khách thấy bảng so sánh Guest/tài khoản, kể cả ở bề rộn
     await page.goto('/');
     const table = page.locator('[data-comparison]');
     await expect(table.getByRole('heading', { name: 'Guest trial or account' })).toBeVisible();
-    await expect(table.locator('tbody tr')).toHaveCount(12);
+    // Ch.145: 13 rows (Offers from sponsors added); the numbers of each tier come from GET /service-plans.
+    await expect(table.locator('tbody tr')).toHaveCount(13);
     await expect(table.getByRole('row', { name: /Meal plans from your body metrics/ })).toContainText('Up to 3 days');
+    await expect(table.getByRole('row', { name: /Meal plans from your body metrics/ })).toContainText('Up to 14 days, no monthly limit');
     await table.scrollIntoViewIfNeeded();
     await shot(page, `ch134_comparison_${width}`);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -107,7 +109,9 @@ test('đổi thành "Có" rồi xóa câu trả lời', async () => {
 
 test('quản trị viên mở trang nhận xét: chỉ số đếm, không tên tài khoản', async () => {
   await admin.goto('/admin');
-  await admin.getByRole('link', { name: 'Open meal plan feedback' }).click();
+  // Ch.145: through the Operations group of the Admin menu.
+  await admin.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Operations' }).click();
+  await admin.getByRole('navigation', { name: 'Operations pages' }).getByRole('link', { name: 'Meal plan feedback' }).click();
   await expect(admin).toHaveURL(/\/admin\/plan-feedback$/);
   await expect(admin.getByRole('heading', { level: 1 })).toHaveText('Meal plan feedback');
   const summary = admin.locator('[data-feedback-summary]');

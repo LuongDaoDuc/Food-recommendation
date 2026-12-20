@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, HttpException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, SponsorCampaign } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { rethrowDatabaseError, withDatabase } from '../common/prisma-errors';
 import { DEFAULT_TIME_ZONE, todayInTimeZone } from '../common/time-zone';
 import { SIDE_FOODS } from '../meal-plans/side-foods.data';
@@ -10,12 +10,16 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   AdminCampaignDto, AdminCampaignListDto, AdminSponsorDto, AdminSponsoredProductDto, AdminSponsoredProductListDto,
   AdminSponsorListDto, CampaignStatsDto, CreateCampaignDto, CreateSponsorDto, CreateSponsoredProductDto, SponsorStatsDto,
-  UpdateActiveDto,
+  UpdateCampaignDto, UpdateSponsorDto, UpdateSponsoredProductDto,
 } from './dto/sponsored.dto';
 import {
-  SPONSOR_CAMPAIGN_CREATED_EVENT, SPONSOR_CAMPAIGN_DISABLED_EVENT, SPONSOR_CREATED_EVENT, SPONSOR_UPDATED_EVENT,
-  SPONSORED_PRODUCT_CREATED_EVENT, SPONSORED_PRODUCT_UPDATED_EVENT, SUPPLEMENT_NUTRIENTS, supplementAmounts,
+  imageTypeOf, MAX_IMAGE_BYTES, SPONSOR_CAMPAIGN_CREATED_EVENT, SPONSOR_CAMPAIGN_DISABLED_EVENT, SPONSOR_CAMPAIGN_IMAGE_EVENT,
+  SPONSOR_CAMPAIGN_UPDATED_EVENT, SPONSOR_CREATED_EVENT, SPONSOR_LOGO_EVENT, SPONSOR_UPDATED_EVENT, SPONSORED_PRODUCT_CREATED_EVENT, SPONSORED_PRODUCT_IMAGE_EVENT,
+  SPONSORED_PRODUCT_UPDATED_EVENT, SUPPLEMENT_NUTRIENTS, supplementAmounts,
 } from './sponsored';
+
+/** An uploaded file as multer hands it over (memory storage). */
+export interface UploadedImage { buffer: Buffer; size: number; mimetype: string }
 
 const SERIALIZABLE = { isolationLevel: Prisma.TransactionIsolationLevel.Serializable };
 const DAY_MS = 24 * 60 * 60_000;
@@ -38,7 +42,9 @@ export class AdminSponsoredService {
     }));
     return {
       items: rows.map((row): AdminSponsorDto => ({
-        id: row.id, name: row.name, sample: row.sample, active: row.active, products: row._count.products,
+        id: row.id, name: row.name, websiteUrl: row.websiteUrl, description: row.description, logoImageId: row.logoImageId,
+        contactName: row.contactName, contactEmail: row.contactEmail, contactPhone: row.contactPhone, notes: row.notes,
+        sample: row.sample, active: row.active, products: row._count.products,
         createdAt: row.createdAt.toISOString(),
       })),
     };
@@ -48,19 +54,27 @@ export class AdminSponsoredService {
     const id = randomUUID();
     await this.serializable(async (tx) => {
       // Added by an administrator: not sample data of the project.
-      await tx.sponsor.create({ data: { id, name: input.name, sample: false, createdBy: actorId, createdAt: now, updatedAt: now } });
-      await audit(tx, actorId, now, SPONSOR_CREATED_EVENT, { reason: input.reason, sponsorId: id, name: input.name });
+      const fields = picked(input, SPONSOR_FIELDS);
+      await tx.sponsor.create({ data: { id, name: input.name, ...fields, sample: false, createdBy: actorId, createdAt: now, updatedAt: now } });
+      // The contact is personal data of someone at the sponsor: the audit names the fields, not their values.
+      await audit(tx, actorId, now, SPONSOR_CREATED_EVENT, {
+        reason: input.reason, sponsorId: id, name: input.name, fields: Object.keys(fields),
+      });
     });
-    return this.sponsors();
+    return { ...(await this.sponsors()), createdId: id };
   }
 
-  async updateSponsor(actorId: string, id: string, input: UpdateActiveDto, now = new Date()): Promise<AdminSponsorListDto> {
+  /** On/off and/or the website (ch.142); a field left out keeps its value. */
+  async updateSponsor(actorId: string, id: string, input: UpdateSponsorDto, now = new Date()): Promise<AdminSponsorListDto> {
     await this.serializable(async (tx) => {
       const row = await tx.sponsor.findUnique({ where: { id } });
       if (!row) throw new NotFoundException({ code: 'sponsor_not_found', message: 'Sponsor not found.' });
-      if (row.active === input.active) throw noChange();
-      await tx.sponsor.update({ where: { id }, data: { active: input.active, updatedAt: now } });
-      await audit(tx, actorId, now, SPONSOR_UPDATED_EVENT, { reason: input.reason, sponsorId: id, active: input.active });
+      const data = changed(row, input, ['active', 'name', ...SPONSOR_FIELDS]);
+      if (Object.keys(data).length === 0) throw noChange();
+      await tx.sponsor.update({ where: { id }, data: { ...data, updatedAt: now } });
+      await audit(tx, actorId, now, SPONSOR_UPDATED_EVENT, {
+        reason: input.reason, sponsorId: id, fields: Object.keys(data), ...('active' in data ? { active: data.active as boolean } : {}),
+      });
     });
     return this.sponsors();
   }
@@ -81,7 +95,8 @@ export class AdminSponsoredService {
           kind: row.kind as 'food' | 'supplement', sideFoodKey: row.sideFoodKey,
           portion: row.kind === 'food' ? side?.portion ?? '' : row.portion ?? '',
           amounts, dietary: row.kind === 'food' && side ? Object.entries(side.dietary).filter(([, v]) => v).map(([k]) => k) : row.dietary,
-          description: row.description, sample: row.sample, active: row.active,
+          description: row.description, sample: row.sample, active: row.active, imageId: row.imageId,
+        productUrl: row.productUrl, priceVnd: row.priceVnd,
         };
       }),
       sideFoods: SIDE_FOODS.map((food) => ({ key: food.key, name: food.name, portion: food.portion })),
@@ -102,16 +117,18 @@ export class AdminSponsoredService {
         reason: input.reason, productId: id, sponsorId: input.sponsorId, name: data.name, kind: data.kind,
       });
     });
-    return this.products();
+    return { ...(await this.products()), createdId: id };
   }
 
-  async updateProduct(actorId: string, id: string, input: UpdateActiveDto, now = new Date()): Promise<AdminSponsoredProductListDto> {
+  /** On/off and what people see (ch.142); the kind and amounts never change. */
+  async updateProduct(actorId: string, id: string, input: UpdateSponsoredProductDto, now = new Date()): Promise<AdminSponsoredProductListDto> {
     await this.serializable(async (tx) => {
       const row = await tx.sponsoredProduct.findUnique({ where: { id } });
       if (!row) throw new NotFoundException({ code: 'sponsored_product_not_found', message: 'Product not found.' });
-      if (row.active === input.active) throw noChange();
-      await tx.sponsoredProduct.update({ where: { id }, data: { active: input.active, updatedAt: now } });
-      await audit(tx, actorId, now, SPONSORED_PRODUCT_UPDATED_EVENT, { reason: input.reason, productId: id, active: input.active });
+      const data = changed(row, input, ['active', 'name', 'description', 'productUrl', 'priceVnd']);
+      if (Object.keys(data).length === 0) throw noChange();
+      await tx.sponsoredProduct.update({ where: { id }, data: { ...data, updatedAt: now } });
+      await audit(tx, actorId, now, SPONSORED_PRODUCT_UPDATED_EVENT, { reason: input.reason, productId: id, ...(data as Prisma.InputJsonObject) });
     });
     return this.products();
   }
@@ -139,9 +156,11 @@ export class AdminSponsoredService {
           code: 'sponsor_campaign_products_invalid', message: 'Every product must exist and belong to the sponsor.',
         });
       }
+      const advert = picked(input, CAMPAIGN_FIELDS);
+      checkCoupon(advert.couponCode ?? null, advert.couponText ?? null);
       await tx.sponsorCampaign.create({
         data: {
-          id, sponsorId: input.sponsorId, name: input.name, startsOn: new Date(`${input.startsOn}T00:00:00.000Z`),
+          ...advert, id, sponsorId: input.sponsorId, name: input.name, startsOn: new Date(`${input.startsOn}T00:00:00.000Z`),
           endsOn: new Date(`${input.endsOn}T00:00:00.000Z`), clickRateVnd: input.clickRateVnd, productIds: input.productIds,
           createdBy: actorId, createdAt: now,
         },
@@ -150,6 +169,21 @@ export class AdminSponsoredService {
         reason: input.reason, campaignId: id, sponsorId: input.sponsorId, name: input.name, startsOn: input.startsOn,
         endsOn: input.endsOn, clickRateVnd: input.clickRateVnd, products: input.productIds.length,
       });
+    });
+    return { ...(await this.campaigns(now)), createdId: id };
+  }
+
+  /** Name, headline, text and coupon (ch.142); dates, products and rate stay as created. */
+  async updateCampaign(actorId: string, id: string, input: UpdateCampaignDto, now = new Date()): Promise<AdminCampaignListDto> {
+    await this.serializable(async (tx) => {
+      const row = await tx.sponsorCampaign.findUnique({ where: { id } });
+      if (!row) throw new NotFoundException({ code: 'sponsor_campaign_not_found', message: 'Campaign not found.' });
+      const data = changed(row, input, ['name', ...CAMPAIGN_FIELDS]);
+      if (Object.keys(data).length === 0) throw noChange();
+      const next = { ...row, ...data };
+      checkCoupon(next.couponCode, next.couponText);
+      await tx.sponsorCampaign.update({ where: { id }, data });
+      await audit(tx, actorId, now, SPONSOR_CAMPAIGN_UPDATED_EVENT, { reason: input.reason, campaignId: id, ...(data as Prisma.InputJsonObject) });
     });
     return this.campaigns(now);
   }
@@ -161,6 +195,49 @@ export class AdminSponsoredService {
       if (row.disabledAt) throw new ConflictException({ code: 'sponsor_campaign_already_disabled', message: 'This campaign is already stopped.' });
       await tx.sponsorCampaign.update({ where: { id }, data: { disabledAt: now } });
       await audit(tx, actorId, now, SPONSOR_CAMPAIGN_DISABLED_EVENT, { reason, campaignId: id });
+    });
+    return this.campaigns(now);
+  }
+
+  // -------------------------------------------------------------- pictures (ch.142)
+  async setSponsorLogo(actorId: string, id: string, file: UploadedImage | undefined, reason: string, now = new Date()) {
+    const image = checkedImage(file);
+    await this.serializable(async (tx) => {
+      const row = await tx.sponsor.findUnique({ where: { id } });
+      if (!row) throw new NotFoundException({ code: 'sponsor_not_found', message: 'Sponsor not found.' });
+      const imageId = await storeImage(tx, actorId, now, image);
+      await tx.sponsor.update({ where: { id }, data: { logoImageId: imageId, updatedAt: now } });
+      await audit(tx, actorId, now, SPONSOR_LOGO_EVENT, {
+        reason, sponsorId: id, imageId, previousImageId: row.logoImageId, contentType: image.contentType, bytes: image.bytes.length,
+      });
+    });
+    return this.sponsors();
+  }
+
+  async setProductImage(actorId: string, id: string, file: UploadedImage | undefined, reason: string, now = new Date()) {
+    const image = checkedImage(file);
+    await this.serializable(async (tx) => {
+      const row = await tx.sponsoredProduct.findUnique({ where: { id } });
+      if (!row) throw new NotFoundException({ code: 'sponsored_product_not_found', message: 'Product not found.' });
+      const imageId = await storeImage(tx, actorId, now, image);
+      await tx.sponsoredProduct.update({ where: { id }, data: { imageId, updatedAt: now } });
+      await audit(tx, actorId, now, SPONSORED_PRODUCT_IMAGE_EVENT, {
+        reason, productId: id, imageId, previousImageId: row.imageId, contentType: image.contentType, bytes: image.bytes.length,
+      });
+    });
+    return this.products();
+  }
+
+  async setCampaignImage(actorId: string, id: string, file: UploadedImage | undefined, reason: string, now = new Date()) {
+    const image = checkedImage(file);
+    await this.serializable(async (tx) => {
+      const row = await tx.sponsorCampaign.findUnique({ where: { id } });
+      if (!row) throw new NotFoundException({ code: 'sponsor_campaign_not_found', message: 'Campaign not found.' });
+      const imageId = await storeImage(tx, actorId, now, image);
+      await tx.sponsorCampaign.update({ where: { id }, data: { imageId } });
+      await audit(tx, actorId, now, SPONSOR_CAMPAIGN_IMAGE_EVENT, {
+        reason, campaignId: id, imageId, previousImageId: row.imageId, contentType: image.contentType, bytes: image.bytes.length,
+      });
     });
     return this.campaigns(now);
   }
@@ -223,7 +300,7 @@ export function productData(input: CreateSponsoredProductDto) {
     }
     return {
       name: input.name, kind: 'food', sideFoodKey: input.sideFoodKey, portion: null, amounts: Prisma.DbNull,
-      dietary: [], words: [], description: input.description || null,
+      dietary: [], words: [], description: input.description || null, productUrl: input.productUrl ?? null, priceVnd: input.priceVnd ?? null,
     };
   }
   const raw = input.amounts ?? {};
@@ -241,7 +318,7 @@ export function productData(input: CreateSponsoredProductDto) {
   return {
     name: input.name, kind: 'supplement', sideFoodKey: null, portion: input.portion, amounts,
     dietary: input.dietary ?? [], words: (input.words ?? []).map((w) => w.trim().toLowerCase()).filter(Boolean),
-    description: input.description || null,
+    description: input.description || null, productUrl: input.productUrl ?? null, priceVnd: input.priceVnd ?? null,
   };
 }
 
@@ -251,7 +328,8 @@ function campaignDto(row: SponsorCampaign, sponsorName: string, today: string): 
   const state = row.disabledAt ? 'disabled' : today < startsOn ? 'scheduled' : today > endsOn ? 'ended' : 'running';
   return {
     id: row.id, sponsorId: row.sponsorId, sponsorName, name: row.name, startsOn, endsOn, clickRateVnd: row.clickRateVnd,
-    productIds: row.productIds, disabledAt: row.disabledAt?.toISOString() ?? null, state,
+    productIds: row.productIds, disabledAt: row.disabledAt?.toISOString() ?? null, state, imageId: row.imageId,
+    headline: row.headline, body: row.body, couponCode: row.couponCode, couponText: row.couponText,
   };
 }
 
@@ -264,6 +342,64 @@ async function audit(tx: Prisma.TransactionClient, actorId: string, now: Date, e
   await tx.auditEvent.create({
     data: { id: randomUUID(), actorUserId: actorId, targetUserId: null, occurredAt: now, eventType, outcome: 'success', metadata },
   });
+}
+
+const SPONSOR_FIELDS = ['websiteUrl', 'description', 'contactName', 'contactEmail', 'contactPhone', 'notes'] as const;
+const CAMPAIGN_FIELDS = ['headline', 'body', 'couponCode', 'couponText'] as const;
+
+/** The given fields (null clears; undefined is left out). */
+function picked<T extends object, K extends keyof T & string>(input: T, keys: readonly K[]): Partial<Record<K, Exclude<T[K], undefined>>> {
+  const out: Partial<Record<K, Exclude<T[K], undefined>>> = {};
+  for (const key of keys) if (input[key] !== undefined) out[key] = (input[key] ?? null) as Exclude<T[K], undefined>;
+  return out;
+}
+
+/** The given fields whose value differs from the row. */
+function changed<R extends object, T extends object>(row: R, input: T, keys: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    const value = (input as Record<string, unknown>)[key];
+    if (value === undefined) continue;
+    if ((value ?? null) !== ((row as Record<string, unknown>)[key] ?? null)) out[key] = value ?? null;
+  }
+  return out;
+}
+
+/** A coupon is a code with the text of the offer; one without the other is refused. */
+export function checkCoupon(code: string | null, text: string | null): void {
+  if ((code === null) !== (text === null)) {
+    throw new BadRequestException({
+      code: 'sponsor_coupon_incomplete', message: 'A coupon needs both its code and the text of the offer.',
+    });
+  }
+}
+
+/** JPEG, PNG or WebP by its first bytes, at most MAX_IMAGE_BYTES. */
+export function checkedImage(file: UploadedImage | undefined): { contentType: string; bytes: Buffer } {
+  if (!file || !file.buffer || file.buffer.length === 0) {
+    throw new BadRequestException({ code: 'sponsor_image_missing', message: 'Choose a picture file.' });
+  }
+  if (file.buffer.length > MAX_IMAGE_BYTES) {
+    throw new BadRequestException({
+      code: 'sponsor_image_too_large', message: 'The picture is larger than 512 KB.', details: { maxBytes: MAX_IMAGE_BYTES },
+    });
+  }
+  const contentType = imageTypeOf(file.buffer);
+  if (!contentType) {
+    throw new BadRequestException({ code: 'sponsor_image_type_invalid', message: 'The picture must be a JPEG, PNG or WebP file.' });
+  }
+  return { contentType, bytes: file.buffer };
+}
+
+async function storeImage(tx: Prisma.TransactionClient, actorId: string, now: Date, image: { contentType: string; bytes: Buffer }) {
+  const id = randomUUID();
+  await tx.sponsorImage.create({
+    data: {
+      id, contentType: image.contentType, bytes: new Uint8Array(image.bytes), createdBy: actorId, createdAt: now,
+      sha256: createHash('sha256').update(image.bytes).digest('hex'),
+    },
+  });
+  return id;
 }
 
 function noChange() {

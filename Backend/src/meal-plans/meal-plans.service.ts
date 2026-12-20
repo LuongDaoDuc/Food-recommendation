@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -35,6 +36,9 @@ import { ProfilesService } from '../profiles/profiles.service';
 import { RatingsService } from '../recipes/ratings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import {
+  FREE_MAX_PLAN_DAYS, FREE_PLANS_AVOIDED, PREMIUM_MAX_PLAN_DAYS, PREMIUM_PLANS_AVOIDED,
+} from '../subscriptions/subscriptions';
 import { HealthCondition, refusesPlans, withConditionExclusions } from '../nutrition/health-conditions';
 import { BloodType, bloodTypeMatch, bloodTypePoints } from './blood-type-foods';
 import { conditionGoals } from './condition-points';
@@ -65,7 +69,7 @@ import {
 import {
   ADJUSTABLE_SERVING_OPTIONS, chooseReplacement, chooseWithinCuisines, DAILY_TOLERANCE, fiberSugarDay,
   InsufficientCandidatesError, isAdjustableServing, knownMicronutrients, matchedCuisines, NutritionTargets,
-  planMicronutrientGoals, preferPointsReplacement, PREVIOUS_PLANS_AVOIDED, PreviousDishes, previousDishes,
+  planMicronutrientGoals, preferPointsReplacement, PreviousDishes, previousDishes,
   rebalanceServings, RELAXED_CATEGORIES, REPLACEMENT_CHOICES_MAX, ReplacementChoice, replacementChoices,
   scaleRecipe, scoreCandidates, SERVING_OPTIONS, servingAllowed, slotLayout, targetMacroShares, targetPenalty,
 } from './meal-planner';
@@ -524,24 +528,35 @@ export class MealPlansService {
 
   private async createPlan(principal: Principal, input: CreateMealPlanDto): Promise<MealPlanDto> {
     // A guest plan fits in the 3-day trial (ch.93): checked before anything is stored.
-    const maxDays = principal.kind === 'guest' ? GUEST_MAX_PLAN_DAYS : 7;
-    const days = input.days ?? maxDays;
+    if (principal.kind === 'guest') {
+      if ((input.days ?? GUEST_MAX_PLAN_DAYS) > GUEST_MAX_PLAN_DAYS) {
+        throw new BadRequestException({
+          code: 'guest_plan_too_long',
+          message: `A guest meal plan has at most ${GUEST_MAX_PLAN_DAYS} days; create an account for up to ${FREE_MAX_PLAN_DAYS}.`,
+          details: { maxDays: GUEST_MAX_PLAN_DAYS },
+        });
+      }
+    }
+    // Ch.145: Free plans up to 7 days, Premium up to 14; the default stays 7 days.
+    const premium = await this.isPremium(principal);
+    const maxDays = principal.kind === 'guest' ? GUEST_MAX_PLAN_DAYS : premium ? PREMIUM_MAX_PLAN_DAYS : FREE_MAX_PLAN_DAYS;
+    const days = input.days ?? Math.min(maxDays, FREE_MAX_PLAN_DAYS);
     if (days > maxDays) {
-      throw new BadRequestException({
-        code: 'guest_plan_too_long',
-        message: `A guest meal plan has at most ${maxDays} days; create an account for up to 7.`,
-        details: { maxDays },
+      throw new ForbiddenException({
+        code: 'plan_too_long',
+        message: `Free meal plans have at most ${maxDays} days; Premium plans up to ${PREMIUM_MAX_PLAN_DAYS}.`,
+        details: { maxDays, premiumMaxDays: PREMIUM_MAX_PLAN_DAYS },
       });
     }
     const mealsPerDay = input.mealsPerDay ?? 3;
     const { filters, bloodType, conditions, history, metrics, goal } = await this.planContext(principal, input);
     const preferred = await this.preferredRecipes(history);
     // ch.107 (user choice): an account's new plan avoids the dishes of its
-    // two latest plans; a slot falls back to them when too few dishes are
+    // two latest plans (ch.145: five on Premium); a slot falls back to them when too few dishes are
     // left, and a day that then misses a target is taken from the plan built
     // without avoiding them (keepTargetDays). Guests plan as before.
     // PLAN_AVOID_PREVIOUS=0 plans as in ch.106.
-    const previous = await this.recentPlanDishes(principal);
+    const previous = await this.recentPlanDishes(principal, premium);
     const basis = this.planBasis({ filters, bloodType, conditions, history, metrics, mealsPerDay, preferred });
     const built = await this.buildDays(basis, { days, previous });
     const plan = await this.storePlan(principal, basis, built, {
@@ -658,16 +673,26 @@ export class MealPlansService {
     return { version: 1, share: SIDE_FOOD_SHARE, goals: basis.goals ?? null, upperLimits: basis.upperLimits, days };
   }
 
-  /** Dishes of the account's latest plans (ch.107); null for guests, without a plan, or when switched off. */
-  private async recentPlanDishes(principal: Principal): Promise<PreviousDishes | null> {
+  /** Whether the caller is an account with Premium in force (ch.145); false for guests. */
+  private async isPremium(principal: Principal): Promise<boolean> {
+    if (principal.kind !== 'user' || !this.subscriptions) return false;
+    return this.subscriptions.isPremium(principal.userId);
+  }
+
+  /**
+   * Dishes of the account's latest plans (ch.107: 2; ch.145: 5 on Premium); null for guests, without a plan,
+   * or when switched off.
+   */
+  private async recentPlanDishes(principal: Principal, premium?: boolean): Promise<PreviousDishes | null> {
     if (principal.kind !== 'user' || this.config.get<string>('PLAN_AVOID_PREVIOUS', '1') === '0') {
       return null;
     }
+    const avoided = (premium ?? await this.isPremium(principal)) ? PREMIUM_PLANS_AVOIDED : FREE_PLANS_AVOIDED;
     const recent = await withDatabase(() =>
       this.prisma.mealPlan.findMany({
         where: { userId: principal.userId },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: PREVIOUS_PLANS_AVOIDED,
+        take: avoided,
         select: { items: { select: { recipeId: true, recipeName: true } } },
       }),
     );

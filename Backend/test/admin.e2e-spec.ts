@@ -59,7 +59,7 @@ const prismaMock = {
     findMany: jest.fn(async () => [
       {
         id: USER, emailNormalized: 'bob@example.com', emailDisplay: 'Bob@Example.com', role: 'user', isActive: true,
-        emailVerifiedAt: NOW, lockedUntil: null, createdAt: NOW, lastLoginAt: null, _count: { sessions: 1, healthSharing: 1 },
+        emailVerifiedAt: NOW, lockedUntil: null, createdAt: NOW, lastLoginAt: null, _count: { sessions: 1, healthSharing: 1, subscriptions: 1 },
       },
     ]),
   },
@@ -125,7 +125,20 @@ Object.assign(prismaMock, {
 /** Ch.132: in-memory support questions. */
 const tickets: Report[] = [];
 const ticketMessages: Report[] = [];
-const ticketMatches = (row: Report, where: Report = {}) => matches(row, where);
+/** Ch.145: the open queue asks for questions of accounts with / without Premium in force (user.is, OR). */
+const premiumNow = (userId: unknown) => periods.some((p) => p.userId === userId && p.refundedAt === null
+  && p.startsAt <= new Date() && p.endsAt > new Date());
+const ticketMatches = (row: Report, where: Report = {}): boolean => {
+  const { user, OR, ...rest } = where;
+  if (user) {
+    const subscriptions = (user as Report).is.subscriptions as Report;
+    if (!row.userId) return false;
+    if ('some' in subscriptions && !premiumNow(row.userId)) return false;
+    if ('none' in subscriptions && premiumNow(row.userId)) return false;
+  }
+  if (OR && !(OR as Report[]).some((part) => ticketMatches(row, part))) return false;
+  return matches(row, rest);
+};
 const withMessages = (row: Report | undefined) => row && {
   ...row,
   messages: ticketMessages.filter((m) => m.ticketId === row.id),
@@ -152,6 +165,8 @@ Object.assign(prismaMock, {
 });
 /** Ch.133: in-memory notices and announcements. */
 const notices: Report[] = [];
+/** Ch.144: Premium periods, for the "Premium ends soon" notice. */
+const periods: Report[] = [];
 const announcements: Report[] = [];
 const announcementReads: Report[] = [];
 const announcementMatches = (row: Report, where: Report = {}) => Object.entries(where).every(([key, value]) => {
@@ -164,7 +179,11 @@ const announcementMatches = (row: Report, where: Report = {}) => Object.entries(
 });
 Object.assign(prismaMock, {
   notification: {
-    createMany: jest.fn(async ({ data }: Report) => { notices.push(...data.map((d: Report) => ({ readAt: null, ...d }))); return { count: data.length }; }),
+    createMany: jest.fn(async ({ data, skipDuplicates }: Report) => {
+      const fresh = data.filter((d: Report) => !skipDuplicates || !notices.some((n) => n.id === d.id));
+      notices.push(...fresh.map((d: Report) => ({ readAt: null, ...d })));
+      return { count: fresh.length };
+    }),
     count: jest.fn(async ({ where }: Report = {}) => notices.filter((n) => matches(n, where)).length),
     findMany: jest.fn(async ({ where }: Report = {}) => notices.filter((n) => matches(n, where))),
     updateMany: jest.fn(async ({ where, data }: Report) => {
@@ -204,6 +223,11 @@ Object.assign(prismaMock, {
   subscription: {
     groupBy: jest.fn(async () => [{ planCode: 'premium_year', _count: { _all: 1 } }]),
     count: jest.fn(async () => 0),
+    findMany: jest.fn(async ({ where }: Report) => periods.filter((p) => (where.userId?.in
+      ? (where.userId.in as unknown[]).includes(p.userId) : p.userId === where.userId)
+      && (!where.id || (where.id.in as unknown[]).includes(p.id))
+      && (where.refundedAt !== null || p.refundedAt === null)
+      && (!where.endsAt || p.endsAt > where.endsAt.gt))),
   },
   payment: { count: jest.fn(async () => 0), findMany: jest.fn(async () => [] as unknown[]), findUnique: jest.fn(async () => null) },
   discountCode: {
@@ -221,6 +245,7 @@ Object.assign(prismaMock, {
 const sponsors: Report[] = [{ id: '5a000000-0000-4000-8000-000000000001', name: 'Sample Dairy Co.', sample: true, active: true,
   createdAt: new Date('2026-12-01T00:00:00Z'), _count: { products: 1 } }];
 const sponsorCampaigns: Report[] = [];
+const sponsorImages = new Map<string, Report>();
 const optIns = new Map<string, Report>();
 Object.assign(prismaMock, {
   sponsor: {
@@ -246,6 +271,11 @@ Object.assign(prismaMock, {
     update: jest.fn(async ({ where, data }: Report) => Object.assign(sponsorCampaigns.find((r) => r.id === where.id)!, data)),
   },
   sponsorDailyStat: { findMany: jest.fn(async () => [] as unknown[]) },
+  // Ch.142: pictures in memory.
+  sponsorImage: {
+    create: jest.fn(async ({ data }: Report) => { sponsorImages.set(data.id, data); return data; }),
+    findUnique: jest.fn(async ({ where }: Report) => sponsorImages.get(where.id) ?? null),
+  },
   sponsoredOptIn: {
     findUnique: jest.fn(async ({ where }: Report) => optIns.get(where.userId) ?? null),
     create: jest.fn(async ({ data }: Report) => { optIns.set(data.userId, data); return data; }),
@@ -299,9 +329,22 @@ describe('Admin API authorization (e2e)', () => {
     expect(res.body).toMatchObject({ page: 1, limit: 10, total: 2 });
     expect(res.body.items[0]).toEqual({
       id: USER, email: 'Bob@Example.com', role: 'user', isActive: true, emailVerified: true,
-      lockedUntil: null, activeSessions: 1, sharesHealth: true, createdAt: NOW.toISOString(), lastLoginAt: null,
+      lockedUntil: null, activeSessions: 1, sharesHealth: true, tier: 'premium', createdAt: NOW.toISOString(), lastLoginAt: null,
     });
     expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|weight|bmi|condition/i);
+  });
+
+  it('ch.144: filters accounts by Free or Premium now; an unknown tier is 400', async () => {
+    const server = app.getHttpServer();
+    prismaMock.user.findMany.mockClear();
+    await request(server).get('/api/v1/admin/users?tier=premium').set(bearer(ADMIN, 'admin')).expect(200);
+    const lastWhere = () => ((prismaMock.user.findMany.mock.calls.at(-1) as unknown[])[0] as {
+      where: { subscriptions: { some?: object; none?: object } };
+    }).where;
+    expect(lastWhere().subscriptions.some).toMatchObject({ refundedAt: null });
+    await request(server).get('/api/v1/admin/users?tier=free').set(bearer(ADMIN, 'admin')).expect(200);
+    expect(lastWhere().subscriptions.none).toMatchObject({ refundedAt: null });
+    await request(server).get('/api/v1/admin/users?tier=gold').set(bearer(ADMIN, 'admin')).expect(400);
   });
 
   it('audit log: pages with the total, e-mails and reason; bad pages are 400', async () => {
@@ -599,7 +642,7 @@ describe('Admin API authorization (e2e)', () => {
 
       await request(server).get('/api/v1/admin/support').set(user).expect(403);
       const queue = await request(server).get('/api/v1/admin/support').set(bearer(ADMIN, 'admin')).expect(200);
-      expect(queue.body).toMatchObject({ total: 1, open: 1, items: [{ asker: 'account', language: 'en' }] });
+      expect(queue.body).toMatchObject({ total: 1, open: 1, items: [{ asker: 'account', language: 'en', priority: false }] });
       expect(JSON.stringify(queue.body)).not.toContain(USER);
       const url = `/api/v1/admin/support/${made.body.id}/reply`;
       const noStep = await request(server).post(url).set(bearer(ADMIN, 'admin')).send({ message: 'Pick low sodium' }).expect(403);
@@ -638,9 +681,47 @@ describe('Admin API authorization (e2e)', () => {
       await request(server).post(url).set(stepped(ADMIN, 'admin')).send({ reason: 'Duplicate' }).expect(200);
       await request(server).post('/api/v1/support').set(user).send(ask).expect(201);
     });
+
+    it('ch.145: a question from a Premium account comes first in the open queue, marked priority', async () => {
+      const server = app.getHttpServer();
+      const free = randomUUID();
+      const premium = randomUUID();
+      const ask = { subject: 'Queue order', category: 'other', message: 'Who is answered first?' };
+      const first = (await request(server).post('/api/v1/support').set(bearer(free, 'user')).send(ask).expect(201)).body.id;
+      const later = (await request(server).post('/api/v1/support').set(bearer(premium, 'user')).send(ask).expect(201)).body.id;
+      const day = 86_400_000;
+      periods.push({ id: randomUUID(), userId: premium, startsAt: new Date(Date.now() - day), endsAt: new Date(Date.now() + day), refundedAt: null });
+      try {
+        const queue = await request(server).get('/api/v1/admin/support?limit=100').set(bearer(ADMIN, 'admin')).expect(200);
+        const ours = queue.body.items.filter((item: Report) => item.id === first || item.id === later);
+        expect(ours.map((item: Report) => [item.id, item.priority])).toEqual([[later, true], [first, false]]);
+        const one = await request(server).get(`/api/v1/admin/support/${later}`).set(bearer(ADMIN, 'admin')).expect(200);
+        expect(one.body.priority).toBe(true);
+        expect(JSON.stringify(queue.body)).not.toContain(premium);
+      } finally {
+        periods.pop();
+      }
+    });
   });
 
   describe('notifications and announcements (ch.133)', () => {
+    it('ch.144: Premium ending within 7 days rings the bell once, with the end date; a later end does not', async () => {
+      const server = app.getHttpServer();
+      const near = randomUUID();
+      const far = randomUUID();
+      const day = 86_400_000;
+      const end = new Date(Date.now() + 3 * day);
+      periods.push(
+        { id: randomUUID(), userId: near, startsAt: new Date(Date.now() - 27 * day), endsAt: end, refundedAt: null },
+        { id: randomUUID(), userId: far, startsAt: new Date(Date.now() - day), endsAt: new Date(Date.now() + 29 * day), refundedAt: null },
+      );
+      expect((await request(server).get('/api/v1/notifications/unread').set(bearer(near, 'user')).expect(200)).body).toEqual({ unread: 1 });
+      expect((await request(server).get('/api/v1/notifications/unread').set(bearer(near, 'user')).expect(200)).body).toEqual({ unread: 1 });
+      const list = await request(server).get('/api/v1/notifications').set(bearer(near, 'user')).expect(200);
+      expect(list.body.items).toEqual([expect.objectContaining({ kind: 'premium_ending', endsAt: end.toISOString(), read: false })]);
+      expect((await request(server).get('/api/v1/notifications/unread').set(bearer(far, 'user')).expect(200)).body).toEqual({ unread: 0 });
+    });
+
     it('an answered account question becomes an unread notice; guests have no bell; reading clears it', async () => {
       const server = app.getHttpServer();
       const me = randomUUID();
@@ -712,6 +793,12 @@ describe('Admin API authorization (e2e)', () => {
       expect(revenue.body).toMatchObject({ paidVnd: 0, refundedVnd: 0, netVnd: 0, paidCount: 0, sandbox: true });
       expect(revenue.body.days).toHaveLength(7);
       await request(server).get('/api/v1/admin/revenue?days=400').set(bearer(ADMIN, 'admin')).expect(400);
+      // Ch.143: the revenue page.
+      await request(server).get('/api/v1/admin/revenue/overview').set(bearer(randomUUID(), 'user')).expect(403);
+      const overview = await request(server).get('/api/v1/admin/revenue/overview?days=7').set(bearer(ADMIN, 'admin')).expect(200);
+      expect(overview.body).toMatchObject({ premium: { netVnd: 0 }, commissionVnd: 0, totalVnd: 0, transactions: [], transactionCount: 0 });
+      expect(overview.body.days).toHaveLength(7);
+      await request(server).get('/api/v1/admin/revenue/overview?days=0').set(bearer(ADMIN, 'admin')).expect(400);
       const url = `/api/v1/admin/payments/${randomUUID()}/refund`;
       const noStep = await request(server).post(url).set(bearer(ADMIN, 'admin')).send({ reason: 'customer asked' }).expect(403);
       expect(noStep.body.error.code).toBe('step_up_required');
@@ -726,7 +813,7 @@ describe('Admin API authorization (e2e)', () => {
       const server = app.getHttpServer();
       await request(server).get('/api/v1/admin/service-plans').set(bearer(randomUUID(), 'user')).expect(403);
       const list = await request(server).get('/api/v1/admin/service-plans').set(bearer(ADMIN, 'admin')).expect(200);
-      expect(list.body).toMatchObject({ freeMonthlyPlans: 8, paymentsOpen: false });
+      expect(list.body).toMatchObject({ freeMonthlyPlans: 4, paymentsOpen: false });
       expect(list.body.items.map((p: Report) => [p.code, p.activeSubscribers])).toEqual([['premium_month', 0], ['premium_year', 1]]);
       const url = '/api/v1/admin/service-plans/premium_month';
       const noStep = await request(server).patch(url).set(bearer(ADMIN, 'admin')).send({ priceVnd: 59000, reason: 'New price' }).expect(403);
@@ -805,6 +892,44 @@ describe('Admin API authorization (e2e)', () => {
       const stats = await request(server).get('/api/v1/admin/sponsor-stats?days=7').set(bearer(ADMIN, 'admin')).expect(200);
       expect(stats.body).toMatchObject({ days: 7, views: 0, clicks: 0, estimatedCommissionVnd: 0 });
       await request(server).get('/api/v1/admin/sponsor-stats?days=0').set(bearer(ADMIN, 'admin')).expect(400);
+    });
+
+    it('ch.142: a logo is uploaded as multipart behind a step-up, checked by its bytes and served publicly', async () => {
+      const server = app.getHttpServer();
+      const id = sponsors[0].id;
+      const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+      const upload = (headers: Record<string, string>, file: Buffer, name: string, reason = 'new logo') => request(server)
+        .put(`/api/v1/admin/sponsors/${id}/logo`).set(headers).field('reason', reason).attach('file', file, { filename: name, contentType: 'image/png' });
+      await upload(bearer(randomUUID(), 'user'), PNG, 'a.png').expect(403);
+      const noStep = await upload(bearer(ADMIN, 'admin'), PNG, 'a.png').expect(403);
+      expect(noStep.body.error.code).toBe('step_up_required');
+      // An SVG sent as image/png is refused by its bytes.
+      const svg = await upload(stepped(ADMIN, 'admin'), Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'x.png').expect(400);
+      expect(svg.body.error.code).toBe('sponsor_image_type_invalid');
+      const big = await upload(stepped(ADMIN, 'admin'), Buffer.concat([PNG, Buffer.alloc(512 * 1024)]), 'big.png').expect(400);
+      expect(big.body.error.code).toBe('sponsor_image_too_large');
+      const noReason = await upload(stepped(ADMIN, 'admin'), PNG, 'a.png', '').expect(400);
+      expect(noReason.body.error.code).toBe('validation_failed');
+      const done = await upload(stepped(ADMIN, 'admin'), PNG, 'a.png').expect(200);
+      const logoId = done.body.items.find((s: Report) => s.id === id).logoImageId;
+      expect(logoId).toEqual(expect.any(String));
+      const image = await request(server).get(`/api/v1/sponsored/images/${logoId}`).expect(200);
+      expect(image.headers['content-type']).toBe('image/png');
+      expect(image.headers['cache-control']).toContain('immutable');
+      expect(image.headers['x-content-type-options']).toBe('nosniff');
+      expect(Buffer.compare(image.body as Buffer, PNG)).toBe(0);
+      await request(server).get(`/api/v1/sponsored/images/${randomUUID()}`).expect(404);
+      // Website and contact: javascript: links are refused; the audit names the changed fields, not the contact.
+      const js = await request(server).patch(`/api/v1/admin/sponsors/${id}`).set(stepped(ADMIN, 'admin'))
+        .send({ websiteUrl: 'javascript:alert(1)', reason: 'site' }).expect(400);
+      expect(js.body.error.code).toBe('validation_failed');
+      await request(server).patch(`/api/v1/admin/sponsors/${id}`).set(stepped(ADMIN, 'admin'))
+        .send({ websiteUrl: 'https://example.com/dairy', contactEmail: 'an@example.com', reason: 'site' }).expect(200);
+      const events = prismaMock.auditEvent.create.mock.calls.map((call: any[]) => call[0].data);
+      const last = events.filter((d: Report) => d.eventType === 'admin.sponsor_updated').at(-1);
+      expect(last.metadata).toMatchObject({ fields: ['websiteUrl', 'contactEmail'] });
+      expect(JSON.stringify(last.metadata)).not.toContain('an@example.com');
+      expect(events.some((d: Report) => d.eventType === 'admin.sponsor_logo_set')).toBe(true);
     });
 
     it('accounts turn suggestions on themselves (off by default); guests have none; Offers are Premium only', async () => {

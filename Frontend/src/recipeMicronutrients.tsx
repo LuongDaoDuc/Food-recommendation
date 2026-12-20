@@ -25,10 +25,14 @@ export function DayMicronutrients({ day, needs }: { day: PlanDayMicronutrients; 
   const known = day.dishesWithEstimate !== 0 || sides !== 0;
   if (needs && needs.length > 0 && known) {
     const reached = needs.filter((n) => amount(n.nutrient) >= n.need).length;
+    // Ch.145 (UI review): closed by default, as vitamins and minerals are a preference of the plan; an amount above
+    // its upper limit opens it and is named in the summary, so a limit is never hidden.
+    const over = needs.filter((n) => n.upperLimit !== null && amount(n.nutrient) > n.upperLimit).length;
     return (
-      <details className="day-micronutrients small" data-day-micronutrients open>
+      <details className="day-micronutrients small" data-day-micronutrients open={over > 0}>
         <summary>
           {t('Vitamins and minerals: {reached} of {all} reach your need', { reached, all: needs.length })}
+          {over > 0 && <> <span className="warn">{t('{n} above the upper limit', { n: over })}</span></>}
         </summary>
         {/* Ch.115: one idea per line instead of one long paragraph. */}
         <ul className="note-list muted">

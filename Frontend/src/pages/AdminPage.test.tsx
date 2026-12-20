@@ -7,13 +7,13 @@ import { ApiError } from '../api/client';
 
 const api = vi.hoisted(() => ({
   user: vi.fn(), setStatus: vi.fn(), setRole: vi.fn(), unlock: vi.fn(), revokeSessions: vi.fn(),
-  audit: vi.fn(), mlStatus: vi.fn(), emailSummary: vi.fn(), emailOutbox: vi.fn(), resendEmail: vi.fn(),
+  users: vi.fn(), audit: vi.fn(), mlStatus: vi.fn(), emailSummary: vi.fn(), emailOutbox: vi.fn(), resendEmail: vi.fn(),
 }));
 const stepUp = vi.hoisted(() => vi.fn());
 vi.mock('../api/endpoints', () => ({ adminApi: api, authApi: { stepUp } }));
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { email: 'admin@example.com' } }) }));
 
-import { AdminUserPage, auditDetails, AuditList, EmailOutbox, MlStatus } from './AdminPage';
+import { AdminUserPage, auditDetails, AuditList, EmailOutbox, MlStatus, Users } from './AdminPage';
 
 const account = (id: string, over = {}) => ({
   id, email: `${id}@example.com`, role: 'user', isActive: true, emailVerified: true, lockedUntil: null,
@@ -171,5 +171,19 @@ describe('recommendation engine status', () => {
     api.mlStatus.mockResolvedValue({ status, recipes, checkedAt: '2026-12-01T00:00:00Z' });
     renderAt('/', <MlStatus />);
     expect(await screen.findByText((_t, node) => node?.tagName === 'P' && node.textContent!.startsWith(text))).toBeTruthy();
+  });
+});
+
+describe('chapter 144: Free or Premium in the Accounts table', () => {
+  it('shows the plan of each account and filters by it from page 1', async () => {
+    api.users.mockResolvedValue({
+      items: [account('a', { tier: 'premium', sharesHealth: false }), account('b', { tier: 'free', sharesHealth: false })],
+      page: 1, limit: 20, total: 2,
+    });
+    renderAt('/', <Users />);
+    await waitFor(() => expect(document.querySelector('[data-tier="premium"]')?.textContent).toBe('Premium'));
+    expect(document.querySelector('[data-tier="free"]')?.textContent).toBe('Free');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Service plan' }), { target: { value: 'premium' } });
+    await waitFor(() => expect(api.users).toHaveBeenLastCalledWith(expect.objectContaining({ tier: 'premium', page: 1 })));
   });
 });

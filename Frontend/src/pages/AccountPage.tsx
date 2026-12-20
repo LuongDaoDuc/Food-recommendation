@@ -34,6 +34,7 @@ export function AccountPage() {
       <PageTitle>{t('Account')}</PageTitle>
       <div className="card account-summary">
         <ErrorBox error={me.error} />
+        {me.isPending && <p className="muted" role="status">{t('Loading…')}</p>}
         {me.data && (
           <>
             <span className="avatar large" aria-hidden="true">{initialOf(me.data.email)}</span>
@@ -140,6 +141,7 @@ function Devices() {
       </p>
       <ErrorBox error={sessions.error ?? revoke.error ?? revokeOthers.error} />
       {notice && <p className="ok" role="status">{notice}</p>}
+      {sessions.isPending && <p className="muted" role="status">{t('Loading…')}</p>}
       <table className="table">
         <thead>
           <tr><th>{t('Device')}</th><th>{t('Signed in')}</th><th>{t('Last active')}</th><th>{t('Expires')}</th><th /></tr>

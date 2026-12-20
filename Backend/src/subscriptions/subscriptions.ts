@@ -1,11 +1,24 @@
 /**
  * Chapter 136 (U11, A8 part 1): Free and Premium.
- * User decisions 2026-12-20: Free only limits the number of meal plans a month (8, counting new plans, plans made
+ * User decisions 2026-12-20: Free only limits the number of meal plans a month (8, ch.145: 4; counting new plans, plans made
  * again from an old one and rebuilt plans; swapping one dish does not count). Allergy and condition filters, upper
  * limits and nutrient targets are the same on both. Excel stays free. Guests are unchanged and have no Premium.
  * The payment gateway is decided later, so nothing can be bought yet.
  */
-export const FREE_MONTHLY_PLANS = 8;
+export const FREE_MONTHLY_PLANS = 4;
+
+/**
+ * Chapter 145 (user decision 2026-12-20, group B after grading the paid pages): Free is cut to 4 plans a month (was
+ * 8: 8 x 7 days covered 56 days, so Premium gave little). Premium adds variety and length; safety and nutrition stay
+ * the same on both tiers (no target, limit or filter depends on the tier).
+ *   - days of one plan: Free 7 (as before), Premium 14 (held-out check premium_plan_check_ch145.json);
+ *   - a new plan avoids the dishes of the latest plans: Free 2 (ch.107), Premium 5.
+ * Guests keep 3 days (GUEST_MAX_PLAN_DAYS) and no avoiding.
+ */
+export const FREE_MAX_PLAN_DAYS = 7;
+export const PREMIUM_MAX_PLAN_DAYS = 14;
+export const FREE_PLANS_AVOIDED = 2;
+export const PREMIUM_PLANS_AVOIDED = 5;
 
 // Chapter 137: whether Premium can be bought now depends on the VNPay settings (VnpayClient.open), not a constant.
 

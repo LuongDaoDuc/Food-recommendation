@@ -37,6 +37,18 @@ export function premiumUntil(data: MySubscription): string | null {
   return ends.length ? ends[ends.length - 1] : null;
 }
 
+/** Ch.144: as PREMIUM_ENDING_NOTICE_DAYS of the Backend; the bell gets a notice from then on (a team choice, no source). */
+export const PREMIUM_ENDING_DAYS = 7;
+/** Ch.144: on Free, the line under "Create meal plan" warns from this many plans left (a team choice, no source). */
+export const FEW_PLANS_LEFT = 2;
+
+/** True when the last Premium period ends within PREMIUM_ENDING_DAYS of `now`. */
+export function premiumEndsSoon(until: string | null, now = new Date()): boolean {
+  if (!until) return false;
+  const left = new Date(until).getTime() - now.getTime();
+  return left > 0 && left <= PREMIUM_ENDING_DAYS * 86_400_000;
+}
+
 export function useSubscription(enabled = true) {
   return useQuery({ queryKey: SUBSCRIPTION_KEY, queryFn: subscriptionApi.mine, enabled });
 }
@@ -44,13 +56,31 @@ export function useSubscription(enabled = true) {
 /** One line under "Create meal plan" (accounts only): how many plans are left this month. */
 export function PlanAllowance({ data }: { data: MySubscription | undefined }) {
   if (!data) return null;
-  if (data.tier === 'premium') return <p className="muted small" data-plan-allowance="premium">{t('Premium: no monthly limit on meal plans.')}</p>;
+  // Ch.145 (UI review): the variety perk is said where the plan is made, else it stays unseen.
+  if (data.tier === 'premium') {
+    return (
+      <p className="muted small" data-plan-allowance="premium">
+        {t('Premium: no monthly limit on meal plans.')}{' '}
+        {t('New plans avoid the dishes of your {n} latest plans.', { n: num(data.premiumPlansAvoided) })}
+      </p>
+    );
+  }
   const used = t('{used} of {limit} meal plans made this month.', { used: num(data.usedThisMonth), limit: num(data.freeMonthlyPlans) });
   if (data.remaining === 0) {
     return (
       <p className="warn small" data-plan-allowance="none">
         {used} {t('You can make more from {date}.', { date: dateText(data.resetsOn) })}{' '}
-        <Link to="/account#service-plan">{t('About Premium')}</Link>
+        <Link to="/pricing">{t('See Premium')}</Link>
+      </p>
+    );
+  }
+  if (data.remaining !== null && data.remaining <= FEW_PLANS_LEFT) {
+    return (
+      <p className="warn small" data-plan-allowance="few">
+        {used} {t(data.remaining === 1 ? '{n} plan left until {date}.' : '{n} plans left until {date}.', {
+          n: num(data.remaining), date: dateText(data.resetsOn),
+        })}{' '}
+        <Link to="/pricing">{t('See Premium')}</Link>
       </p>
     );
   }
@@ -77,7 +107,8 @@ export function ServicePlanCard() {
               })}
           </p>
           {data.current && (
-            <p className="small" data-premium-until>
+            <p className={premiumEndsSoon(premiumUntil(data)) ? 'warn small' : 'small'} data-premium-until
+              data-ends-soon={premiumEndsSoon(premiumUntil(data)) ? 'true' : undefined}>
               {t('Premium until {date}. It does not renew by itself: pay again to add another period.', {
                 date: dateTime(premiumUntil(data) ?? data.current.endsAt),
               })}

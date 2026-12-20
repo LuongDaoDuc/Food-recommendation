@@ -63,7 +63,9 @@ test('tài khoản mới: chuông không có số', async () => {
 });
 
 test('quản trị viên đăng thông báo chung hai ngôn ngữ sau khi nhập lại mật khẩu', async () => {
-  await admin.getByRole('link', { name: 'Open announcements' }).click();
+  // Ch.145: through the Operations group of the Admin menu.
+  await admin.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Operations' }).click();
+  await admin.getByRole('navigation', { name: 'Operations pages' }).getByRole('link', { name: 'Announcements' }).click();
   await expect(admin).toHaveURL(/\/admin\/announcements$/);
   const en = admin.getByRole('group', { name: 'English' });
   const vi = admin.getByRole('group', { name: 'Vietnamese' });

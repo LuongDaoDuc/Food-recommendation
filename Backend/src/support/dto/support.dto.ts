@@ -105,11 +105,14 @@ export class AdminSupportTicketDto extends SupportTicketDto {
   @ApiProperty({ enum: ['account', 'guest'], description: 'Who asked; never which account, session or address.' })
   asker!: 'account' | 'guest';
   @ApiProperty({ enum: ['en', 'vi'] }) language!: EmailLanguage;
+  @ApiProperty({ description: 'Asked from an account with Premium in force now (ch.145).' }) priority!: boolean;
 }
 
 export class AdminSupportSummaryDto extends SupportTicketSummaryDto {
   @ApiProperty({ enum: ['account', 'guest'] }) asker!: 'account' | 'guest';
   @ApiProperty({ enum: ['en', 'vi'] }) language!: EmailLanguage;
+  @ApiProperty({ description: 'Asked from an account with Premium in force now; first in the open queue (ch.145).' })
+  priority!: boolean;
 }
 
 export class AdminSupportListDto {

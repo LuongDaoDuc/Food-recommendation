@@ -8,7 +8,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { VnpayClient } from '../payments/vnpay-client.service';
 import { MySubscriptionDto, PlansOverviewDto, SubscriptionDto } from './dto/subscription.dto';
 import {
-  FREE_MONTHLY_PLANS, SUBSCRIPTION_CANCELLED_EVENT, ServicePlanCode, activeSubscription, monthOf,
+  FREE_MAX_PLAN_DAYS, FREE_MONTHLY_PLANS, FREE_PLANS_AVOIDED, PREMIUM_MAX_PLAN_DAYS, PREMIUM_PLANS_AVOIDED,
+  SUBSCRIPTION_CANCELLED_EVENT, ServicePlanCode, activeSubscription, monthOf,
 } from './subscriptions';
 
 /** Gives back a reserved meal plan when making it failed. */
@@ -30,6 +31,10 @@ export class SubscriptionsService {
     }));
     return {
       freeMonthlyPlans: FREE_MONTHLY_PLANS,
+      freeMaxPlanDays: FREE_MAX_PLAN_DAYS,
+      premiumMaxPlanDays: PREMIUM_MAX_PLAN_DAYS,
+      freePlansAvoided: FREE_PLANS_AVOIDED,
+      premiumPlansAvoided: PREMIUM_PLANS_AVOIDED,
       plans: rows.map((row) => ({ ...row, code: row.code as ServicePlanCode })),
       paymentsOpen: this.vnpay.open,
     };
@@ -63,7 +68,7 @@ export class SubscriptionsService {
   }
 
   /**
-   * Counts one meal plan for this month before it is made. On Free, refuses the ninth (plan_limit_reached): one
+   * Counts one meal plan for this month before it is made. On Free, refuses the fifth (ch.145; the ninth before) (plan_limit_reached): one
    * conditional statement, so two requests at once cannot both take the last plan. Premium is counted with no limit.
    * The caller gives the plan back with the returned function when making it failed.
    */

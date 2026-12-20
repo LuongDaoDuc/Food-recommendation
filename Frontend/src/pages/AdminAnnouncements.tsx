@@ -7,6 +7,7 @@ import { PageTitle } from '../pageTitle';
 import { Pager, usePage } from '../paging';
 import { useStepUp } from '../stepUp';
 import { dateTime, ErrorBox } from '../ui';
+import { AdminSubNav } from './AdminMoneyNav';
 
 const STATE_TEXT = { active: 'Shown', expired: 'Expired', withdrawn: 'Withdrawn' } as const;
 
@@ -21,6 +22,7 @@ export function AdminAnnouncementsPage() {
     <section>
       <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
       <PageTitle>{t('Announcements')}</PageTitle>
+      <AdminSubNav group="operations" />
       <p className="muted">
         {t('Every account sees an announcement on its Notifications page until it expires or you withdraw it. Trials do not see it, and nothing is sent by email.')}
       </p>

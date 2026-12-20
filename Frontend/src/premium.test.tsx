@@ -18,16 +18,17 @@ vi.mock('./api/endpoints', async (importOriginal) => {
 
 import type { MySubscription, Payment } from './api/endpoints';
 import { PaymentResultPage } from './pages/PaymentResult';
-import { ERROR_TEXT } from './errors';
+import { ERROR_TEXT, errorText } from './errors';
+import { ApiError } from './api/client';
 import { setLang } from './i18n';
 import { AdminPlansPage } from './pages/AdminPlans';
-import { PLAN_NAME, PlanAllowance, ServicePlanCard } from './premium';
+import { PLAN_NAME, PlanAllowance, premiumEndsSoon, ServicePlanCard } from './premium';
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); act(() => setLang('en')); });
 
 const PRICES = [{ code: 'premium_month' as const, months: 1, priceVnd: 49000 }, { code: 'premium_year' as const, months: 12, priceVnd: 490000 }];
 const free = (used: number): MySubscription => ({
-  freeMonthlyPlans: 8, plans: PRICES, paymentsOpen: false, tier: 'free', current: null,
+  freeMonthlyPlans: 8, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, freePlansAvoided: 2, premiumPlansAvoided: 5, plans: PRICES, paymentsOpen: false, tier: 'free', current: null,
   usedThisMonth: used, remaining: Math.max(0, 8 - used), resetsOn: '2027-01-01', history: [],
 });
 const PERIOD = {
@@ -53,10 +54,43 @@ describe('chapter 136: plans left this month (U11)', () => {
     cleanup();
     renderWith(<PlanAllowance data={free(8)} />);
     expect(screen.getByText(/8 of 8 meal plans made this month\. You can make more from 1 Jan 2027\./)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'About Premium' }).getAttribute('href')).toBe('/account#service-plan');
+    expect(screen.getByRole('link', { name: 'See Premium' }).getAttribute('href')).toBe('/pricing');
     cleanup();
     renderWith(<PlanAllowance data={premium} />);
-    expect(screen.getByText('Premium: no monthly limit on meal plans.')).toBeTruthy();
+    // Ch.145: the variety perk is said where the plan is made, with the number from the API.
+    expect(document.querySelector('[data-plan-allowance="premium"]')!.textContent)
+      .toBe('Premium: no monthly limit on meal plans. New plans avoid the dishes of your 5 latest plans.');
+  });
+
+  it('ch.144: warns from 2 plans left, with a link to the prices; 3 left stays quiet', () => {
+    renderWith(<PlanAllowance data={free(5)} />);
+    expect(document.querySelector('[data-plan-allowance="free"]')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'See Premium' })).toBeNull();
+    cleanup();
+    renderWith(<PlanAllowance data={free(6)} />);
+    expect(screen.getByText(/6 of 8 meal plans made this month\. 2 plans left until 1 Jan 2027\./)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'See Premium' }).getAttribute('href')).toBe('/pricing');
+    cleanup();
+    renderWith(<PlanAllowance data={free(7)} />);
+    expect(screen.getByText(/1 plan left until 1 Jan 2027\./)).toBeTruthy();
+    cleanup();
+    act(() => setLang('vi'));
+    renderWith(<PlanAllowance data={free(7)} />);
+    expect(document.querySelector('[data-plan-allowance="few"]')?.textContent).not.toMatch(/plan left|See Premium/);
+  });
+
+  it('ch.144: the limit error gives the number and the date from the Backend, not a number of the web', () => {
+    const error = new ApiError(403, 'plan_limit_reached', 'x', { limit: 5, resetsOn: '2027-01-01' });
+    expect(errorText(error)).toBe('Free accounts can make 5 meal plans a month. You can make more from 1 Jan 2027; swapping a dish still works. Premium has no monthly limit.');
+    expect(errorText(new ApiError(403, 'plan_limit_reached', 'x'))).not.toMatch(/\d/);
+  });
+
+  it('ch.144: Premium "ends soon" within 7 days of the end only', () => {
+    const now = new Date('2026-12-20T08:00:00.000Z');
+    expect(premiumEndsSoon('2026-12-27T08:00:00.000Z', now)).toBe(true);
+    expect(premiumEndsSoon('2026-12-27T08:00:01.000Z', now)).toBe(false);
+    expect(premiumEndsSoon('2026-12-20T07:00:00.000Z', now)).toBe(false);
+    expect(premiumEndsSoon(null, now)).toBe(false);
   });
 
   it('the account card shows Free with prices when payment is not set up, in Vietnamese too', async () => {

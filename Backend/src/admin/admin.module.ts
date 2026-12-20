@@ -15,11 +15,12 @@ import { AdminActivityService } from './admin-activity.service';
 import { AdminEmailService } from './admin-email.service';
 import { AdminFeedbackService } from './admin-feedback.service';
 import { AdminHealthService } from './admin-health.service';
+import { AdminRevenueService } from './admin-revenue.service';
 import { AdminService } from './admin.service';
 
 @Module({
   imports: [PrismaModule, AuthModule, MlModule, ProfilesModule, MealPlansModule, RecipeReportsModule, SupportModule, NotificationsModule, SubscriptionsModule, PaymentsModule, SponsoredModule],
   controllers: [AdminController],
-  providers: [AdminService, AdminEmailService, AdminHealthService, AdminFeedbackService, AdminActivityService],
+  providers: [AdminService, AdminEmailService, AdminHealthService, AdminFeedbackService, AdminActivityService, AdminRevenueService],
 })
 export class AdminModule {}

@@ -1,6 +1,5 @@
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router';
 import {
   AdminCampaign, AdminSponsor, AdminSponsoredProduct, adminSponsoredApi, AdminSponsoredProductList, SponsoredKind,
   sponsorImageUrl,
@@ -8,7 +7,7 @@ import {
 import { NUTRIENT_NAMES } from '../healthSummary';
 import { num, t } from '../i18n';
 import { PageTitle } from '../pageTitle';
-import { AdminMoneyNav } from './AdminMoneyNav';
+import { AdminBack, AdminMoneyNav } from './AdminMoneyNav';
 import { vnd } from '../premium';
 import { useStepUp } from '../stepUp';
 import { ErrorBox } from '../ui';
@@ -28,7 +27,7 @@ const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 export function AdminSponsoredPage() {
   return (
     <section>
-      <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
+      <AdminBack />
       <PageTitle>{t('Sponsored products')}</PageTitle>
       <AdminMoneyNav />
       <p className="muted">
@@ -290,7 +289,7 @@ function ContactGroup({ values, onChange }: { values: Texts; onChange: (values: 
 function SponsorRow({ sponsor }: { sponsor: AdminSponsor }) {
   const start = sponsorTexts(sponsor);
   const [values, setValues] = useState<Texts>({ name: sponsor.name, ...start });
-  const contact = [sponsor.contactName, sponsor.contactEmail, sponsor.contactPhone].filter(Boolean).join(' · ');
+  const contact = [sponsor.contactName, sponsor.contactEmail, sponsor.contactPhone].filter(Boolean).join(', ');
   return (
     <li className="card sp-item" data-sponsor={sponsor.id}>
       <Thumb imageId={sponsor.logoImageId} alt={t('Logo of {name}', { name: sponsor.name })} />
@@ -301,7 +300,7 @@ function SponsorRow({ sponsor }: { sponsor: AdminSponsor }) {
         {sponsor.description && <p className="small">{sponsor.description}</p>}
         <p className="muted small">
           {t('{n} products', { n: num(sponsor.products) })}
-          {' · '}
+          {'; '}
           {sponsor.websiteUrl ? <SponsorLink url={sponsor.websiteUrl}>{sponsor.websiteUrl}</SponsorLink> : t('No website yet')}
         </p>
         {contact && <p className="muted small" data-contact>{t('Contact: {contact}', { contact })}</p>}
@@ -421,13 +420,13 @@ function ProductRow({ product }: { product: AdminSponsoredProduct }) {
           <OnOff on={product.active} /> <strong>{product.name}</strong>
           <SampleMark sample={product.sample} />
         </p>
-        <p className="muted small">{product.sponsorName} · {t(KIND_TEXT[product.kind])}</p>
+        <p className="muted small">{product.sponsorName}, {t(KIND_TEXT[product.kind])}</p>
         <p className="muted small" data-amounts>{product.portion}: {amountsText(product.amounts)}</p>
         {product.description && <p className="small">{product.description}</p>}
         {(product.priceVnd !== null || product.productUrl) && (
           <p className="muted small">
             {product.priceVnd !== null && t('Reference price {amount}', { amount: vnd(product.priceVnd) })}
-            {product.priceVnd !== null && product.productUrl && ' · '}
+            {product.priceVnd !== null && product.productUrl && '; '}
             {product.productUrl && <SponsorLink url={product.productUrl}>{t('Product page')}</SponsorLink>}
           </p>
         )}

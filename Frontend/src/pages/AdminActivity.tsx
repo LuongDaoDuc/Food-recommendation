@@ -1,12 +1,11 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { adminApi, type ActivityDay, type ActivityOverview } from '../api/endpoints';
 import { locale, num, t } from '../i18n';
 import { PageTitle } from '../pageTitle';
 import { download } from '../planExport';
 import { ErrorBox } from '../ui';
-import { AdminSubNav } from './AdminMoneyNav';
+import { AdminBack, AdminSubNav } from './AdminMoneyNav';
 
 type Measure = Exclude<keyof ActivityDay, 'day'>;
 
@@ -94,7 +93,7 @@ export function AdminActivityPage() {
   const data = activity.data;
   return (
     <section>
-      <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
+      <AdminBack />
       <PageTitle>{t('Activity over time')}</PageTitle>
       <AdminSubNav group="insights" />
       <ErrorBox error={activity.error} />

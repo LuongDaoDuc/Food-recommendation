@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { HealthInput } from './api/endpoints';
+import type { HealthDraft } from './api/endpoints';
 import { bmiGroup, bmiOf } from './bmiGoals';
 import { DEFAULT_HEALTH, HealthFields } from './forms';
 import { setLang } from './i18n';
@@ -10,7 +10,7 @@ import { mealLayoutNote } from './mealLayout';
 
 afterEach(() => { cleanup(); setLang('en'); });
 
-function Form({ start }: { start: HealthInput }) {
+function Form({ start }: { start: HealthDraft }) {
   const [value, setValue] = useState(start);
   return <form><HealthFields value={value} onChange={setValue} /></form>;
 }
@@ -50,7 +50,7 @@ describe('BMI and goals', () => {
   });
 
   it('shows no warning for a normal BMI and keeps its goals open', () => {
-    render(<Form start={DEFAULT_HEALTH} />); // 21.5
+    render(<Form start={{ ...DEFAULT_HEALTH, heightCm: 160, weightKg: 55 }} />); // 21.5
     expect(document.querySelector('[data-underweight-warning]')).toBeNull();
     expect(option('lose_weight_mild').disabled).toBe(false);
     expect(option('lose_weight').disabled).toBe(true); // overweight/obese only

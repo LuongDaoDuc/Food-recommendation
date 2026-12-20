@@ -6,7 +6,7 @@ import {
 } from '../api/endpoints';
 import { locale, num, t } from '../i18n';
 import { PageTitle } from '../pageTitle';
-import { AdminMoneyNav } from './AdminMoneyNav';
+import { AdminBack, AdminMoneyNav } from './AdminMoneyNav';
 import { download, type Sheet, workbook } from '../planExport';
 import { PAYMENT_STATUS_TEXT, PLAN_NAME, vnd } from '../premium';
 import { ErrorBox } from '../ui';
@@ -118,40 +118,47 @@ const W = 640;
 const H = 180;
 const PAD = 6;
 
-/** Two bars per period on one zero line: subscription revenue (Premium net, may be below zero on a refund day) and the estimated commission. */
-function RevenueBars({ rows, active, onActive, label }: {
-  rows: Bucket[]; active: number | null; onActive: (index: number | null) => void; label: string;
+/**
+ * One bar per period on its own zero line. Ch.148 (round 3): subscription revenue and the estimated commission are drawn
+ * as two charts with their own scale (the commission was too small to see beside the fees), each with its top value.
+ */
+function RevenueBars({ rows, series, active, onActive, label }: {
+  rows: Bucket[]; series: 'premium' | 'commission'; active: number | null; onActive: (index: number | null) => void; label: string;
 }) {
-  const values = rows.flatMap((r) => [r.premiumNetVnd, r.commissionVnd]);
+  const value = (r: Bucket) => (series === 'premium' ? r.premiumNetVnd : r.commissionVnd);
+  const values = rows.map(value);
   const max = Math.max(0, ...values);
   const min = Math.min(0, ...values);
   const span = Math.max(1, max - min);
   const y = (v: number) => PAD + ((max - v) * (H - 2 * PAD)) / span;
   const zero = y(0);
   const step = W / Math.max(1, rows.length);
-  const gap = step >= 8 ? Math.min(6, step * 0.2) : 0;
-  const bar = Math.max(1, (step - gap) / 2);
-  const rect = (v: number, x: number, cls: string) => {
-    if (v === 0) return null;
-    const top = Math.min(y(v), zero);
-    return <rect className={cls} x={x} y={top} width={bar} height={Math.max(1.5, Math.abs(y(v) - zero))} />;
-  };
+  const gap = step >= 8 ? Math.min(6, step * 0.25) : 0;
+  const bar = Math.max(1, step - gap);
   return (
-    <svg className="revenue-chart" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={label}
-      onMouseLeave={() => onActive(null)}>
-      {rows.map((r, i) => {
-        const x = i * step + gap / 2;
-        const on = active === i ? ' is-active' : '';
-        return (
-          <g key={r.from} onMouseEnter={() => onActive(i)}>
-            <rect className="activity-hit" x={i * step} y={0} width={step} height={H} />
-            {rect(r.premiumNetVnd, x, `revenue-bar-premium${on}`)}
-            {rect(r.commissionVnd, x + bar, `revenue-bar-commission${on}`)}
-          </g>
-        );
-      })}
-      <line className="activity-base" x1={0} x2={W} y1={zero} y2={zero} />
-    </svg>
+    <figure className="revenue-figure" data-series={series}>
+      <figcaption className="revenue-scale small">
+        <span><i className={`revenue-key-${series}`} aria-hidden="true" />{series === 'premium' ? t('Subscription revenue') : t('Estimated sponsor commission')}</span>
+        <span className="muted">{t('Top of scale {amount}', { amount: vnd(max) })}{min < 0 ? `, ${t('lowest {amount}', { amount: vnd(min) })}` : ''}</span>
+      </figcaption>
+      <svg className="revenue-chart" data-series={series} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={label}
+        onMouseLeave={() => onActive(null)}>
+        <line className="revenue-top" x1={0} x2={W} y1={y(max)} y2={y(max)} />
+        {rows.map((r, i) => {
+          const x = i * step + gap / 2;
+          const v = value(r);
+          const on = active === i ? ' is-active' : '';
+          return (
+            <g key={r.from} onMouseEnter={() => onActive(i)}>
+              <rect className="activity-hit" x={i * step} y={0} width={step} height={H} />
+              {v !== 0 && <rect className={`revenue-bar-${series}${on}`} x={x} y={Math.min(y(v), zero)} width={bar}
+                height={Math.max(1.5, Math.abs(y(v) - zero))} />}
+            </g>
+          );
+        })}
+        <line className="activity-base" x1={0} x2={W} y1={zero} y2={zero} />
+      </svg>
+    </figure>
   );
 }
 
@@ -169,7 +176,7 @@ export function AdminRevenuePage() {
   const groupText = { day: t('One pair of bars per day.'), week: t('One pair of bars per week.'), month: t('One pair of bars per month.') }[grouping];
   return (
     <section>
-      <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
+      <AdminBack />
       <PageTitle>{t('Revenue')}</PageTitle>
       <AdminMoneyNav />
       <p className="muted">{t('Revenue from subscription fees and the estimated commission from sponsored products, together.')}</p>
@@ -213,10 +220,6 @@ export function AdminRevenuePage() {
           </div>
           <div className="card activity-card">
             <h2>{t('Over time')}</h2>
-            <p className="revenue-legend small">
-              <span><i className="revenue-key-premium" aria-hidden="true" />{t('Subscription revenue')}</span>
-              <span><i className="revenue-key-commission" aria-hidden="true" />{t('Estimated sponsor commission')}</span>
-            </p>
             <p className="muted small activity-readout" aria-live="polite" data-revenue-readout>
               {hovered
                 ? t('{period}: subscription revenue {premium}, commission {commission}, together {total}.', {
@@ -225,8 +228,10 @@ export function AdminRevenuePage() {
                 })
                 : '\u00A0'}
             </p>
-            <RevenueBars rows={rows} active={active} onActive={setActive}
-              label={t('Subscription revenue and estimated commission from {from} to {to}', { from: dayLabel(data.from, true), to: dayLabel(data.to, true) })} />
+            <RevenueBars rows={rows} series="premium" active={active} onActive={setActive}
+              label={t('Subscription revenue from {from} to {to}', { from: dayLabel(data.from, true), to: dayLabel(data.to, true) })} />
+            <RevenueBars rows={rows} series="commission" active={active} onActive={setActive}
+              label={t('Estimated sponsor commission from {from} to {to}', { from: dayLabel(data.from, true), to: dayLabel(data.to, true) })} />
             <p className="activity-axis muted small"><span>{dayLabel(data.from)}</span><span>{dayLabel(data.to)}</span></p>
             <p className="muted small">
               {groupText}{' '}

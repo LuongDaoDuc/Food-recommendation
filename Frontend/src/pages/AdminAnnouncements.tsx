@@ -1,13 +1,12 @@
 import { FormEvent, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router';
 import { adminApi, AdminAnnouncement, MAX_ANNOUNCEMENT_DAYS } from '../api/endpoints';
 import { num, t } from '../i18n';
 import { PageTitle } from '../pageTitle';
 import { Pager, usePage } from '../paging';
 import { useStepUp } from '../stepUp';
 import { dateTime, ErrorBox } from '../ui';
-import { AdminSubNav } from './AdminMoneyNav';
+import { AdminBack, AdminSubNav } from './AdminMoneyNav';
 
 const STATE_TEXT = { active: 'Shown', expired: 'Expired', withdrawn: 'Withdrawn' } as const;
 
@@ -20,7 +19,7 @@ export function AdminAnnouncementsPage() {
   const full = list.data ? list.data.active >= list.data.maxActive : false;
   return (
     <section>
-      <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
+      <AdminBack />
       <PageTitle>{t('Announcements')}</PageTitle>
       <AdminSubNav group="operations" />
       <p className="muted">

@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router';
+import { Link, NavLink, useLocation } from 'react-router';
 import { t } from '../i18n';
 
 /**
@@ -59,4 +59,15 @@ export function AdminSubNav({ group }: { group: Exclude<AdminGroup, 'overview'> 
 
 export function AdminMoneyNav() {
   return <AdminSubNav group="money" />;
+}
+
+/** Ch.148 (round 2): the way back names the group of the top menu the page is in ("Admin › Operations"). */
+export function AdminBack() {
+  const group = adminGroupOf(useLocation().pathname);
+  return (
+    <p className="back">
+      <Link to="/admin">{t('Admin')}</Link>
+      {group !== 'overview' && <span className="muted"> › {t(ADMIN_GROUPS[group].name)}</span>}
+    </p>
+  );
 }

@@ -21,7 +21,15 @@ describe('Health profile: empty number fields (#7)', () => {
     render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><ProfilePage /></QueryClientProvider></MemoryRouter>);
   });
   // The form opens once the server has said that there is no profile yet (L17).
-  beforeEach(async () => { await screen.findByLabelText('Weight (kg, 30–300)'); });
+  // Ch.148: nothing is filled in for the person; type a whole body first.
+  const BODY = { gender: 'female', age: 28, heightCm: 160, weightKg: 55 };
+  beforeEach(async () => {
+    await screen.findByLabelText('Weight (kg, 30–300)');
+    fireEvent.change(screen.getByLabelText('Gender'), { target: { value: BODY.gender } });
+    fireEvent.change(screen.getByLabelText('Age (18–45)'), { target: { value: String(BODY.age) } });
+    fireEvent.change(screen.getByLabelText('Height (cm, 120–230)'), { target: { value: String(BODY.heightCm) } });
+    fireEvent.change(screen.getByLabelText('Weight (kg, 30–300)'), { target: { value: String(BODY.weightKg) } });
+  });
   const click = async (name: string) => {
     fireEvent.click(screen.getByRole('button', { name }));
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -48,7 +56,7 @@ describe('Health profile: empty number fields (#7)', () => {
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.change(input, { target: { value: '60.5' } });
     await click('Preview');
-    expect(api.calculate).toHaveBeenCalledWith({ ...DEFAULT_HEALTH, weightKg: 60.5 });
+    expect(api.calculate).toHaveBeenCalledWith({ ...DEFAULT_HEALTH, ...BODY, weightKg: 60.5 });
   });
 });
 
@@ -62,7 +70,7 @@ describe('Health profile: loading, saving and previewing (L12, L17, ch.84)', () 
     },
     weightProjection: { eventualChangeKg: 0, firstYearChangeKg: 0, eventualBmi: 22, warning: null },
   });
-  const saved = { ...DEFAULT_HEALTH, weightKg: 71, ...metrics(2100), updatedAt: '2026-12-01T00:00:00.000Z' };
+  const saved = { ...DEFAULT_HEALTH, gender: 'female', age: 28, heightCm: 160, weightKg: 71, ...metrics(2100), updatedAt: '2026-12-01T00:00:00.000Z' };
   const show = () => render(
     <MemoryRouter><QueryClientProvider client={new QueryClient()}><ProfilePage /></QueryClientProvider></MemoryRouter>);
 
@@ -75,7 +83,7 @@ describe('Health profile: loading, saving and previewing (L12, L17, ch.84)', () 
     show();
     const goal = await screen.findByLabelText(/^Goal/) as HTMLSelectElement;
     expect([...goal.options].map((o) => o.text)).toEqual([
-      'Lose weight (−500 kcal/day)', 'Lose weight (mild, −250 kcal/day)', 'Maintain weight (TDEE ±5%)',
+      'Lose weight (−500 kcal/day)', 'Lose weight (mild, −250 kcal/day)', 'Maintain weight (what you use ±5%)',
       // the saved profile is overweight: weight gain is greyed out
       'Gain weight (mild, +250 kcal/day) (not available for your BMI)', 'Gain weight (+500 kcal/day) (not available for your BMI)',
     ]);
@@ -111,5 +119,21 @@ describe('Health profile: loading, saving and previewing (L12, L17, ch.84)', () 
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
     expect(await screen.findByText('Health profile saved.')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Preview (not saved)' })).toBeNull();
+  });
+});
+
+describe('Health profile: no example body (ch.148)', () => {
+  it('opens with gender, age, height and weight empty and saves nothing until they are filled', async () => {
+    for (const mock of Object.values(api)) mock.mockReset().mockReturnValue(new Promise(() => {}));
+    api.getHealth.mockRejectedValue(new ApiError(404, 'not_found', 'x'));
+    render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><ProfilePage /></QueryClientProvider></MemoryRouter>);
+    const weight = await screen.findByLabelText('Weight (kg, 30–300)') as HTMLInputElement;
+    expect(weight.value).toBe('');
+    expect((screen.getByLabelText('Age (18–45)') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Height (cm, 120–230)') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Gender') as HTMLSelectElement).value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.putHealth).not.toHaveBeenCalled();
   });
 });

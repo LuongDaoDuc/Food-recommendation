@@ -17,6 +17,8 @@
  *   out, chooses to continue the trial.
  */
 
+import { reviveRecipeNames } from '../recipeName';
+
 export const API_BASE = '/api/v1';
 export const GUEST_KEY = 'frs_guest_token';
 const PAUSED_GUEST_KEY = 'frs_guest_paused';
@@ -212,7 +214,9 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
     if (refreshed && !otherAccount()) response = await send();
   }
   if (!response.ok && !otherAccount()) throw await parseError(response);
-  const body = response.ok && response.status !== 204 ? ((await response.json()) as T) : (undefined as T);
+  // Ch.148: recipe names are tidied once here (recipeName.ts), for every page.
+  const body = response.ok && response.status !== 204
+    ? (JSON.parse(await response.text(), reviveRecipeNames) as T) : (undefined as T);
   // Also for a success: the answer belongs to the previous account and must
   // not reach the pages (or the cache) of the new one.
   if (otherAccount()) throw accountChanged();

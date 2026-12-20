@@ -1,13 +1,13 @@
 import { FormEvent, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router';
 import {
   adminApi, AdminPayment, AdminServicePlan, DiscountCode, MAX_DISCOUNT_DAYS, MAX_DISCOUNT_PERCENT, MAX_PRICE_VND,
   MIN_PRICE_VND,
 } from '../api/endpoints';
 import { num, t } from '../i18n';
+import { Link } from 'react-router';
 import { PageTitle } from '../pageTitle';
-import { AdminMoneyNav } from './AdminMoneyNav';
+import { AdminBack, AdminMoneyNav } from './AdminMoneyNav';
 import { Pager, usePage } from '../paging';
 import { PAYMENT_STATUS_TEXT, PaymentSummary, PLAN_NAME, vnd } from '../premium';
 import { useStepUp } from '../stepUp';
@@ -20,7 +20,7 @@ export function AdminPlansPage() {
   const plans = useQuery({ queryKey: ['admin', 'service-plans'], queryFn: adminApi.servicePlans });
   return (
     <section>
-      <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
+      <AdminBack />
       <PageTitle>{t('Plans and prices')}</PageTitle>
       <AdminMoneyNav />
       <p className="muted">
@@ -51,7 +51,6 @@ function RevenuePanel() {
   const [days, setDays] = useState<number>(30);
   const revenue = useQuery({ queryKey: ['admin', 'revenue', days], queryFn: () => adminApi.revenue(days), placeholderData: keepPreviousData });
   const data = revenue.data;
-  const active = data?.days.filter((d) => d.paidVnd > 0 || d.refundedVnd > 0) ?? [];
   return (
     <>
       <h2>{t('Revenue')}</h2>
@@ -83,17 +82,8 @@ function RevenuePanel() {
               ))}
             </tbody>
           </table>
-          {active.length > 0 && (
-            <table className="table small">
-              <caption className="small">{t('Days with payments or refunds')}</caption>
-              <thead><tr><th scope="col">{t('Day')}</th><th scope="col">{t('Paid')}</th><th scope="col">{t('Refunded')}</th></tr></thead>
-              <tbody>
-                {active.map((row) => (
-                  <tr key={row.day}><td>{row.day}</td><td>{vnd(row.paidVnd)}</td><td>{vnd(row.refundedVnd)}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          {/* Ch.148 (round 3): the day by day figures and the chart are on Revenue, not repeated here. */}
+          <p className="small"><Link to="/admin/revenue">{t('Day by day and as a chart: Revenue')}</Link></p>
         </div>
       )}
     </>
@@ -158,7 +148,7 @@ function PaymentRow({ payment }: { payment: AdminPayment }) {
     <li className="card" data-admin-payment={payment.status}>
       <p><PaymentSummary payment={payment} /></p>
       <p className="muted small">
-        {payment.email ?? t('Deleted account')}{' · '}
+        {payment.email ?? t('Deleted account')}{'. '}
         {t('Started {date}, order {ref}.', { date: dateTime(payment.createdAt), ref: payment.txnRef })}
         {payment.gatewayTxnNo && <> {t('VNPay transaction {no}.', { no: payment.gatewayTxnNo })}</>}
         {payment.discountCode && <> {t('Code {code}.', { code: payment.discountCode })}</>}
@@ -221,7 +211,7 @@ function PlanRow({ plan }: { plan: AdminServicePlan }) {
       {editing && (
         <form className="report-form" onSubmit={submit}>
           <div className="row">
-            <label>
+            <label className="field">
               {t('Price (VND, {min}–{max})', { min: num(MIN_PRICE_VND), max: num(MAX_PRICE_VND) })}
               <input type="number" required min={MIN_PRICE_VND} max={MAX_PRICE_VND} step={1000} value={price}
                 onChange={(e) => setPrice(e.target.value)} />
@@ -230,7 +220,7 @@ function PlanRow({ plan }: { plan: AdminServicePlan }) {
               <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> {t('On sale')}
             </label>
           </div>
-          <label>
+          <label className="field">
             {t('Reason for the audit log')}
             <input required minLength={3} maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
           </label>
@@ -273,24 +263,24 @@ function CodeForm() {
       <form className="card report-form" onSubmit={submit} data-discount-form>
         <h3>{t('New discount code')}</h3>
         <div className="row">
-          <label>
+          <label className="field">
             {t('Code (4–32 letters or digits)')}
             <input required pattern="[A-Za-z0-9]{4,32}" maxLength={32} value={form.code} onChange={set('code')} autoCapitalize="characters" />
           </label>
-          <label>
+          <label className="field">
             {t('Discount (%)')}
             <input type="number" required min={1} max={MAX_DISCOUNT_PERCENT} step={1} value={form.percent} onChange={set('percent')} />
           </label>
-          <label>
+          <label className="field">
             {t('Uses (empty: no limit)')}
             <input type="number" min={1} max={100000} step={1} value={form.maxUses} onChange={set('maxUses')} />
           </label>
-          <label>
+          <label className="field">
             {t('Valid for days (empty: no end, at most {max})', { max: num(MAX_DISCOUNT_DAYS) })}
             <input type="number" min={1} max={MAX_DISCOUNT_DAYS} step={1} value={form.days} onChange={set('days')} />
           </label>
         </div>
-        <label>
+        <label className="field">
           {t('Reason for the audit log')}
           <input required minLength={3} maxLength={200} value={form.reason} onChange={set('reason')} />
         </label>

@@ -68,22 +68,22 @@ describe('chapter 143: revenue page', () => {
     expect(admin.revenueOverview).toHaveBeenCalledWith(30);
     expect([...document.querySelectorAll('[data-revenue-totals] strong')].map((e) => e.textContent))
       .toEqual(['-441,000 VND', '3,000 VND', '-438,000 VND']);
-    expect(document.querySelectorAll('.revenue-chart .activity-hit')).toHaveLength(30);
+    expect(document.querySelectorAll('.revenue-chart[data-series="premium"] .activity-hit')).toHaveLength(30);
     expect(document.querySelectorAll('.revenue-bar-premium')).toHaveLength(2);
     expect(document.querySelectorAll('.revenue-bar-commission')).toHaveLength(1);
     expect(screen.getByText('Dairy sample campaign')).toBeTruthy();
     expect(screen.getByText(/VNPay test environment/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '90 days' }));
     await waitFor(() => expect(admin.revenueOverview).toHaveBeenCalledWith(90));
-    await waitFor(() => expect(document.querySelectorAll('.revenue-chart .activity-hit')).toHaveLength(13));
+    await waitFor(() => expect(document.querySelectorAll('.revenue-chart[data-series="premium"] .activity-hit')).toHaveLength(13));
     expect(screen.getByText(/One pair of bars per week/)).toBeTruthy();
   });
 
   it('reads out a period on hover', async () => {
     admin.revenueOverview.mockResolvedValue(overview(7));
     renderPage();
-    await waitFor(() => expect(document.querySelectorAll('.revenue-chart .activity-hit')).toHaveLength(7));
-    fireEvent.mouseEnter(document.querySelectorAll('.revenue-chart .activity-hit')[6].parentElement!);
+    await waitFor(() => expect(document.querySelectorAll('.revenue-chart[data-series="premium"] .activity-hit')).toHaveLength(7));
+    fireEvent.mouseEnter(document.querySelectorAll('.revenue-chart[data-series="premium"] .activity-hit')[6].parentElement!);
     expect(document.querySelector('[data-revenue-readout]')?.textContent)
       .toBe('20 Dec 2026: subscription revenue 49,000 VND, commission 3,000 VND, together 52,000 VND.');
   });

@@ -7,6 +7,7 @@
  */
 import { expect, Page, test } from '@playwright/test';
 import { adminEmail, confirmStepUp, Facts, fixture, newIssues, RUN, userEmail, watch } from './support';
+import { tidyRecipeName } from '../src/recipeName';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -73,7 +74,7 @@ test('người dùng báo lỗi món, thấy báo cáo đang chờ', async () =>
   await user.goto('/reports');
   const row = user.locator('[data-report]');
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText(recipe.name);
+  await expect(row).toContainText(tidyRecipeName(recipe.name));
   await expect(row).toContainText(MESSAGE);
   await expect(row).toContainText('Waiting for an administrator');
 });
@@ -96,7 +97,7 @@ test('Admin ẩn món khi xử lý báo cáo (mật khẩu + lý do)', async () 
   await card.getByRole('button', { name: 'Save outcome' }).click();
   await confirmStepUp(admin, adminPw);
   await expect(admin.getByText('No report is waiting.')).toBeVisible();
-  const hiddenRow = admin.locator('table tr', { hasText: recipe.name });
+  const hiddenRow = admin.locator('table tr', { hasText: tidyRecipeName(recipe.name) });
   await expect(hiddenRow).toContainText('Ingredient list is incomplete');
 });
 
@@ -115,7 +116,7 @@ test('người dùng thấy kết quả + trả lời, trang món ghi đã ẩn,
 
 test('Admin hiện lại món: trang món hết ghi chú', async () => {
   await admin.goto('/admin/reports');
-  const hiddenRow = admin.locator('table tr', { hasText: recipe.name });
+  const hiddenRow = admin.locator('table tr', { hasText: tidyRecipeName(recipe.name) });
   await hiddenRow.getByRole('button', { name: 'Show again' }).click();
   await hiddenRow.getByLabel('Reason for showing it again').fill('Checked again');
   await hiddenRow.getByRole('button', { name: 'Show again' }).click();

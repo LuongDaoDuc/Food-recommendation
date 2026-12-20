@@ -8,7 +8,7 @@ import { Pager, usePage } from '../paging';
 import { useStepUp } from '../stepUp';
 import { dateTime, ErrorBox } from '../ui';
 import { SUPPORT_CATEGORY_TEXT, SupportStatusPill, SupportThread } from './SupportPage';
-import { AdminSubNav } from './AdminMoneyNav';
+import { AdminBack, AdminSubNav } from './AdminMoneyNav';
 
 const STATUS_TABS: SupportStatus[] = ['open', 'answered', 'closed'];
 const TAB_TEXT: Record<SupportStatus, string> = { open: 'Waiting', answered: 'Answered', closed: 'Closed' };
@@ -29,7 +29,7 @@ export function AdminSupportPage() {
   };
   return (
     <section>
-      <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
+      <AdminBack />
       <PageTitle>{t('Support questions')}</PageTitle>
       <AdminSubNav group="operations" />
       <p className="muted">

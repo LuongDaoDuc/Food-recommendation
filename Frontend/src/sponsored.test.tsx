@@ -83,7 +83,8 @@ describe('chapter 138: block under a meal plan', () => {
     expect(screen.getByText(/Calcium: 502 mg in 1 cup, 50 % of the daily need\. The plan's estimate is below this need on at least one day\./)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/you lack|deficien/i);
     expect(document.querySelectorAll('[data-supplement-note]')).toHaveLength(1);
-    expect(screen.getAllByText(/Sample product made for this project/)).toHaveLength(2);
+    expect(document.querySelectorAll('[data-sample]')).toHaveLength(2);
+    expect(screen.getAllByText(/were made for this project/)).toHaveLength(1);
     await waitFor(() => expect(sponsored.event).toHaveBeenCalledTimes(2));
     expect(sponsored.event).toHaveBeenCalledWith({ productId: 'p1', campaignId: 'c1', placement: 'plan', kind: 'view' });
     const details = screen.getAllByRole('button', { name: 'Details' })[0];
@@ -206,7 +207,7 @@ describe('chapter 142: the advert, pictures, contact and coupon', () => {
     admin.createSponsor.mockResolvedValue({ items: [SPONSOR], createdId: 's2' });
     admin.setSponsorLogo.mockResolvedValue({ items: [SPONSOR] });
     renderWith(<AdminSponsoredPage />);
-    expect(await screen.findByText('Contact: An · an@example.com · +84 90 000 0000')).toBeTruthy();
+    expect(await screen.findByText('Contact: An, an@example.com, +84 90 000 0000')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'New sponsor' }));
     const form = document.querySelector('[data-sponsor-form]') as HTMLElement;
     const field = (name: string) => within(form).getByLabelText(name, { exact: false });

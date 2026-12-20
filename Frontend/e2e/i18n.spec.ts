@@ -9,7 +9,7 @@
 import { expect, Page, Response, test } from '@playwright/test';
 import { errorText, PLAN_NOTE_TEXT } from '../src/errors';
 import { ApiError } from '../src/api/client';
-import { Facts, fixture, newIssues, RUN, watch } from './support';
+import { Facts, fillBody, fixture, newIssues, RUN, watch } from './support';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -103,6 +103,7 @@ test('Khách: chỉ số BMI thiếu cân → mục tiêu giảm cân bị khóa
   await expect(page).toHaveURL(/\/meal-plans$/);
   const token = await page.evaluate(() => localStorage.getItem('frs_guest_token'));
   guestIds.push(token!.split('.')[0]);
+  await fillBody(page);
   await page.getByLabel('Height (cm, 120–230)').fill('175');
   await page.getByLabel('Weight (kg, 30–300)').fill('45');
   await expect(goalSelect().locator('option[value="lose_weight"]')).toBeDisabled();
@@ -118,7 +119,7 @@ test('Khách: mở thực đơn không tồn tại → meal_plan_not_found', asy
 
 test('Khách: ghi chú thực đơn lấy theo noteCodes, không còn chữ tiếng Việt trên trang', async () => {
   await page.goto('/meal-plans');
-  await page.getByLabel('Weight (kg, 30–300)').fill('60');
+  await fillBody(page, '60');
   await goalSelect().selectOption('maintain');
   const created = page.waitForResponse((r) => /\/meal-plans$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Create meal plan' }).click();

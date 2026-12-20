@@ -128,9 +128,14 @@ describe('MealPlansPage pages (#5)', () => {
 
   it('opens the page in the address and goes back when its last plan is deleted', async () => {
     plans = makePlans(21);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderPage('/meal-plans?page=2');
     await screen.findByText('From start-21');
+    // Ch.148: asked in place; Cancel keeps the plan, Delete removes it.
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByRole('group', { name: 'Delete this meal plan?' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('group', { name: 'Delete this meal plan?' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('From start-1')).toBeTruthy();
     expect(screen.queryByText('No meal plans yet. Create one with the form above.')).toBeNull();
@@ -244,6 +249,13 @@ describe('New meal plan: details and daily needs (ch.84)', () => {
         <MemoryRouter><MealPlansPage /></MemoryRouter>
       </QueryClientProvider>,
     );
+    // Ch.148: a guest's body metrics start empty; type the same body as before.
+    if (session.role === 'guest') {
+      fireEvent.change(screen.getByLabelText('Gender'), { target: { value: 'female' } });
+      fireEvent.change(screen.getByLabelText('Age (18–45)'), { target: { value: '28' } });
+      fireEvent.change(screen.getByLabelText('Height (cm, 120–230)'), { target: { value: '160' } });
+      fireEvent.change(screen.getByLabelText('Weight (kg, 30–300)'), { target: { value: '55' } });
+    }
   };
   const button = () => screen.getByRole('button', { name: 'Create meal plan' }) as HTMLButtonElement;
   const basis = async () => (await screen.findByText('Your details and daily needs', {}, { timeout: 2000 }))
@@ -749,7 +761,7 @@ describe('DayCard side foods (ch.111)', () => {
     expect(row.textContent).toContain('166 kcal');
     // ch.115: one alternative per line, "Name: amount, kcal"; no "·" between name and amount
     const alternatives = row.querySelector('[data-side-alternatives]')!;
-    expect(alternatives.querySelector('span')!.textContent).toBe('Or instead:');
+    expect(alternatives.querySelector('summary')!.textContent).toBe('Or instead (1)');
     expect([...alternatives.querySelectorAll('li')].map((li) => li.textContent))
       .toEqual(['Soy milk, calcium and vitamin D added: 1.5 × 1 cup, 156 kcal']);
     expect(row.querySelector('.side-food-amount')!.textContent).toBe('2 × 1 cup');
@@ -885,10 +897,10 @@ describe('Meal plan page D+ (ch.119)', () => {
     const glance = document.querySelector('.plan-glance') as HTMLElement;
     const rows = within(glance).getAllByRole('row').slice(1);
     expect(rows.map((row) => row.textContent)).toEqual([
-      'Day 1 1 Dec 20261,950 kcalEvery target met',
-      'Day 2 2 Dec 20262,300 kcalOff target: calories too high',
-      'Day 3 3 Dec 20261,950 kcalEvery target met',
-      'Day 4 4 Dec 20262,300 kcalOff target: calories too high',
+      'Day 1 1 Dec1,950 kcalAll targets metMet',
+      'Day 2 2 Dec2,300 kcalOff target: calories too highOff target',
+      'Day 3 3 Dec1,950 kcalAll targets metMet',
+      'Day 4 4 Dec2,300 kcalOff target: calories too highOff target',
     ]);
     fireEvent.click(within(glance).getByRole('button', { name: 'Day 3' }));
     expect(panel(2).hidden).toBe(false);
@@ -928,7 +940,12 @@ describe('Meal plan page D+ (ch.119)', () => {
     api.replaceItem.mockReset().mockResolvedValue(swapped);
     fireEvent.click(screen.getByRole('button', { name: 'Swap dish: Stew' }));
     const note = await screen.findByRole('status');
-    expect(note.textContent).toBe('Day 1: Stew replaced by Lentil curry. Day total 1,950 kcal → 2,010 kcal. Every target met.');
+    expect(note.textContent).toBe('Day 1: Stew replaced by Lentil curry. Day total 1,950 kcal → 2,010 kcal. All targets met. Undo');
+    // Ch.148: Undo puts the earlier dish back through "Choose own dish".
+    api.replaceItem.mockReset().mockResolvedValue(p);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo: put Stew back' }));
+    await vi.waitFor(() => expect(api.replaceItem).toHaveBeenCalledWith(expect.any(String), 'b', 9, 2));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Lentil curry replaced by Stew'));
     api.setServings.mockReset().mockReturnValue(new Promise(() => {}));
     fireEvent.change(screen.getByLabelText('Servings: Oats'), { target: { value: '2' } });
     await waitFor(() => expect(document.querySelector('[data-change-note]')).toBeNull());
@@ -979,6 +996,16 @@ describe('Choose own dish (ch.121)', () => {
     await waitFor(() => expect(document.querySelector('[data-dish-choices]')).toBeNull());
     expect((await screen.findByRole('status')).textContent).toContain('Stew replaced by Dish 3');
     expect(api.itemChoices).toHaveBeenCalledTimes(1);
+  });
+
+  it('says when Undo cannot put the earlier dish back (ch.148)', async () => {
+    open();
+    const swapped = onePlan();
+    swapped.dayPlans = [{ ...day, items: [day.items[0], { ...day.items[1], recipeId: 103, recipeName: 'Dish 3' }] }];
+    api.replaceItem.mockResolvedValueOnce(swapped).mockRejectedValueOnce(new ApiError(409, 'dish_choice_unavailable', 'x'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Swap dish: Stew' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo: put Stew back' }));
+    expect(await screen.findByText(/The earlier dish can’t be put back/)).toBeTruthy();
   });
 
   it('Swap dish says so when no dish keeps the day on target (ch.121b)', async () => {

@@ -63,11 +63,13 @@ export function SponsoredCard({ item, placement, page }: { item: SponsoredItem; 
         <span className="pill closed">{t('Sponsored')}</span>{' '}
         {item.sponsorLogoId && <img className="sponsored-logo" src={sponsorImageUrl(item.sponsorLogoId)} alt="" />}
         <span className="muted small">{item.sponsorName}</span>
+        {/* Ch.148 (round 2): one word per card; the sentence once under the list (SampleNote). */}
+        {item.sample && <span className="sample-tag" data-sample>{t('Sample')}</span>}
       </p>
       {item.headline && <p className="sponsored-headline">{item.headline}</p>}
       <p>
         <strong>{item.name}</strong>
-        {item.priceVnd !== null && <span className="muted small"> · {t('Reference price {amount}', { amount: vnd(item.priceVnd) })}</span>}
+        {item.priceVnd !== null && <span className="muted small sponsored-price">{t('Reference price {amount}', { amount: vnd(item.priceVnd) })}</span>}
       </p>
       {item.body && <p className="small">{item.body}</p>}
       {item.couponCode && (
@@ -91,7 +93,7 @@ export function SponsoredCard({ item, placement, page }: { item: SponsoredItem; 
         ))}
       </ul>
       {item.kind === 'supplement' && (
-        <p className="warn small" data-supplement-note>
+        <p className="supplement-note small" data-supplement-note>
           {t('This product is not a medicine and does not replace medicines that treat disease. Ask your doctor before taking a supplement.')}
         </p>
       )}
@@ -114,10 +116,15 @@ export function SponsoredCard({ item, placement, page }: { item: SponsoredItem; 
           {item.kind === 'food' && <p className="muted">{t('The meal plan was checked without this product; adding it adds its energy to the day.')}</p>}
         </div>
       )}
-      {item.sample && <p className="muted small">{t('Sample product made for this project; not a real brand or offer.')}</p>}
       </div>
     </li>
   );
+}
+
+/** Said once for a list, not on every card. */
+export function SampleNote({ items }: { items: { sample: boolean }[] }) {
+  if (!items.some((item) => item.sample)) return null;
+  return <p className="muted small" data-sample-note>{t('Products marked “sample” were made for this project; they are not real brands or offers.')}</p>;
 }
 
 const ABOUT = 'Sponsors are shown because they support the service. They never change the meal plan or the order here: allergy, health-condition and safe upper-limit checks come first.';
@@ -134,6 +141,7 @@ export function SponsoredPlanBlock({ planId }: { planId: string }) {
       <ul className="report-list">
         {data.items.map((item) => <SponsoredCard key={item.productId} item={item} placement="plan" page={planId} />)}
       </ul>
+      <SampleNote items={data.items} />
       <p className="muted small"><Link to="/account#sponsored">{t('Turn sponsored suggestions off')}</Link></p>
     </section>
   );

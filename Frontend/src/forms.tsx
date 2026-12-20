@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ACTIVITY_LEVELS, CUISINES, DIETARY_FLAGS, GENDERS, GOALS, HealthInput, Preferences,
+  ACTIVITY_LEVELS, CUISINES, DIETARY_FLAGS, GENDERS, GOALS, HealthDraft, Preferences,
 } from './api/endpoints';
 import { BloodTypeField } from './bloodType';
 import { ConditionsField } from './conditions';
@@ -14,8 +14,9 @@ export const EMPTY_PREFERENCES: Required<Preferences> = {
   bloodType: null,
 };
 
-export const DEFAULT_HEALTH: HealthInput = {
-  gender: 'female', age: 28, heightCm: 160, weightKg: 55, activityLevel: 'moderate', goal: 'maintain',
+/** Ch.148: no example body; only activity and goal have a starting choice. */
+export const DEFAULT_HEALTH: HealthDraft = {
+  gender: '', age: null, heightCm: null, weightKg: null, activityLevel: 'moderate', goal: 'maintain',
   conditions: [],
 };
 
@@ -87,12 +88,15 @@ export function PreferencesFields({
  * number, so a button that is not type="submit" must call reportValidity()
  * before it uses `value`.
  */
-export function RequiredNumberInput({ value, onChange, min, max, step }: {
-  value: number; onChange: (next: number) => void; min: number; max: number; step?: number;
+export function RequiredNumberInput({ value, onChange, min, max, step, placeholder }: {
+  /** null: nothing typed yet (ch.148). */
+  value: number | null; onChange: (next: number) => void; min: number; max: number; step?: number;
+  placeholder?: string;
 }) {
   const [empty, setEmpty] = useState(false);
   return (
-    <input type="number" required min={min} max={max} step={step} value={empty ? '' : value}
+    <input type="number" required min={min} max={max} step={step} value={empty || value === null ? '' : value}
+      placeholder={placeholder} inputMode="decimal"
       onChange={(e) => {
         setEmpty(e.target.value === '');
         if (e.target.value !== '') onChange(Number(e.target.value));
@@ -109,11 +113,11 @@ export const GOAL_ADJUSTMENT_KCAL: Record<(typeof GOALS)[number], number> = {
 export const DAILY_CALORIE_TOLERANCE = 0.05;
 const TOLERANCE_PCT = `±${Math.round(DAILY_CALORIE_TOLERANCE * 100)}%`;
 
-/** "Lose weight (−500 kcal/day)", "Lose weight (mild, −250 kcal/day)", "Maintain weight (TDEE ±5%)". */
+/** "Lose weight (−500 kcal/day)", "Lose weight (mild, −250 kcal/day)", "Maintain weight (what you use ±5%)" (ch.148: no "TDEE" in the list). */
 export function goalOptionText(goal: (typeof GOALS)[number]): string {
   const adj = GOAL_ADJUSTMENT_KCAL[goal];
   // No exact amount for maintain: plans can only come within the tolerance of TDEE.
-  const amount = adj === 0 ? `TDEE ${TOLERANCE_PCT}` : `${adj > 0 ? '+' : '−'}${Math.abs(adj)} ${t('kcal/day')}`;
+  const amount = adj === 0 ? t('what you use {pct}', { pct: TOLERANCE_PCT }) : `${adj > 0 ? '+' : '−'}${Math.abs(adj)} ${t('kcal/day')}`;
   const name = label(goal);
   const inner = name.match(/^(.*) \((.*)\)$/);
   return inner ? `${inner[1]} (${inner[2]}, ${amount})` : `${name} (${amount})`;
@@ -122,12 +126,12 @@ export function goalOptionText(goal: (typeof GOALS)[number]): string {
 export interface DailyNeeds { tdeeKcal: number; targetDailyCalories: number; calorieFloorApplied: boolean }
 
 export function HealthFields({ value, onChange, needs }: {
-  value: HealthInput; onChange: (next: HealthInput) => void;
+  value: HealthDraft; onChange: (next: HealthDraft) => void;
   /** Calculated by the API for the current values; shown under the goal for comparison. */
   needs?: DailyNeeds | null;
 }) {
-  const set = <K extends keyof HealthInput>(key: K, v: HealthInput[K]) => onChange({ ...value, [key]: v });
-  const bmi = bmiOf(value.heightCm, value.weightKg);
+  const set = <K extends keyof HealthDraft>(key: K, v: HealthDraft[K]) => onChange({ ...value, [key]: v });
+  const bmi = value.heightCm === null || value.weightKg === null ? null : bmiOf(value.heightCm, value.weightKg);
   const group = bmi === null ? null : bmiGroup(bmi);
   const allowed = (goal: string) => group === null || isGoalAllowed(goal, group);
   const goalBlocked = !allowed(value.goal);
@@ -141,19 +145,20 @@ export function HealthFields({ value, onChange, needs }: {
       <legend>{t('Body metrics')}</legend>
       <div className="grid">
         <Field label={t('Gender')}>
-          <select value={value.gender} onChange={(e) => set('gender', e.target.value)}>
+          <select required value={value.gender} onChange={(e) => set('gender', e.target.value)}>
+            {value.gender === '' && <option value="" disabled>{t('Choose…')}</option>}
             {GENDERS.map((g) => <option key={g} value={g}>{label(g)}</option>)}
           </select>
         </Field>
         <Field label={t('Age (18–45)')}>
-          <RequiredNumberInput min={18} max={45} value={value.age} onChange={(v) => set('age', v)} />
+          <RequiredNumberInput min={18} max={45} value={value.age} placeholder={t('e.g. {n}', { n: 30 })} onChange={(v) => set('age', v)} />
         </Field>
         {/* ch.114 (user request): the allowed range is in the label, as for the age; the API refuses others. */}
         <Field label={t('Height (cm, 120–230)')}>
-          <RequiredNumberInput min={120} max={230} step={0.1} value={value.heightCm} onChange={(v) => set('heightCm', v)} />
+          <RequiredNumberInput min={120} max={230} step={0.1} value={value.heightCm} placeholder={t('e.g. {n}', { n: 165 })} onChange={(v) => set('heightCm', v)} />
         </Field>
         <Field label={t('Weight (kg, 30–300)')}>
-          <RequiredNumberInput min={30} max={300} step={0.1} value={value.weightKg} onChange={(v) => set('weightKg', v)} />
+          <RequiredNumberInput min={30} max={300} step={0.1} value={value.weightKg} placeholder={t('e.g. {n}', { n: 60 })} onChange={(v) => set('weightKg', v)} />
         </Field>
         <Field label={t('Activity level')} wide>
           <select value={value.activityLevel} onChange={(e) => set('activityLevel', e.target.value)}>

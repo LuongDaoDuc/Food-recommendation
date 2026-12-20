@@ -5,7 +5,7 @@
  *   UI_NO_ML=1 UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-methods --no-deps
  */
 import { expect, Page, test } from '@playwright/test';
-import { Facts, newIssues, shot, watch } from './support';
+import { Facts, fillBody, newIssues, shot, watch } from './support';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -67,6 +67,7 @@ test('ⓘ panels show the formula with the numbers the API calculated', async ({
   await page.getByRole('button', { name: /Try without an account/ }).click();
   await expect(page.locator('.who').getByText('Guest', { exact: true })).toBeVisible();
   await page.getByRole('navigation').getByRole('link', { name: 'Meal plans' }).click();
+  await fillBody(page);
   const basis = page.locator('[data-plan-basis]');
   await expect(basis).toBeVisible();
 

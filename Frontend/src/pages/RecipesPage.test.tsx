@@ -79,7 +79,7 @@ describe('NutritionTable % Daily Value (#4)', () => {
     render(<NutritionTable recipe={{ ...base, catalogue: 'foodcom_kaggle', nutrition: grams }} />);
     const note = document.querySelector('[data-pdv-source="calculated"]');
     expect(note?.textContent).toMatch(/calculated from these grams/);
-    expect(note?.textContent).toMatch(/Sugar 25\.28 g/);
+    expect(note?.textContent).toMatch(/its 100% here is 25\.28 g/);
     expect(note?.textContent).not.toMatch(/also from Food\.com/);
   });
 

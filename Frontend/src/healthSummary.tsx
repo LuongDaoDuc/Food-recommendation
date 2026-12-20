@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { HealthInput, HealthMetrics, MicronutrientTargets, profileApi } from './api/endpoints';
+import { HealthDraft, HealthInput, HealthMetrics, isCompleteHealth, MicronutrientTargets, profileApi } from './api/endpoints';
 import { CONDITIONS, namedConditions } from './conditions';
 import { num, t } from './i18n';
 import { InfoButton, InfoPanel } from './info';
@@ -184,8 +184,8 @@ export function PlanBasis({ input, metrics }: { input: HealthInput; metrics: Hea
 }
 
 /** Same limits as HealthFields and the API; outside them nothing is calculated yet. */
-const inRange = (h: HealthInput) =>
-  Number.isInteger(h.age) && h.age >= 18 && h.age <= 45
+const inRange = (h: HealthDraft): h is HealthInput => isCompleteHealth(h)
+  && Number.isInteger(h.age) && h.age >= 18 && h.age <= 45
   && h.heightCm >= 120 && h.heightCm <= 230 && h.weightKg >= 30 && h.weightKg <= 300;
 
 const TYPING_PAUSE_MS = 500;
@@ -197,7 +197,7 @@ export type LiveMetrics =
   | { state: 'ready'; error: null; input: HealthInput; metrics: HealthMetrics };
 
 /** Metrics of details that are being typed; calculated by the API, nothing is saved. */
-export function useLiveMetrics(input: HealthInput, enabled: boolean): LiveMetrics {
+export function useLiveMetrics(input: HealthDraft, enabled: boolean): LiveMetrics {
   const [settled, setSettled] = useState(input);
   useEffect(() => {
     const timer = setTimeout(() => setSettled(input), TYPING_PAUSE_MS);
@@ -206,7 +206,7 @@ export function useLiveMetrics(input: HealthInput, enabled: boolean): LiveMetric
   const ok = inRange(input);
   const result = useQuery({
     queryKey: ['health-preview', settled],
-    queryFn: () => profileApi.calculate(settled),
+    queryFn: () => profileApi.calculate(settled as HealthInput),
     enabled: enabled && ok && inRange(settled),
     staleTime: Infinity,
     retry: false,
@@ -215,7 +215,7 @@ export function useLiveMetrics(input: HealthInput, enabled: boolean): LiveMetric
   // Never show results that belong to earlier values.
   if (settled !== input || result.isPending) return { state: 'waiting', error: null };
   if (result.error) return { state: 'error', error: result.error };
-  return { state: 'ready', error: null, input: settled, metrics: result.data };
+  return { state: 'ready', error: null, input: settled as HealthInput, metrics: result.data };
 }
 
 export function LivePlanBasis({ live }: { live: LiveMetrics }) {

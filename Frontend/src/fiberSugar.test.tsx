@@ -38,7 +38,7 @@ const renderDay = (d: MealPlanDay, targets: unknown = null) => render(
 describe('fibre and sugar (ch.98; fibre a target since ch.99)', () => {
   it('shows each dish and the day with the advice, and says it is not a target', () => {
     renderDay(day({ fiberG: 18, sugarG: 62, sugarPct: 12.5, fiberMinG: 28, sugarMaxG: 50, advice: ['more_fiber', 'less_sugar'] }));
-    expect(screen.getByText('Fibre 3.2 g, sugar 12.5 g')).toBeTruthy();
+    expect(document.querySelector('.dish-fiber-sugar')?.textContent).toBe('Fibre 3.2 g, sugar 12.5 g');
     expect(screen.getByText('Fibre 18 g (advice: at least 28 g). Sugar 62 g (advice: below 50 g).')).toBeTruthy();
     const advice = screen.getByText(/Less fibre than advised\./).textContent ?? '';
     expect(advice).toContain('More sugar than advised.');
@@ -66,7 +66,7 @@ describe('fibre and sugar (ch.98; fibre a target since ch.99)', () => {
   it('is in Vietnamese when the page is', () => {
     act(() => setLang('vi'));
     renderDay(day({ fiberG: 18, sugarG: 40, sugarPct: 8, fiberMinG: 28, sugarMaxG: 50, advice: ['more_fiber'] }));
-    expect(screen.getByText('Chất xơ 3,2 g, đường 12,5 g')).toBeTruthy();
+    expect(document.querySelector('.dish-fiber-sugar')?.textContent).toBe('Chất xơ 3,2 g, đường 12,5 g');
     expect(screen.getByText(/Ít chất xơ hơn lời khuyên\./)).toBeTruthy();
   });
 

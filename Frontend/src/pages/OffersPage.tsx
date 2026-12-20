@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { sponsoredApi } from '../api/endpoints';
 import { num, t } from '../i18n';
 import { PageTitle } from '../pageTitle';
-import { SponsoredCard } from '../sponsored';
+import { SampleNote, SponsoredCard } from '../sponsored';
 import { ErrorBox } from '../ui';
 
 /** Ch.138 (U10): offers from sponsors for Premium accounts, who never see sponsored products inside a plan. */
@@ -33,9 +33,10 @@ export function OffersPage() {
       {data?.status === 'shown' && (
         <>
           {data.items.length === 0 && <p>{t('No offer suits your profile right now.')}</p>}
-          <ul className="report-list" data-offers-status="shown">
+          <ul className="report-list offers-list" data-offers-status="shown">
             {data.items.map((item) => <SponsoredCard key={item.productId} item={item} placement="offers" page="offers" />)}
           </ul>
+          <SampleNote items={data.items} />
           {data.leftOut > 0 && (
             <p className="muted small">{t('{n} products were left out by the allergy, health-condition and upper-limit checks.', { n: num(data.leftOut) })}</p>
           )}

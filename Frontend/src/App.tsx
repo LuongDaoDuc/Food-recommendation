@@ -159,6 +159,10 @@ function Layout() {
   useFocusOnNavigation(main);
   return (
     <>
+      {/* Ch.148: keyboard users skip the menu; hidden until it has focus. */}
+      <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>
+        {t('Skip to content')}
+      </a>
       <header className="topbar">
         <NavLink to="/" className="brand">
           {/* A nutrition-label panel: heavy rule under the title, then rows. */}
@@ -224,7 +228,7 @@ function Layout() {
       <SessionNotices />
       {leaveError && <div className="banner warn" role="alert">{leaveError}</div>}
       {role === 'guest' && <GuestBanner />}
-      <main ref={main} tabIndex={-1}>
+      <main id="main" ref={main} tabIndex={-1}>
         {/* Reset on navigation: a failed chunk on one page does not stick to the next. */}
         <ChunkErrorBoundary resetKey={pathname}>
           <Suspense fallback={<p className="muted" role="status">{t('Loading page…')}</p>}>
@@ -234,11 +238,14 @@ function Layout() {
       </main>
       <footer className="site-footer">
         <p>
-          {t('Estimates for healthy adults aged 18–45, not medical advice.')}{' '}
+          {/* Ch.148 (round 2): the advice to people who eat by the plans is not shown to an Admin. */}
+          {role !== 'admin' && <>{t('Estimates for healthy adults aged 18–45, not medical advice.')}{' '}</>}
           <Link to="/methods" onMouseEnter={() => void MethodsPage.preload().catch(() => {})}>
             {t('How the numbers are calculated')}</Link>
-          <Link to="/conditions" onMouseEnter={() => void ConditionsPage.preload().catch(() => {})}>
-            {t('Eating with a health condition')}</Link>
+          {role !== 'admin' && (
+            <Link to="/conditions" onMouseEnter={() => void ConditionsPage.preload().catch(() => {})}>
+              {t('Eating with a health condition')}</Link>
+          )}
           <Link to="/privacy" onMouseEnter={() => void PrivacyPage.preload().catch(() => {})}>
             {t('Your data and privacy')}</Link>
           {/* Ch.147 */}

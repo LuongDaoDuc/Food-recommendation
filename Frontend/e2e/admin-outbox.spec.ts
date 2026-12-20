@@ -125,8 +125,10 @@ test('Liên kết mới xác minh được tài khoản rồi đăng nhập', as
 
 test('Nhật ký audit của Admin có admin.email_resent', async () => {
   await admin.reload();
+  // Ch.148: folded on /admin; the event is shown in words, its code in the cell's title.
+  await admin.locator('[data-audit-fold] summary').click();
   await admin.getByPlaceholder(/event type prefix/).fill('admin.email');
-  await expect(admin.locator('table.table code', { hasText: 'admin.email_resent' }).first()).toBeVisible();
+  await expect(admin.locator('table.table td[title="admin.email_resent"]').first()).toBeVisible();
   expect(issues.pageErrors).toEqual([]);
   expect(issues.serverErrors).toEqual([]);
 });

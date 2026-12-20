@@ -8,7 +8,7 @@ import { Pager, usePage } from '../paging';
 import { useStepUp } from '../stepUp';
 import { dateTime, ErrorBox } from '../ui';
 import { REPORT_CATEGORY_TEXT, REPORT_STATUS_TEXT } from './RecipeReport';
-import { AdminSubNav } from './AdminMoneyNav';
+import { AdminBack, AdminSubNav } from './AdminMoneyNav';
 
 const STATUS_TABS: ReportStatus[] = ['open', 'resolved', 'dismissed'];
 const TAB_TEXT: Record<ReportStatus, string> = { open: 'Waiting', resolved: 'Resolved', dismissed: 'No error found' };
@@ -28,7 +28,7 @@ export function AdminReportsPage() {
   };
   return (
     <section>
-      <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
+      <AdminBack />
       <PageTitle>{t('Recipe reports')}</PageTitle>
       <AdminSubNav group="operations" />
       <p className="muted">

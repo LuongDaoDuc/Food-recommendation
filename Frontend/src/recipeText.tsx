@@ -11,6 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ReactNode } from 'react';
 import { RecipeTranslation, recipeApi } from './api/endpoints';
 import { scaledAmount } from './amounts';
+import { tidyRecipeName } from './recipeName';
 import { t, useLang } from './i18n';
 
 /** While a translation is being made, ask again this often, at most this many times. */
@@ -43,6 +44,8 @@ export function recipeText(translation: RecipeTranslation | undefined): RecipeTe
   for (const s of [content.name, content.description, ...content.ingredients, ...content.steps]) {
     if (s && s.vi) texts.set(s.en, s.vi);
   }
+  // Ch.148: names reach the pages tidied (recipeName.ts); look them up either way.
+  if (content.name?.vi) texts.set(tidyRecipeName(content.name.en), content.name.vi);
   const lines = new Map((content.ingredientLines ?? []).map((l) => [l.en, l]));
   return {
     status: 'ready',

@@ -135,7 +135,8 @@ test('Free bật gợi ý: tối đa 3 sản phẩm có nhãn, lý do theo thự
   const first = items.first();
   await expect(first.locator('.pill')).toHaveText('Sponsored');
   await expect(first).toContainText("The plan's estimate is below this need on at least one day.");
-  await expect(first).toContainText('Sample product made for this project; not a real brand or offer.');
+  await expect(first.locator('[data-sample]')).toHaveText('Sample');
+  await expect(block.locator('[data-sample-note]')).toContainText('were made for this project');
   await first.getByRole('button', { name: 'Details' }).click();
   await expect(first.locator('[data-sponsored-details]')).toBeVisible();
   await expect(first.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true');

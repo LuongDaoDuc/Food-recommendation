@@ -4,7 +4,7 @@
  * its food restrictions. Uses one guest session, deleted afterwards.
  */
 import { BrowserContext, expect, Locator, Page, test } from '@playwright/test';
-import { Facts, fixture, newIssues, RUN, shot, watch } from './support';
+import { Facts, fillBody, fixture, newIssues, RUN, shot, watch } from './support';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -98,6 +98,7 @@ test('Thực đơn thật: ảnh đúng với dữ liệu API, ảnh minh họa 
   await page.getByRole('button', { name: /Try without an account/ }).click();
   await expect(page).toHaveURL(/\/meal-plans$/);
   guestId = (await page.evaluate(() => localStorage.getItem('frs_guest_token')))!.split('.')[0];
+  await fillBody(page);
   const photosLoaded = page.waitForResponse((r) => r.url().endsWith('/photos') && r.status() === 200);
   await page.getByRole('button', { name: 'Create meal plan' }).click();
   await expect(page).toHaveURL(/\/meal-plans\/[0-9a-f-]{36}$/);
@@ -286,6 +287,8 @@ test('Chọn nhiều nước (ch.83): mỗi nước đều có món, số món h
   await page.getByRole('button', { name: 'Mediterranean', exact: true }).click();
   await expect(page.getByText('It is not the Mediterranean diet.')).toHaveCount(0);
 
+  // Ch.148: body metrics start empty after a reload.
+  await fillBody(page);
   const photos = page.waitForResponse((r) => r.url().endsWith('/photos') && r.status() === 200);
   await page.getByRole('button', { name: 'Create meal plan' }).click();
   await expect(page).toHaveURL(/\/meal-plans\/[0-9a-f-]{36}$/);

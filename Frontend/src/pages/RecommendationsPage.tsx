@@ -36,8 +36,18 @@ export function CalorieTargetNote({ requested, target }: { requested: boolean; t
   }
   return (
     <p className="muted small" data-calorie-target={target}>
-      {t('Ranked closer to your target of {kcal} per meal (one third of your daily target).', { kcal: kcal(target) })}
+      {t('Ranked closer to {kcal} per meal: one third of your daily target, since these recipes are not tied to one meal. A meal plan splits the day by meal instead (breakfast 25%, lunch 40%, dinner 35% with 3 meals).', { kcal: kcal(target) })}
     </p>
+  );
+}
+
+function RecipeSkeletons() {
+  return (
+    <div className="recipes" aria-hidden="true" data-skeleton>
+      {Array.from({ length: 6 }, (_, i) => (
+        <div key={i} className="recipe-skeleton"><span /><span /><span /></div>
+      ))}
+    </div>
   );
 }
 
@@ -52,12 +62,19 @@ function UserRecommendations() {
     <>
       <div className="row">
         <CategorySelect value={category} onChange={setCategory} />
-        <label className="inline">
-          <input type="checkbox" checked={calorieAware} onChange={(e) => setCalorieAware(e.target.checked)} />
-          {t('Prefer recipes close to the per-meal calorie target (requires a health profile)')}
-        </label>
+        {/* Ch.148: a short label; what it needs is said under it. */}
+        <div>
+          <label className="inline">
+            <input type="checkbox" checked={calorieAware} onChange={(e) => setCalorieAware(e.target.checked)}
+              aria-describedby="calorie-aware-hint" />
+            {t('Close to my per-meal calorie target')}
+          </label>
+          <small id="calorie-aware-hint" className="muted field-hint">{t('Uses your health profile.')}</small>
+        </div>
       </div>
       {query.isFetching && <p className="muted" role="status">{t('Computing recommendations…')}</p>}
+      {/* Ch.148: the shape of the list while the first answer is computed. */}
+      {query.isFetching && !query.data && <RecipeSkeletons />}
       <ErrorBox error={query.error} />
       {query.data && (
         <>

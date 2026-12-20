@@ -96,3 +96,14 @@ export async function shot(page: Page, name: string) {
 }
 
 export const ms = (t0: number) => Math.round(performance.now() - t0);
+
+/**
+ * Ch.148: the health form starts empty (no example body). Types the body the
+ * tests used to get by default, so their expected numbers stay the same.
+ */
+export async function fillBody(page: Page, weightKg = '55'): Promise<void> {
+  await page.getByLabel('Gender').selectOption('female');
+  await page.getByLabel('Age (18–45)').fill('28');
+  await page.getByLabel('Height (cm, 120–230)').fill('160');
+  await page.getByLabel(/^Weight/).fill(weightKg);
+}

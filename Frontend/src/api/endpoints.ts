@@ -103,6 +103,19 @@ export interface MicronutrientTargets {
   notes: string[];
 }
 
+/**
+ * Ch.148: the health form before it is complete. Gender and body metrics start
+ * empty ('' / null), so a profile is never saved with example numbers; the
+ * form's required fields stop it until each one is filled.
+ */
+export type HealthDraft = Omit<HealthInput, 'age' | 'heightCm' | 'weightKg'> & {
+  age: number | null; heightCm: number | null; weightKg: number | null;
+};
+
+/** A draft whose required fields are filled, as the API takes it. */
+export const isCompleteHealth = (h: HealthDraft): h is HealthInput =>
+  h.gender !== '' && h.age !== null && h.heightCm !== null && h.weightKg !== null;
+
 export type HealthProfile = HealthInput & HealthMetrics & { updatedAt: string };
 
 /** A stand-in photo for a recipe without its own. It shows something else: always label it. */

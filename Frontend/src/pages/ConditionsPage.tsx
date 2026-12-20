@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router';
 import { ConditionBox, ConditionEffect, CONDITIONS, generalNotes, NOT_MEDICAL } from '../conditions';
 import { t } from '../i18n';
 import { PageTitle } from '../pageTitle';
-import { label } from '../ui';
+import { BackToContents, label } from '../ui';
 
 const GROUPS: Array<{ effect: ConditionEffect; title: string; text: string }> = [
   { effect: 'targets', title: 'Plans use stricter targets', text: 'When you choose one of these, every day of a new meal plan is checked against other limits. Some foods are left out too.' },
@@ -29,7 +29,7 @@ export function ConditionsPage() {
         {t('For each condition: what our meal plans do, foods the sources advise, and foods to limit. Every box links to its sources.')}
       </p>
       <p className="warn">{t(NOT_MEDICAL)}</p>
-      <nav aria-label={t('Contents')} className="conditions-toc">
+      <nav aria-label={t('Contents')} className="conditions-toc" id="contents">
         {GROUPS.map((group) => (
           <div key={group.effect}>
             <p>{t(group.title)}</p>
@@ -41,6 +41,7 @@ export function ConditionsPage() {
           </div>
         ))}
       </nav>
+      <BackToContents target="contents" />
       {GROUPS.map((group) => (
         <section key={group.effect} className="condition-group">
           <h2>{t(group.title)}</h2>

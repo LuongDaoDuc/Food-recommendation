@@ -4,12 +4,12 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { Link } from 'react-router';
 import { DishPhoto, MyRecipeItem, myRecipesApi, RecipeMark, recipeApi } from '../api/endpoints';
 import { DishThumb } from '../dishThumb';
-import { num, t } from '../i18n';
+import { t } from '../i18n';
 import { PageTitle } from '../pageTitle';
 import { Pager, usePage } from '../paging';
 import { RecipeSections } from '../recipeSections';
 import { useRecipeNames } from '../recipeText';
-import { dateText, ErrorBox, kcal, label } from '../ui';
+import { dateText, durationText, ErrorBox, kcal, label } from '../ui';
 
 const day = (iso: string) => dateText(iso.slice(0, 10));
 
@@ -65,7 +65,7 @@ function MarkedList({ kind, empty }: { kind: RecipeMark; empty: ReactNode }) {
               <Row key={item.recipeId} id={item.recipeId} name={item.recipeName} vi={vi} photo={item} note={item.note}
                 facts={<>
                   {item.calories !== null && <span className="kcal">{kcal(item.calories)}</span>}
-                  {item.minutes !== null && <span>{num(item.minutes)} {t('min')}</span>}
+                  {item.minutes !== null && <span>{durationText(item.minutes)}</span>}
                   {item.category && <span>{label(item.category)}</span>}
                   {item.rating !== null && <span>{t(item.rating === 1 ? 'You rated it {n} star' : 'You rated it {n} stars', { n: item.rating })}</span>}
                   <span>{kind === 'favourite' ? t('Saved {date}', { date: day(item.since) }) : t('Since {date}', { date: day(item.since) })}</span>

@@ -4,6 +4,7 @@ import { t } from '../i18n';
 import { TopicBody } from '../info';
 import { citedSources, DISCLAIMER, SOURCES, TOPICS } from '../methods';
 import { PageTitle } from '../pageTitle';
+import { BackToContents } from '../ui';
 
 /**
  * Every formula behind the health numbers, with its limits and sources (ch.97).
@@ -22,11 +23,12 @@ export function MethodsPage() {
         {t('Your calorie and nutrient targets come from your body metrics, activity level and goal, using the published formulas and recommendations below. Our own choices and the limits of each number are marked.')}
       </p>
       <p className="warn">{t(DISCLAIMER)}</p>
-      <nav aria-label={t('Contents')} className="methods-toc">
+      <nav aria-label={t('Contents')} className="methods-toc" id="contents">
         <ul>
           {TOPICS.map((topic) => <li key={topic.id}><a href={`#${topic.id}`}>{t(topic.title)}</a></li>)}
         </ul>
       </nav>
+      <BackToContents target="contents" />
       {TOPICS.map((topic) => (
         <article key={topic.id} id={topic.id} className="card method">
           <h2>{t(topic.title)}</h2>

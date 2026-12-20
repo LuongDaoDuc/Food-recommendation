@@ -1,4 +1,4 @@
-import { ReactNode, useId } from 'react';
+import { ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { errorText } from './errors';
 import { locale, num, t } from './i18n';
 
@@ -135,6 +135,12 @@ export const dateText = (date: string): string => {
   });
 };
 
+/** Ch.148: a calendar date without the year ("20 Dec"), for rows of one plan. */
+export const dayMonthText = (date: string): string => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString(locale('date'), { day: 'numeric', month: 'short', timeZone: 'UTC' });
+};
+
 /** Ch.124: the name of a meal plan, or its first day; `full` keeps the date next to a name. */
 export const planTitle = (plan: { name?: string | null; startDate: string }, full = false): string => {
   const from = t('From {date}', { date: dateText(plan.startDate) });
@@ -153,9 +159,81 @@ export const todayIso = (): string => {
 export const signedPct = (value: number): string =>
   `${value > 0 ? '+' : value < 0 ? '−' : ''}${num(Math.abs(value), 1)}%`;
 
+/** Ch.148: one style for every moment shown: "20 Dec 2026, 23:57" (no seconds). */
 export const dateTime = (iso: string | null | undefined): string =>
-  iso ? new Date(iso).toLocaleString(locale('date')) : '—';
+  iso ? new Date(iso).toLocaleString(locale('date'), {
+    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }) : '—';
+
+/** Ch.148: cooking time as people say it: "45 min", "1 h 30 min", "23 h". */
+export const durationText = (minutes: number | null | undefined): string => {
+  if (minutes === null || minutes === undefined) return '—';
+  if (minutes < 60) return `${num(minutes)} ${t('min')}`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 || h >= 10 ? `${num(Math.round(minutes / 60))} h` : `${num(h)} h ${num(m)} ${t('min')}`;
+};
 
 /** Ch.147: the day of a moment, without the time ("19 Jan 2027"), for the end of a Premium period. */
 export const dayOfTime = (iso: string | null | undefined): string =>
   iso ? new Date(iso).toLocaleDateString(locale('date'), { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+
+/**
+ * Ch.148: a destructive button that asks in place ("Delete this meal plan?
+ * Delete / Cancel") instead of the browser's confirm(). Focus moves to the
+ * confirming button; Escape or Cancel goes back.
+ */
+export function ConfirmButton({ children, question, confirmLabel, onConfirm, disabled = false }: {
+  children: ReactNode; question: string; confirmLabel: string; onConfirm: () => void; disabled?: boolean;
+}) {
+  const [asking, setAsking] = useState(false);
+  const yes = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const back = useRef(false);
+  useEffect(() => {
+    if (asking) yes.current?.focus();
+    else if (back.current) { back.current = false; opener.current?.focus(); }
+  }, [asking]);
+  const cancel = () => { back.current = true; setAsking(false); };
+  if (!asking) {
+    return (
+      <button ref={opener} type="button" className="link danger" disabled={disabled} onClick={() => setAsking(true)}>
+        {children}
+      </button>
+    );
+  }
+  return (
+    <span className="confirm-inline" role="group" aria-label={question}
+      onKeyDown={(e) => { if (e.key === 'Escape') cancel(); }}>
+      <span>{question}</span>
+      <button ref={yes} type="button" className="link danger" onClick={() => { setAsking(false); onConfirm(); }}>
+        {confirmLabel}
+      </button>
+      <button type="button" className="link" onClick={cancel}>{t('Cancel')}</button>
+    </span>
+  );
+}
+
+/**
+ * Ch.148: on a long page (/methods, /conditions), a link back to its contents
+ * once the contents are out of sight. `target` is the id of the contents nav.
+ */
+export function BackToContents({ target }: { target: string }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const nav = document.getElementById(target);
+    if (!nav || typeof IntersectionObserver === 'undefined') return;
+    const watch = new IntersectionObserver(([entry]) => setShown(!entry.isIntersecting && entry.boundingClientRect.top < 0));
+    watch.observe(nav);
+    return () => watch.disconnect();
+  }, [target]);
+  if (!shown) return null;
+  return (
+    <a className="back-to-contents" href={`#${target}`} onClick={(e) => {
+      e.preventDefault();
+      const nav = document.getElementById(target);
+      nav?.scrollIntoView();
+      nav?.querySelector('a')?.focus();
+    }}>{t('Back to contents')}</a>
+  );
+}

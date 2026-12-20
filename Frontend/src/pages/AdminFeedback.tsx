@@ -1,11 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router';
 import { adminApi } from '../api/endpoints';
 import { num, t } from '../i18n';
 import { PageTitle } from '../pageTitle';
 import { reasonText } from '../planFeedback';
 import { ErrorBox } from '../ui';
-import { AdminSubNav } from './AdminMoneyNav';
+import { AdminBack, AdminSubNav } from './AdminMoneyNav';
 
 const shown = (count: number | null) => (count === null ? <span className="muted">{t('Hidden')}</span> : num(count));
 const share = (count: number | null, total: number | null) =>
@@ -17,7 +16,7 @@ export function AdminFeedbackPage() {
   const data = overview.data;
   return (
     <section>
-      <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
+      <AdminBack />
       <PageTitle>{t('Meal plan feedback')}</PageTitle>
       <AdminSubNav group="operations" />
       <ErrorBox error={overview.error} />

@@ -5,7 +5,7 @@
  * and the search by ingredients.
  */
 import { BrowserContext, expect, Page, test } from '@playwright/test';
-import { Facts, fixture, newIssues, RUN, userEmail, watch } from './support';
+import { Facts, fillBody, fixture, newIssues, RUN, userEmail, watch } from './support';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -44,6 +44,7 @@ test('home: checklist first, then the plan of today', async () => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Getting started' })).toBeVisible();
   await page.goto('/profile');
+  await fillBody(page);
   await page.getByRole('button', { name: 'Save profile' }).click();
   await expect(page.getByRole('heading', { name: /^Current targets/ })).toBeVisible();
   await page.goto('/meal-plans');

@@ -21,7 +21,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Browser, expect, Page, test } from '@playwright/test';
-import { adminEmail, Facts, fixture, newIssues, RUN, userEmail, watch } from './support';
+import { adminEmail, Facts, fillBody, fixture, newIssues, RUN, userEmail, watch } from './support';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -114,7 +114,8 @@ function auditInPage(): Audit {
   };
 }
 
-async function measure(page: Page, name: string, ready: (p: Page) => Promise<void>, photograph = true) {
+/** `photograph`: 'masked' (ch.148, Admin pages) hides every element that shows an e-mail address. */
+async function measure(page: Page, name: string, ready: (p: Page) => Promise<void>, photograph: boolean | 'masked' = true) {
   results[name] = {} as Record<ViewportName, Audit>;
   for (const vp of Object.keys(VIEWPORTS) as ViewportName[]) {
     await page.setViewportSize(VIEWPORTS[vp]);
@@ -128,7 +129,9 @@ async function measure(page: Page, name: string, ready: (p: Page) => Promise<voi
       await page.evaluate(async () => {
         await Promise.all([...document.images].map((img) => { img.loading = 'eager'; return img.decode().catch(() => undefined); }));
       });
-      await page.screenshot({ path: join(dir, `ch44_${TAG}_${name}_${vp}.png`), fullPage: true });
+      const mask = photograph === 'masked'
+        ? [page.locator('td, li, p, dd, span, a, option').filter({ hasText: /\S+@\S+\.\S+/ })] : [];
+      await page.screenshot({ path: join(dir, `ch44_${TAG}_${name}_${vp}.png`), fullPage: true, mask });
     }
   }
 }
@@ -208,6 +211,7 @@ test('user pages', async ({ browser }) => {
   await page.goto('/profile');
   await measure(page, 'profile', async (p) => { await expect(p.locator('input[type=number]').first()).toBeVisible(); });
   // A plan needs a saved health profile (ch.84).
+  await fillBody(page);
   await page.getByRole('button', { name: 'Save profile' }).click();
   await expect(page.getByRole('heading', { name: /^Current targets/ })).toBeVisible();
   await page.goto('/meal-plans');
@@ -241,6 +245,7 @@ test('premium pages (ch.146): 14-day plan and offers', async ({ browser }) => {
   fixture('premium', email);
   const page = await signIn(browser, email, pw);
   await spa(page, '/profile');
+  await fillBody(page);
   await page.getByRole('button', { name: 'Save profile' }).click();
   await expect(page.getByRole('heading', { name: /^Current targets/ })).toBeVisible();
   await spa(page, '/meal-plans');
@@ -287,17 +292,17 @@ test('premium pages (ch.146): 14-day plan and offers', async ({ browser }) => {
   await page.context().close();
 });
 
-test('admin page (measured, not photographed)', async ({ browser }) => {
+test('admin pages (measured; photographed with e-mail addresses masked, ch.148)', async ({ browser }) => {
   test.setTimeout(180_000);
   const email = adminEmail('layout');
   const pw = fixture<{ password: string }>('admin', email).password;
   const page = await signIn(browser, email, pw);
   await page.goto('/admin');
-  await measure(page, 'admin', async (p) => { await expect(p.locator('.tile').first()).toBeVisible(); }, false);
+  await measure(page, 'admin', async (p) => { await expect(p.locator('.tile').first()).toBeVisible(); }, 'masked');
   // Ch.146: every Admin page behind the four-group menu of ch.145.
   for (const path of ['reports', 'support', 'health', 'plan-feedback', 'activity', 'announcements', 'plans', 'sponsored', 'revenue']) {
     await spa(page, `/admin/${path}`);
-    await measure(page, `admin_${path.replace('-', '_')}`, async (p) => { await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); }, false);
+    await measure(page, `admin_${path.replace('-', '_')}`, async (p) => { await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); }, 'masked');
   }
   await page.context().close();
 });

@@ -6,7 +6,7 @@
  */
 import { BrowserContext, expect, Page, test } from '@playwright/test';
 import {
-  adminEmail, confirmStepUp, Facts, fixture, ms, newIssues, password, PageIssues, RUN, shot, userEmail,
+  adminEmail, confirmStepUp, Facts, fillBody, fixture, ms, newIssues, password, PageIssues, RUN, shot, userEmail,
   verificationToken, watch,
 } from './support';
 
@@ -88,6 +88,7 @@ test('Guest: bắt đầu dùng thử từ trang chủ', async () => {
 });
 
 test('Guest: lập thực đơn 3 ngày từ form chỉ số cơ thể', async () => {
+  await fillBody(page);
   const t0 = performance.now();
   await page.getByRole('button', { name: 'Create meal plan' }).click();
   await expect(page).toHaveURL(/\/meal-plans\/[0-9a-f-]{36}$/);
@@ -238,6 +239,7 @@ test('Tải lại trang: vẫn đăng nhập nhờ refresh qua cookie', async ()
 test('User: lưu hồ sơ sức khỏe rồi lập thực đơn từ hồ sơ', async () => {
   await accountMenu(page, 'Profile');
   await expect(page.getByText('No profile yet.')).toBeVisible();
+  await fillBody(page);
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Preview (not saved)' })).toBeVisible();
   await page.getByRole('button', { name: 'Save profile' }).click();
@@ -416,8 +418,10 @@ test('Admin: đăng nhập vào trang Quản trị, tìm User', async ({ browser
   await expect(a.getByRole('dialog')).toHaveCount(0);
   facts.set('stepUpCallsAfterEnable', stepUpCalls);
   expect(stepUpCalls).toBe(2); // one wrong, one right
-  await expect(a.locator('table.table code').first()).toBeVisible();
-  facts.set('adminAuditShown', [...new Set(await a.locator('table.table code').allTextContents())].sort());
+  // Ch.148: the event is shown in words; its code is the cell's title.
+  const events = a.locator('table.audit-table tbody td:nth-child(2)[title]');
+  await expect(events.first()).toBeVisible();
+  facts.set('adminAuditShown', [...new Set(await events.evaluateAll((cells) => cells.map((c) => c.getAttribute('title') ?? '')))].sort());
   await ctx.close();
 });
 

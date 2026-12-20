@@ -20,7 +20,7 @@ const show = (requested: boolean, target: number | null) =>
 describe('CalorieTargetNote (ch.58 #2)', () => {
   it('names the per-meal target the list was ranked for', () => {
     const { container } = show(true, 633);
-    expect(screen.getByText(/Ranked closer to your target of 633 kcal per meal/)).toBeTruthy();
+    expect(screen.getByText(/Ranked closer to 633 kcal per meal/)).toBeTruthy();
     expect(container.querySelector('[data-calorie-target="633"]')).not.toBeNull();
   });
 

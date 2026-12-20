@@ -7,7 +7,7 @@
  *   UI_NO_ML=1 UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-session --no-deps
  */
 import { BrowserContext, expect, Page, test } from '@playwright/test';
-import { Facts, fixture, newIssues, RUN, userEmail, watch } from './support';
+import { Facts, fillBody, fixture, newIssues, RUN, userEmail, watch } from './support';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -62,6 +62,7 @@ test.afterAll(async () => {
 test('a form of account A is not saved to account B, signed in from another tab', async () => {
   await signIn(tab1, A);
   await accountMenu(tab1, 'Profile');
+  await fillBody(tab1);
   const weight = tab1.getByLabel(/^Weight/);
   await weight.fill('77');
 

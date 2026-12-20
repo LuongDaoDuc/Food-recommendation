@@ -1,3 +1,4 @@
+import { CookingModeButton } from '../cookingMode';
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
@@ -12,7 +13,7 @@ import { EstimatedMicronutrients } from '../recipeMicronutrients';
 import { pageFrom } from '../paging';
 import { RecipeMarkButtons, RecipeNote } from '../recipeMarks';
 import { RecipeSections } from '../recipeSections';
-import { ErrorBox, kcal, label, servingsText } from '../ui';
+import { durationText, ErrorBox, kcal, label, servingsText } from '../ui';
 import { PantrySearch } from './PantrySearch';
 
 /** Food.com photo, loaded lazily; renders nothing without a URL or after a load error. */
@@ -96,9 +97,10 @@ function RecipeMeta({ recipe, yieldText }: { recipe: RecipeSummary; yieldText?: 
   return (
     <p className="meta">
       <span className="kcal">{kcal(recipe.calories)}</span>
-      <span>{recipe.minutes ?? '—'} {t('min')}</span>
+      <span>{durationText(recipe.minutes)}</span>
       {servings && <span>{servings}{yieldText ? ` (${yieldText})` : ''}</span>}
-      <span>{label(recipe.category)}</span>
+      {/* Ch.148: "Other" tells nothing; only a real category is shown. */}
+      {recipe.category !== 'other' && <span>{label(recipe.category)}</span>}
       <span>{ratingsText(recipe.ratingsCount)}</span>
     </p>
   );
@@ -254,7 +256,7 @@ export function NutritionTable({ recipe }: { recipe: RecipeDetail }) {
           data-pdv-source={recipe.catalogue === 'foodcom_kaggle' ? 'calculated' : 'foodcom'}>
           {t('Grams per serving as published by Food.com.')}{' '}
           {recipe.catalogue === 'foodcom_kaggle'
-            ? t('The % Daily Value column is calculated from these grams, rounded, using the pre-2016 US FDA values: protein 50 g, carbohydrate 300 g, fat 65 g, saturated fat 20 g, sodium 2,400 mg. The FDA had no value for sugar. Sugar 25.28 g is estimated by comparing two Food.com datasets.')
+            ? t('The % Daily Value column is calculated from these grams, rounded, using the pre-2016 US FDA values: protein 50 g, carbohydrate 300 g, fat 65 g, saturated fat 20 g, sodium 2,400 mg. The FDA had no value for sugar, so its 100% here is 25.28 g, a reference estimated by comparing two Food.com datasets (not the sugar in this recipe).')
             : t('The % Daily Value column is also from Food.com, rounded.')}{' '}
           {t('There are no nutrition figures per ingredient.')}
         </p>
@@ -451,7 +453,11 @@ export function RecipeDetailPage() {
       <div className="recipe-body">
         <div className="recipe-main">
           <IngredientList recipe={r} text={text} />
-          <h2>{t('Steps')}</h2>
+          <div className="steps-head">
+            <h2>{t('Steps')}</h2>
+            {/* Ch.149 (U21) */}
+            <CookingModeButton recipe={r} name={text.text(r.name) ?? r.name} text={text} servings={planPlace?.servings ?? null} />
+          </div>
           {r.steps.length > 0
             ? <ol className="steps">{r.steps.map((s, index) => <li key={index}><Shown en={s} vi={text.text(s)} /></li>)}</ol>
             : <p className="muted">{t('This recipe has no step-by-step instructions.')}</p>}

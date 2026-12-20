@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../api/client';
-import { HealthInput, Preferences, profileApi } from '../api/endpoints';
+import { HealthDraft, HealthInput, Preferences, profileApi } from '../api/endpoints';
 import { DEFAULT_HEALTH, EMPTY_PREFERENCES, HealthFields, PreferencesFields } from '../forms';
 import { Link } from 'react-router';
 import { MetricsView } from '../healthSummary';
 import { t } from '../i18n';
 import { PageTitle } from '../pageTitle';
-import { ErrorBox, Field, label } from '../ui';
+import { ErrorBox, label } from '../ui';
 
-const sameHealth = (a: HealthInput, b: HealthInput) =>
+const sameHealth = (a: HealthDraft, b: HealthInput) =>
   a.gender === b.gender && a.age === b.age && a.heightCm === b.heightCm && a.weightKg === b.weightKg
   && a.activityLevel === b.activityLevel && a.goal === b.goal
   && [...(a.conditions ?? [])].sort().join() === [...(b.conditions ?? [])].sort().join()
@@ -19,7 +19,7 @@ function HealthSection() {
   const queryClient = useQueryClient();
   const stored = useQuery({ queryKey: ['health-profile'], queryFn: profileApi.getHealth, retry: false });
   const missing = stored.error instanceof ApiError && stored.error.status === 404;
-  const [form, setForm] = useState<HealthInput>(DEFAULT_HEALTH);
+  const [form, setForm] = useState<HealthDraft>(DEFAULT_HEALTH);
   useEffect(() => {
     if (stored.data) {
       const { gender, age, heightCm, weightKg, activityLevel, goal, conditions, potassiumLimitMg } = stored.data;
@@ -27,9 +27,9 @@ function HealthSection() {
     }
   }, [stored.data]);
   // Each action clears the other's result, so an old one is never shown next to the new one (L12).
-  const preview = useMutation({ mutationFn: () => profileApi.calculate(form), onMutate: (): void => save.reset() });
+  const preview = useMutation({ mutationFn: () => profileApi.calculate(form as HealthInput), onMutate: (): void => save.reset() });
   const save = useMutation({
-    mutationFn: () => profileApi.putHealth(form),
+    mutationFn: () => profileApi.putHealth(form as HealthInput),
     onMutate: (): void => preview.reset(),
     onSuccess: (data) => queryClient.setQueryData(['health-profile'], data),
   });
@@ -76,7 +76,7 @@ function HealthSection() {
             {preview.data && (
               <div className="profile-block">
                 <h3>{t('Preview (not saved)')}</h3>
-                <MetricsView m={preview.data} input={form} />
+                <MetricsView m={preview.data} input={form as HealthInput} />
               </div>
             )}
             {stored.data && (
@@ -99,16 +99,15 @@ function PreferencesSection() {
   const queryClient = useQueryClient();
   const profile = useQuery({ queryKey: ['profile'], queryFn: profileApi.get });
   const [prefs, setPrefs] = useState<Required<Preferences> | null>(null);
-  const [displayName, setDisplayName] = useState('');
   useEffect(() => {
     if (profile.data) {
-      const { dietaryFlags, cuisines, favoriteIngredients, excludedIngredients, maxCookMinutes, bloodType, displayName: name } = profile.data;
+      const { dietaryFlags, cuisines, favoriteIngredients, excludedIngredients, maxCookMinutes, bloodType } = profile.data;
       setPrefs({ dietaryFlags, cuisines, favoriteIngredients, excludedIngredients, maxCookMinutes, bloodType: bloodType ?? null });
-      setDisplayName(name ?? '');
     }
   }, [profile.data]);
   const save = useMutation({
-    mutationFn: () => profileApi.put({ ...(prefs ?? EMPTY_PREFERENCES), displayName: displayName.trim() || null }),
+    // Ch.148 (round 2): the name is set on the Account page; it is sent back unchanged here.
+    mutationFn: () => profileApi.put({ ...(prefs ?? EMPTY_PREFERENCES), displayName: profile.data?.displayName ?? null }),
     onSuccess: (data) => {
       queryClient.setQueryData(['profile'], data);
       void queryClient.invalidateQueries({ queryKey: ['recommendations'] });
@@ -118,9 +117,6 @@ function PreferencesSection() {
   return (
     <form className="card" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
       <h2>{t('Preferences')}</h2>
-      <Field label={t('Display name')}>
-        <input maxLength={80} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-      </Field>
       {/* key: remount when the server copy arrives so the text inputs pick it up */}
       <PreferencesFields key={profile.data?.updatedAt ?? 'new'} value={prefs} onChange={setPrefs} />
       <ErrorBox error={save.error} />

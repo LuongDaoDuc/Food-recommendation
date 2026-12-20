@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { setSession } from '../api/client';
 import { flash } from '../flash';
-import { authApi } from '../api/endpoints';
+import { authApi, profileApi } from '../api/endpoints';
 import { PageTitle } from '../pageTitle';
 import { t } from '../i18n';
 import { passwordHint, PasswordField } from '../passwordField';
@@ -40,6 +40,7 @@ export function AccountPage() {
             <span className="avatar large" aria-hidden="true">{initialOf(me.data.email)}</span>
             <div>
               <p className="account-email">{me.data.email}</p>
+              {!admin && <DisplayName />}
               <p className="account-facts">
                 <span>{label(me.data.role)}</span>
                 <span className={me.data.emailVerified ? 'pill ok' : 'pill warn'}>
@@ -50,12 +51,26 @@ export function AccountPage() {
           </>
         )}
       </div>
+      {/* Ch.148: a long page on a phone; jump to a part instead of scrolling for it. */}
+      {me.data && (
+        <nav className="account-index" aria-label={t('On this page')}>
+          {!admin && (
+            <>
+              <a href="#service-plan">{t('Plan and payments')}</a>
+              <a href="#sponsored">{t('Sponsored suggestions')}</a>
+              <a href="#your-recipes">{t('Your recipes')}</a>
+              <a href="#health-sharing">{t('Privacy')}</a>
+            </>
+          )}
+          <a href="#security">{t('Sign-in and security')}</a>
+        </nav>
+      )}
       {me.data && !admin && (
         <>
           <p className="account-group">{t('Using the app')}</p>
           <ServicePlanCard />
           <SponsoredSettingsCard />
-          <div className="card">
+          <div className="card" id="your-recipes">
             <h2>{t('Your recipes')}</h2>
             <p>{t('The recipes you rated, saved or do not want suggested are with the other recipes.')}</p>
             <p className="links">
@@ -72,7 +87,7 @@ export function AccountPage() {
       )}
       {me.data && (
         <>
-          <p className="account-group">{t('Sign-in and security')}</p>
+          <p className="account-group" id="security">{t('Sign-in and security')}</p>
           <ChangePassword />
           <Devices />
           {!admin && <DeleteAccount />}
@@ -83,6 +98,38 @@ export function AccountPage() {
 }
 
 /** POST /auth/change-password; every device is signed out, so the login page follows. */
+/**
+ * Ch.148 (round 2): the name belongs with the account, not with food preferences. The profile is saved whole, so
+ * the preferences are sent back as they are.
+ */
+function DisplayName() {
+  const queryClient = useQueryClient();
+  const profile = useQuery({ queryKey: ['profile'], queryFn: profileApi.get });
+  const [name, setName] = useState<string | null>(null);
+  const shown = name ?? profile.data?.displayName ?? '';
+  const save = useMutation({
+    mutationFn: () => {
+      const p = profile.data!;
+      return profileApi.put({
+        dietaryFlags: p.dietaryFlags, cuisines: p.cuisines, favoriteIngredients: p.favoriteIngredients,
+        excludedIngredients: p.excludedIngredients, maxCookMinutes: p.maxCookMinutes, bloodType: p.bloodType ?? null,
+        displayName: shown.trim() || null,
+      });
+    },
+    onSuccess: (data) => { queryClient.setQueryData(['profile'], data); setName(null); },
+  });
+  if (!profile.data) return null;
+  return (
+    <form className="row display-name" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      <input aria-label={t('Display name')} placeholder={t('Display name')} maxLength={80} value={shown}
+        onChange={(e) => { setName(e.target.value); save.reset(); }} />
+      <button type="submit" disabled={save.isPending || shown === (profile.data.displayName ?? '')}>{t('Save name')}</button>
+      {save.isSuccess && <span className="ok small" role="status">{t('Saved.')}</span>}
+      <ErrorBox error={save.error} />
+    </form>
+  );
+}
+
 function ChangePassword() {
   const navigate = useNavigate();
   const [current, setCurrent] = useState('');
@@ -142,7 +189,8 @@ function Devices() {
       <ErrorBox error={sessions.error ?? revoke.error ?? revokeOthers.error} />
       {notice && <p className="ok" role="status">{notice}</p>}
       {sessions.isPending && <p className="muted" role="status">{t('Loading…')}</p>}
-      <table className="table">
+      {/* Ch.148: "stack": one block per device on a phone instead of five columns that scroll. */}
+      <table className="table stack">
         <thead>
           <tr><th>{t('Device')}</th><th>{t('Signed in')}</th><th>{t('Last active')}</th><th>{t('Expires')}</th><th /></tr>
         </thead>
@@ -153,10 +201,10 @@ function Devices() {
                 {s.deviceLabel ?? t('Unknown device')}
                 {s.current && <> <span className="pill ok">{t('This device')}</span></>}
               </td>
-              <td>{dateTime(s.createdAt)}</td>
-              <td>{dateTime(s.lastUsedAt)}</td>
-              <td className="muted">{dateTime(s.expiresAt)}</td>
-              <td>
+              <td data-label={t('Signed in')}>{dateTime(s.createdAt)}</td>
+              <td data-label={t('Last active')}>{dateTime(s.lastUsedAt)}</td>
+              <td className="muted" data-label={t('Expires')}>{dateTime(s.expiresAt)}</td>
+              <td className="stack-action">
                 {!s.current && (
                   <button type="button" className="link danger" disabled={revoke.isPending}
                     onClick={() => revoke.mutate(s.id)} aria-label={t('Sign out {device} ({time})', { device: s.deviceLabel ?? t('device'), time: dateTime(s.createdAt) })}>

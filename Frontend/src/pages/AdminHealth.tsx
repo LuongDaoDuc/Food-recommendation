@@ -1,13 +1,12 @@
 import { FormEvent, ReactNode, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router';
 import { adminApi, AdminHealthView, GroupCount } from '../api/endpoints';
 import { NUTRIENT_NAMES } from '../healthSummary';
 import { num, t } from '../i18n';
 import { PageTitle } from '../pageTitle';
 import { useStepUp } from '../stepUp';
 import { dateText, dateTime, ErrorBox, kcal, label } from '../ui';
-import { AdminSubNav } from './AdminMoneyNav';
+import { AdminBack, AdminSubNav } from './AdminMoneyNav';
 
 const BMI_TEXT: Record<string, string> = {
   Underweight: 'Underweight (BMI below 18.5)',
@@ -42,7 +41,7 @@ export function AdminHealthPage() {
   const data = overview.data;
   return (
     <section>
-      <p className="back"><Link to="/admin">{t('Admin')}</Link></p>
+      <AdminBack />
       <PageTitle>{t('Health overview')}</PageTitle>
       <AdminSubNav group="insights" />
       <ErrorBox error={overview.error} />

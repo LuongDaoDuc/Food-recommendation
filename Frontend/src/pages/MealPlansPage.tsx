@@ -32,6 +32,7 @@ import { pageFrom, Pager, usePage } from '../paging';
 import { dateText, dateTime, ErrorBox, Field, kcal, label, planTitle, rangeText, servingsText, signedPct, todayIso } from '../ui';
 import { DishIngredients } from './DishIngredients';
 import { PlanFeedbackBox } from '../planFeedback';
+import { SponsoredPlanBlock } from '../sponsored';
 import { PlanAllowance, SUBSCRIPTION_KEY, useSubscription } from '../premium';
 import { DescribePanel, PlanTool, PlanToolbar, RebuildNote, RebuildPanel, ReuseNote, ReusePanel, ReuseResult } from './PlanTools';
 import { recipeText, RecipeText, useRecipeNames } from '../recipeText';
@@ -1121,6 +1122,8 @@ function PlanDetail({ id }: { id: string }) {
       ))}
       {/* Ch.134: after the days, once the plan has been looked at. */}
       {isAccount && <PlanFeedbackBox planId={p.id} />}
+      {/* Ch.138: Free accounts that turned it on; the Backend answers "premium"/"off" otherwise and nothing is drawn. */}
+      {role === 'user' && <SponsoredPlanBlock planId={p.id} />}
       {/* Limits stay visible on every plan (principle 2), after the plan itself and without alarm colours. */}
       <div className="plan-notes">
         <h2>{t('Notes')}</h2>

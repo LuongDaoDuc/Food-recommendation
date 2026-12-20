@@ -116,9 +116,10 @@ describe('chapter 46: AccessGuard with @RequireStepUp()', () => {
       .filter((name) => Reflect.getMetadata(STEP_UP_KEY, (AdminController.prototype as never)[name]) === true)
       .sort();
     expect(marked).toEqual([
-      'createDiscountCode', 'disableDiscountCode', 'hideRecipe', 'publishAnnouncement', 'refundPayment', 'resendEmail',
+      'createDiscountCode', 'createSponsor', 'createSponsorCampaign', 'createSponsoredProduct', 'disableDiscountCode',
+      'disableSponsorCampaign', 'hideRecipe', 'publishAnnouncement', 'refundPayment', 'resendEmail',
       'resolveRecipeReport', 'revokeSessions', 'setRole', 'setStatus', 'supportClose', 'supportReply', 'unhideRecipe', 'unlock',
-      'updateServicePlan', 'viewHealth', 'withdrawAnnouncement',
+      'updateServicePlan', 'updateSponsor', 'updateSponsoredProduct', 'viewHealth', 'withdrawAnnouncement',
     ]);
   });
 });

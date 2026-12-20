@@ -9,6 +9,7 @@ import { SupportModule } from '../support/support.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 import { PaymentsModule } from '../payments/payments.module';
+import { SponsoredModule } from '../sponsored/sponsored.module';
 import { AdminController } from './admin.controller';
 import { AdminActivityService } from './admin-activity.service';
 import { AdminEmailService } from './admin-email.service';
@@ -17,7 +18,7 @@ import { AdminHealthService } from './admin-health.service';
 import { AdminService } from './admin.service';
 
 @Module({
-  imports: [PrismaModule, AuthModule, MlModule, ProfilesModule, MealPlansModule, RecipeReportsModule, SupportModule, NotificationsModule, SubscriptionsModule, PaymentsModule],
+  imports: [PrismaModule, AuthModule, MlModule, ProfilesModule, MealPlansModule, RecipeReportsModule, SupportModule, NotificationsModule, SubscriptionsModule, PaymentsModule, SponsoredModule],
   controllers: [AdminController],
   providers: [AdminService, AdminEmailService, AdminHealthService, AdminFeedbackService, AdminActivityService],
 })

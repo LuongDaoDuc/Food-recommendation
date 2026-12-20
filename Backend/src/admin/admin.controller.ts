@@ -86,6 +86,11 @@ import {
 } from '../subscriptions/dto/subscription.dto';
 import { AdminPlansService } from '../subscriptions/admin-plans.service';
 import { AdminPaymentsService } from '../payments/admin-payments.service';
+import { AdminSponsoredService } from '../sponsored/admin-sponsored.service';
+import {
+  AdminCampaignListDto, AdminSponsoredProductListDto, AdminSponsorListDto, CreateCampaignDto, CreateSponsorDto,
+  CreateSponsoredProductDto, ReasonDto, SponsorStatsDto, SponsorStatsQueryDto, UpdateActiveDto,
+} from '../sponsored/dto/sponsored.dto';
 import {
   AdminPaymentDto, AdminPaymentListDto, AdminPaymentQueryDto, RefundPaymentDto, RevenueDto, RevenueQueryDto,
 } from '../payments/dto/payment.dto';
@@ -113,6 +118,7 @@ export class AdminController {
     private readonly adminFeedback: AdminFeedbackService,
     private readonly adminActivity: AdminActivityService,
     private readonly adminPlans: AdminPlansService,
+    private readonly adminSponsored: AdminSponsoredService,
     private readonly adminPayments: AdminPaymentsService,
   ) {}
 
@@ -500,6 +506,107 @@ export class AdminController {
   @ApiOkResponse({ type: RevenueDto })
   revenue(@Query() query: RevenueQueryDto): Promise<RevenueDto> {
     return this.adminPayments.revenue(query.days ?? 30);
+  }
+
+  // ------------------------------------------------------------ ch.138: sponsors, products, campaigns, statistics (A7)
+  @Get('sponsors')
+  @ApiOperation({ summary: 'Sponsors (sample data is marked) (ch.138)' })
+  @ApiOkResponse({ type: AdminSponsorListDto })
+  sponsors(): Promise<AdminSponsorListDto> {
+    return this.adminSponsored.sponsors();
+  }
+
+  @Post('sponsors')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Add a sponsor' })
+  @ApiOkResponse({ type: AdminSponsorListDto })
+  createSponsor(@CurrentUser() actor: AuthenticatedUser, @Body() input: CreateSponsorDto): Promise<AdminSponsorListDto> {
+    return this.adminSponsored.createSponsor(actor.id, input);
+  }
+
+  @Patch('sponsors/:id')
+  @RequireStepUp()
+  @ApiOperation({ summary: 'Turn a sponsor on or off; its products are not suggested while it is off' })
+  @ApiOkResponse({ type: AdminSponsorListDto })
+  @ApiNotFoundResponse({ description: 'sponsor_not_found' })
+  updateSponsor(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: UpdateActiveDto,
+  ): Promise<AdminSponsorListDto> {
+    return this.adminSponsored.updateSponsor(actor.id, id, input);
+  }
+
+  @Get('sponsored-products')
+  @ApiOperation({ summary: 'Sponsored products with their amounts, and the USDA side foods a food may use (ch.138)' })
+  @ApiOkResponse({ type: AdminSponsoredProductListDto })
+  sponsoredProducts(): Promise<AdminSponsoredProductListDto> {
+    return this.adminSponsored.products();
+  }
+
+  @Post('sponsored-products')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Add a product: a food from a USDA side food, or a supplement with amounts per dose (no vitamin K)' })
+  @ApiOkResponse({ type: AdminSponsoredProductListDto })
+  @ApiNotFoundResponse({ description: 'sponsor_not_found' })
+  createSponsoredProduct(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() input: CreateSponsoredProductDto,
+  ): Promise<AdminSponsoredProductListDto> {
+    return this.adminSponsored.createProduct(actor.id, input);
+  }
+
+  @Patch('sponsored-products/:id')
+  @RequireStepUp()
+  @ApiOperation({ summary: 'Turn a product on or off' })
+  @ApiOkResponse({ type: AdminSponsoredProductListDto })
+  @ApiNotFoundResponse({ description: 'sponsored_product_not_found' })
+  updateSponsoredProduct(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: UpdateActiveDto,
+  ): Promise<AdminSponsoredProductListDto> {
+    return this.adminSponsored.updateProduct(actor.id, id, input);
+  }
+
+  @Get('sponsor-campaigns')
+  @ApiOperation({ summary: 'Campaigns, newest first (ch.138)' })
+  @ApiOkResponse({ type: AdminCampaignListDto })
+  sponsorCampaigns(): Promise<AdminCampaignListDto> {
+    return this.adminSponsored.campaigns();
+  }
+
+  @Post('sponsor-campaigns')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Add a campaign: dates, products of one sponsor and the estimated commission per click' })
+  @ApiOkResponse({ type: AdminCampaignListDto })
+  createSponsorCampaign(@CurrentUser() actor: AuthenticatedUser, @Body() input: CreateCampaignDto): Promise<AdminCampaignListDto> {
+    return this.adminSponsored.createCampaign(actor.id, input);
+  }
+
+  @Post('sponsor-campaigns/:id/disable')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Stop a campaign' })
+  @ApiOkResponse({ type: AdminCampaignListDto })
+  @ApiNotFoundResponse({ description: 'sponsor_campaign_not_found' })
+  @ApiConflictResponse({ description: 'sponsor_campaign_already_disabled' })
+  disableSponsorCampaign(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: ReasonDto,
+  ): Promise<AdminCampaignListDto> {
+    return this.adminSponsored.disableCampaign(actor.id, id, input.reason);
+  }
+
+  @Get('sponsor-stats')
+  @ApiOperation({ summary: 'Views, clicks and estimated commission per campaign for the last N days, Free and Premium apart (ch.138)' })
+  @ApiOkResponse({ type: SponsorStatsDto })
+  sponsorStats(@Query() query: SponsorStatsQueryDto): Promise<SponsorStatsDto> {
+    return this.adminSponsored.stats(query.days ?? 30);
   }
 
   @Get('audit-events')

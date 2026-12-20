@@ -43,6 +43,7 @@ model User {
   subscriptions           Subscription[]
   planUsage               PlanUsage[]
   payments                Payment[]
+  sponsoredOptIn          SponsoredOptIn?
 
   @@map("users")
   @@schema("auth")
@@ -686,5 +687,104 @@ model Payment {
   @@index([status, createdAt], map: "payments_status_created_idx")
   @@index([discountCodeId], map: "payments_discount_code_idx")
   @@map("payments")
+  @@schema("app")
+}
+
+// ---------------------------------------------------------------------------
+// Chapter 138 (U10, A7): sponsored products. Sample sponsors and products only, labelled as illustrative.
+
+/// A sponsor. Sponsors only ever get totals (src/sponsored), never anything about a person.
+model Sponsor {
+  id        String             @id @db.Uuid
+  name      String             @db.VarChar(80)
+  /// Sample data made for the project (shown as illustrative).
+  sample    Boolean            @default(true)
+  active    Boolean            @default(true)
+  /// The administrator; no relation, never shown to people.
+  createdBy String?            @map("created_by") @db.Uuid
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  products  SponsoredProduct[]
+  campaigns SponsorCampaign[]
+
+  @@map("sponsors")
+  @@schema("app")
+}
+
+/// A product that may be suggested. Food: the amounts of a USDA side food (side_food_key). Supplement: per dose.
+model SponsoredProduct {
+  id          String   @id @db.Uuid
+  sponsorId   String   @map("sponsor_id") @db.Uuid
+  name        String   @db.VarChar(120)
+  /// food | supplement
+  kind        String   @db.VarChar(16)
+  sideFoodKey String?  @map("side_food_key") @db.VarChar(48)
+  /// Supplement: one dose as shown ("1 tablet").
+  portion     String?  @db.VarChar(60)
+  /// Supplement: amounts per dose, in the units of micronutrientTargets.
+  amounts     Json?
+  /// Supplement: dietary flags it meets.
+  dietary     String[] @default([]) @db.VarChar(32)
+  /// Supplement: words an excluded ingredient is matched against.
+  words       String[] @default([]) @db.VarChar(60)
+  description String?  @db.VarChar(300)
+  sample      Boolean  @default(true)
+  active      Boolean  @default(true)
+  createdBy   String?  @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  sponsor     Sponsor  @relation(fields: [sponsorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([sponsorId], map: "sponsored_products_sponsor_idx")
+  @@map("sponsored_products")
+  @@schema("app")
+}
+
+/// A period in which some products of a sponsor may be suggested, with the estimated commission per click.
+model SponsorCampaign {
+  id           String             @id @db.Uuid
+  sponsorId    String             @map("sponsor_id") @db.Uuid
+  name         String             @db.VarChar(80)
+  startsOn     DateTime           @map("starts_on") @db.Date
+  endsOn       DateTime           @map("ends_on") @db.Date
+  clickRateVnd Int                @default(0) @map("click_rate_vnd")
+  productIds   String[]           @map("product_ids") @db.Uuid
+  disabledAt   DateTime?          @map("disabled_at") @db.Timestamptz(6)
+  createdBy    String?            @map("created_by") @db.Uuid
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  sponsor      Sponsor            @relation(fields: [sponsorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  stats        SponsorDailyStat[]
+
+  @@index([sponsorId], map: "sponsor_campaigns_sponsor_idx")
+  @@map("sponsor_campaigns")
+  @@schema("app")
+}
+
+/// Views and clicks per day (APP_TIME_ZONE). Nothing links a row to a person.
+model SponsorDailyStat {
+  campaignId String          @map("campaign_id") @db.Uuid
+  productId  String          @map("product_id") @db.Uuid
+  day        DateTime        @db.Date
+  /// free | premium
+  audience   String          @db.VarChar(8)
+  /// plan | offers
+  placement  String          @db.VarChar(8)
+  views      Int             @default(0)
+  clicks     Int             @default(0)
+  campaign   SponsorCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([campaignId, productId, day, audience, placement], map: "sponsor_daily_stats_pkey")
+  @@index([day], map: "sponsor_daily_stats_day_idx")
+  @@map("sponsor_daily_stats")
+  @@schema("app")
+}
+
+/// An account that turned sponsored suggestions on (off by default; no row = off).
+model SponsoredOptIn {
+  userId    String   @id @map("user_id") @db.Uuid
+  enabledAt DateTime @default(now()) @map("enabled_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@map("sponsored_opt_ins")
   @@schema("app")
 }

@@ -192,6 +192,6 @@ console.log(JSON.stringify({
   sameAsEnglish: sameAsEnglish.length,
 }));
 for (const [name, list] of [['missingKeys', missingKeys], ['jsxText', jsxText], ['placeholderMismatch', placeholderMismatch], ['unusedKeys', unusedKeys]]) {
-  for (const item of list.slice(0, 40)) console.log(name, JSON.stringify(item));
+  for (const item of list.slice(0, Number(process.env.I18N_LIST ?? 40))) console.log(name, JSON.stringify(item));
 }
 if (process.env.SHOW_LITERALS) for (const item of untranslated) console.log('literal', JSON.stringify(item));

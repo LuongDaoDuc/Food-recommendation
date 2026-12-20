@@ -397,6 +397,11 @@ export function AdminPage() {
         <p>{t('Free and Premium, Premium prices and discount codes.')}</p>
         <p className="links"><Link to="/admin/plans">{t('Open plans and prices')}</Link></p>
       </div>
+      <div className="card">
+        <h2>{t('Sponsored products')}</h2>
+        <p>{t('Sponsors, products, campaigns and their views and clicks (sample data).')}</p>
+        <p className="links"><Link to="/admin/sponsored">{t('Open sponsored products')}</Link></p>
+      </div>
       <MlStatus />
       <Users />
       <EmailOutbox />

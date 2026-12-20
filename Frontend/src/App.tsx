@@ -48,6 +48,8 @@ const NotificationsPage = page(() => import('./pages/NotificationsPage'), 'Notif
 const AdminAnnouncementsPage = page(() => import('./pages/AdminAnnouncements'), 'AdminAnnouncementsPage');
 const AdminPlansPage = page(() => import('./pages/AdminPlans'), 'AdminPlansPage');
 const PaymentResultPage = page(() => import('./pages/PaymentResult'), 'PaymentResultPage');
+const OffersPage = page(() => import('./pages/OffersPage'), 'OffersPage');
+const AdminSponsoredPage = page(() => import('./pages/AdminSponsored'), 'AdminSponsoredPage');
 
 /** Nav link that starts downloading its page chunk on hover/focus/touch. */
 function Nav({ preload, ...props }: NavLinkProps & { preload?: () => Promise<unknown> }) {
@@ -234,6 +236,7 @@ export function App() {
         <Route path="profile" element={<RequireRole allow={['user']}><ProfilePage /></RequireRole>} />
         <Route path="account" element={<RequireRole allow={['user']}><AccountPage /></RequireRole>} />
         <Route path="account/payment-result" element={<RequireRole allow={['user']}><PaymentResultPage /></RequireRole>} />
+        <Route path="offers" element={<RequireRole allow={['user']}><OffersPage /></RequireRole>} />
         <Route path="notifications" element={<RequireRole allow={['user']}><NotificationsPage /></RequireRole>} />
         <Route path="admin/announcements" element={<RequireRole allow={['admin']}><AdminAnnouncementsPage /></RequireRole>} />
         <Route path="admin" element={<RequireRole allow={['admin']}><AdminPage /></RequireRole>} />
@@ -244,6 +247,7 @@ export function App() {
         <Route path="admin/plan-feedback" element={<RequireRole allow={['admin']}><AdminFeedbackPage /></RequireRole>} />
         <Route path="admin/activity" element={<RequireRole allow={['admin']}><AdminActivityPage /></RequireRole>} />
         <Route path="admin/plans" element={<RequireRole allow={['admin']}><AdminPlansPage /></RequireRole>} />
+        <Route path="admin/sponsored" element={<RequireRole allow={['admin']}><AdminSponsoredPage /></RequireRole>} />
         <Route path="admin/users/:id" element={<RequireRole allow={['admin']}><AdminUserPage /></RequireRole>} />
         <Route path="*" element={
           <section>

@@ -10,6 +10,7 @@ import { passwordHint, PasswordField } from '../passwordField';
 import { dateTime, ErrorBox, label } from '../ui';
 import { HealthSharing, MyData } from './PrivacySettings';
 import { ServicePlanCard } from '../premium';
+import { SponsoredSettingsCard } from '../sponsored';
 
 export const ACCOUNT_DELETED_NOTICE = 'Your account and all of its data have been deleted.';
 
@@ -36,6 +37,7 @@ export function AccountPage() {
         )}
       </div>
       <ServicePlanCard />
+      <SponsoredSettingsCard />
       <form className="card narrow" onSubmit={submit}>
         <h2>{t('Change password')}</h2>
         <PasswordField label={t('Current password')} autoComplete="current-password" value={current} onChange={setCurrent} />

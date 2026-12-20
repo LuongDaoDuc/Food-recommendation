@@ -1,0 +1,216 @@
+import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
+import { withDatabase } from '../common/prisma-errors';
+import { DEFAULT_TIME_ZONE, todayInTimeZone } from '../common/time-zone';
+import { MealPlansService } from '../meal-plans/meal-plans.service';
+import { type EstimatedMicronutrient, ESTIMATED_MICRONUTRIENTS } from '../ml/ml.types';
+import { healthConditions, type HealthCondition } from '../nutrition/health-conditions';
+import {
+  MICRONUTRIENT_INTAKES, MICRONUTRIENT_UPPER_LIMITS, micronutrientAgeGroup,
+} from '../nutrition/micronutrients';
+import { parsePlanPreferences } from '../profiles/preference-filters';
+import { PrismaService } from '../prisma/prisma.service';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import {
+  SponsoredEventDto, SponsoredItemDto, SponsoredOffersDto, SponsoredPlanDto, SponsoredSettingsDto,
+} from './dto/sponsored.dto';
+import {
+  type Audience, type Match, type MatchContext, MAX_SHOWN_IN_PLAN, matchProducts, type ProductRow,
+  SPONSORED_OPT_IN_EVENT, SPONSORED_OPT_OUT_EVENT,
+} from './sponsored';
+
+const UNITS: Record<EstimatedMicronutrient, 'mg' | 'µg'> = {
+  vitaminA: 'µg', vitaminC: 'mg', vitaminD: 'µg', vitaminE: 'mg', vitaminB6: 'mg', folate: 'µg',
+  vitaminB12: 'µg', calcium: 'mg', iron: 'mg', magnesium: 'mg', zinc: 'mg', potassium: 'mg',
+};
+
+interface Offer extends ProductRow {
+  campaignId: string;
+  sponsorName: string;
+  description: string | null;
+  sample: boolean;
+}
+
+interface Person {
+  dietary: string[];
+  excludedIngredients: string[];
+  conditions: HealthCondition[];
+  needs: Partial<Record<EstimatedMicronutrient, number>>;
+  upperLimits: Partial<Record<EstimatedMicronutrient, number>>;
+}
+
+/** Chapter 138 (U10): sponsored suggestions for accounts. Rules: sponsored.ts. */
+@Injectable()
+export class SponsoredService {
+  private readonly logger = new Logger(SponsoredService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly subscriptions: SubscriptionsService,
+    private readonly mealPlans: MealPlansService,
+    @Optional() private readonly config?: ConfigService,
+  ) {}
+
+  private get timeZone(): string {
+    return this.config?.get<string>('APP_TIME_ZONE') ?? DEFAULT_TIME_ZONE;
+  }
+
+  async settings(userId: string, now = new Date()): Promise<SponsoredSettingsDto> {
+    const [row, premium] = await Promise.all([
+      withDatabase(() => this.prisma.sponsoredOptIn.findUnique({ where: { userId } })),
+      this.subscriptions.isPremium(userId, now),
+    ]);
+    return { enabled: row !== null, enabledAt: row?.enabledAt.toISOString() ?? null, tier: premium ? 'premium' : 'free' };
+  }
+
+  async updateSettings(userId: string, enabled: boolean, now = new Date()): Promise<SponsoredSettingsDto> {
+    await withDatabase(() => this.prisma.$transaction(async (tx) => {
+      const row = await tx.sponsoredOptIn.findUnique({ where: { userId } });
+      if (enabled === (row !== null)) return;
+      if (enabled) await tx.sponsoredOptIn.create({ data: { userId, enabledAt: now } });
+      else await tx.sponsoredOptIn.delete({ where: { userId } });
+      await tx.auditEvent.create({
+        data: {
+          id: randomUUID(), actorUserId: userId, targetUserId: userId, occurredAt: now,
+          eventType: enabled ? SPONSORED_OPT_IN_EVENT : SPONSORED_OPT_OUT_EVENT, outcome: 'success', metadata: {},
+        },
+      });
+    }));
+    return this.settings(userId, now);
+  }
+
+  /** The block under a meal plan: Free accounts that turned it on. */
+  async forPlan(userId: string, planId: string, now = new Date()): Promise<SponsoredPlanDto> {
+    const plan = await withDatabase(() => this.prisma.mealPlan.findFirst({
+      where: { id: planId, userId }, select: { preferenceFilters: true },
+    }));
+    if (!plan) throw new NotFoundException({ code: 'meal_plan_not_found', message: 'Meal plan not found.' });
+    const settings = await this.settings(userId, now);
+    if (settings.tier === 'premium') return { status: 'premium', items: [] };
+    if (!settings.enabled) return { status: 'off', items: [] };
+    const person = await this.person(userId);
+    if (!person) return { status: 'none', items: [] };
+    const filters = parsePlanPreferences(plan.preferenceFilters);
+    let days: MatchContext['days'];
+    try {
+      const photos = await this.mealPlans.photos({ kind: 'user', userId, role: 'user' }, planId);
+      days = photos.micronutrients.map((day) => day.estimatedFromDishesWithEstimate as Partial<Record<EstimatedMicronutrient, number>>);
+    } catch (error) {
+      // Without the plan's estimates no upper limit can be checked: nothing is shown.
+      this.logger.warn(`sponsored: plan estimates unavailable (${(error as Error).message})`);
+      return { status: 'unavailable', items: [] };
+    }
+    const offers = await this.offers(now);
+    const result = matchProducts(offers, {
+      dietary: union(filters?.dietary, person.dietary),
+      excludedIngredients: union(filters?.excludedIngredients, person.excludedIngredients),
+      conditions: union(filters?.conditions, person.conditions) as HealthCondition[],
+      days, needs: person.needs, upperLimits: person.upperLimits,
+    }, MAX_SHOWN_IN_PLAN);
+    const items = result.shown.map((match) => itemDto(match, offers));
+    return { status: items.length > 0 ? 'shown' : 'none', items };
+  }
+
+  /** The Offers page: Premium accounts, no meal plan, filtered by the current profile. */
+  async offersPage(userId: string, now = new Date()): Promise<SponsoredOffersDto> {
+    if (!(await this.subscriptions.isPremium(userId, now))) return { status: 'free', items: [], leftOut: 0 };
+    const person = await this.person(userId);
+    if (!person) return { status: 'no_health_profile', items: [], leftOut: 0 };
+    const offers = await this.offers(now);
+    const result = matchProducts(offers, { ...person, days: null });
+    return { status: 'shown', items: result.shown.map((match) => itemDto(match, offers)), leftOut: result.excluded.length };
+  }
+
+  /** Counts a view or a click; nothing about the person is stored. */
+  async record(userId: string, input: SponsoredEventDto, now = new Date()): Promise<void> {
+    const premium = await this.subscriptions.isPremium(userId, now);
+    const audience: Audience = premium ? 'premium' : 'free';
+    if ((input.placement === 'plan') !== (audience === 'free')) {
+      throw new ForbiddenException({ code: 'sponsored_placement_not_allowed', message: 'This placement is not shown on your plan.' });
+    }
+    if (input.placement === 'plan') {
+      const optIn = await withDatabase(() => this.prisma.sponsoredOptIn.findUnique({ where: { userId } }));
+      if (!optIn) throw new ForbiddenException({ code: 'sponsored_not_enabled', message: 'Sponsored suggestions are turned off.' });
+    }
+    const offers = await this.offers(now);
+    if (!offers.some((offer) => offer.id === input.productId && offer.campaignId === input.campaignId)) {
+      throw new ConflictException({ code: 'sponsored_offer_not_running', message: 'This product is not in a running campaign.' });
+    }
+    const day = todayInTimeZone(this.timeZone, now);
+    const views = input.kind === 'view' ? 1 : 0;
+    const clicks = input.kind === 'click' ? 1 : 0;
+    await withDatabase(() => this.prisma.$executeRaw`
+      INSERT INTO "app"."sponsor_daily_stats" ("campaign_id", "product_id", "day", "audience", "placement", "views", "clicks")
+      VALUES (${input.campaignId}::uuid, ${input.productId}::uuid, ${day}::date, ${audience}, ${input.placement}, ${views}, ${clicks})
+      ON CONFLICT ("campaign_id", "product_id", "day", "audience", "placement") DO UPDATE SET
+        "views" = "app"."sponsor_daily_stats"."views" + EXCLUDED."views",
+        "clicks" = "app"."sponsor_daily_stats"."clicks" + EXCLUDED."clicks"`);
+  }
+
+  /** Active products in running campaigns of active sponsors; a product in two campaigns counts for the older one. */
+  async offers(now = new Date()): Promise<Offer[]> {
+    const today = new Date(`${todayInTimeZone(this.timeZone, now)}T00:00:00.000Z`);
+    const campaigns = await withDatabase(() => this.prisma.sponsorCampaign.findMany({
+      where: { disabledAt: null, startsOn: { lte: today }, endsOn: { gte: today }, sponsor: { active: true } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      include: { sponsor: { select: { name: true } } },
+    }));
+    const ids = [...new Set(campaigns.flatMap((campaign) => campaign.productIds))];
+    if (ids.length === 0) return [];
+    const products = await withDatabase(() => this.prisma.sponsoredProduct.findMany({
+      where: { id: { in: ids }, active: true, sponsor: { active: true } },
+    }));
+    const byId = new Map(products.map((product) => [product.id, product]));
+    const out: Offer[] = [];
+    const seen = new Set<string>();
+    for (const campaign of campaigns) {
+      for (const id of campaign.productIds) {
+        const product = byId.get(id);
+        if (!product || seen.has(id) || product.sponsorId !== campaign.sponsorId) continue;
+        seen.add(id);
+        out.push({
+          id, name: product.name, kind: product.kind, sideFoodKey: product.sideFoodKey, portion: product.portion,
+          amounts: product.amounts, dietary: product.dietary, words: product.words,
+          campaignId: campaign.id, sponsorName: campaign.sponsor.name, description: product.description, sample: product.sample,
+        });
+      }
+    }
+    return out;
+  }
+
+  /** Current restrictions, needs and upper limits; null without a health profile. */
+  private async person(userId: string): Promise<Person | null> {
+    const [profile, health] = await withDatabase(() => Promise.all([
+      this.prisma.userProfile.findUnique({ where: { userId }, select: { dietaryFlags: true, excludedIngredients: true } }),
+      this.prisma.healthProfile.findUnique({ where: { userId }, select: { gender: true, age: true, conditions: true } }),
+    ]));
+    if (!health || (health.gender !== 'male' && health.gender !== 'female')) return null;
+    const group = micronutrientAgeGroup(health.age);
+    const intake = MICRONUTRIENT_INTAKES[group][health.gender];
+    const limits = MICRONUTRIENT_UPPER_LIMITS[group];
+    const needs: Person['needs'] = {};
+    const upperLimits: Person['upperLimits'] = {};
+    for (const nutrient of ESTIMATED_MICRONUTRIENTS) {
+      needs[nutrient] = intake[nutrient];
+      const limit = limits[nutrient];
+      if (typeof limit === 'number') upperLimits[nutrient] = limit;
+    }
+    return {
+      dietary: profile?.dietaryFlags ?? [], excludedIngredients: profile?.excludedIngredients ?? [],
+      conditions: healthConditions(health.conditions), needs, upperLimits,
+    };
+  }
+}
+
+const union = (a: readonly string[] = [], b: readonly string[] = []) => [...new Set([...a, ...b])];
+
+function itemDto(match: Match, offers: readonly Offer[]): SponsoredItemDto {
+  const offer = offers.find((row) => row.id === match.product.id)!;
+  return {
+    productId: offer.id, campaignId: offer.campaignId, sponsorName: offer.sponsorName, name: offer.name,
+    kind: match.product.productKind, portion: match.product.portion,
+    calories: Math.round(match.product.nutrition.calories), description: offer.description, sample: offer.sample,
+    reasons: match.reasons.map((reason) => ({ ...reason, unit: UNITS[reason.nutrient] })),
+  };
+}

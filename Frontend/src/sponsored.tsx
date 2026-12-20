@@ -1,0 +1,145 @@
+/**
+ * Chapter 138 (U10, user decisions 2026-12-20): sponsored products, sample data only.
+ * Free accounts: up to three products under a meal plan, only after turning the suggestions on (off by default).
+ * Premium accounts: never inside a plan; an "Offers from sponsors" page they open themselves. Guests: nothing.
+ * Allergy, health-condition and upper-limit checks come first (Backend sponsored.ts); money never changes the order.
+ * Wording speaks about the plan, never "you lack": the app does not know what was eaten.
+ */
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router';
+import { SponsoredItem, sponsoredApi } from './api/endpoints';
+import { NUTRIENT_NAMES } from './healthSummary';
+import { num, t } from './i18n';
+import { dateTime, ErrorBox } from './ui';
+
+export const SPONSORED_SETTINGS_KEY = ['sponsored', 'settings'] as const;
+
+/** A view is counted once per product, page and day in this browser tab (sessionStorage; best effort). */
+function countViewOnce(item: SponsoredItem, placement: 'plan' | 'offers', page: string): void {
+  const key = `frs_sponsored_view:${new Date().toISOString().slice(0, 10)}:${placement}:${page}:${item.productId}`;
+  try {
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+  } catch {
+    // Storage blocked: count anyway.
+  }
+  void sponsoredApi.event({ productId: item.productId, campaignId: item.campaignId, placement, kind: 'view' }).catch(() => undefined);
+}
+
+function amountText(value: number): string {
+  return num(Math.round(value * 10) / 10);
+}
+
+/** One product: label, sponsor, why it is shown, details on request (a click is counted once). */
+export function SponsoredCard({ item, placement, page }: { item: SponsoredItem; placement: 'plan' | 'offers'; page: string }) {
+  const [open, setOpen] = useState(false);
+  const [clicked, setClicked] = useState(false);
+  useEffect(() => { countViewOnce(item, placement, page); }, [item, placement, page]);
+  const toggle = () => {
+    if (!open && !clicked) {
+      setClicked(true);
+      void sponsoredApi.event({ productId: item.productId, campaignId: item.campaignId, placement, kind: 'click' }).catch(() => undefined);
+    }
+    setOpen(!open);
+  };
+  return (
+    <li className="card sponsored-item" data-sponsored-product={item.productId} data-kind={item.kind}>
+      <p>
+        <span className="pill closed">{t('Sponsored')}</span>{' '}
+        <strong>{item.name}</strong> <span className="muted small">({item.sponsorName})</span>
+      </p>
+      <ul className="small">
+        {item.reasons.slice(0, 3).map((reason) => (
+          <li key={reason.nutrient}>
+            {t('{nutrient}: {amount} {unit} in {portion}, {percent} % of the daily need.', {
+              nutrient: t(NUTRIENT_NAMES[reason.nutrient] ?? reason.nutrient), amount: amountText(reason.amount), unit: reason.unit,
+              portion: item.portion, percent: num(reason.percentOfNeed),
+            })}
+            {reason.planBelowNeed && ` ${t("The plan's estimate is below this need on at least one day.")}`}
+            {reason.forCondition && ` ${t('A health condition you ticked prefers it.')}`}
+          </li>
+        ))}
+      </ul>
+      {item.kind === 'supplement' && (
+        <p className="warn small" data-supplement-note>
+          {t('This product is not a medicine and does not replace medicines that treat disease. Ask your doctor before taking a supplement.')}
+        </p>
+      )}
+      <div className="row">
+        <button type="button" className="link" aria-expanded={open} onClick={toggle}>{open ? t('Hide details') : t('Details')}</button>
+      </div>
+      {open && (
+        <div className="small" data-sponsored-details>
+          {item.description && <p>{item.description}</p>}
+          <p>
+            {item.kind === 'food'
+              ? t('One portion: {portion}, about {kcal} kcal. Amounts from USDA FoodData Central for this kind of food.', {
+                portion: item.portion, kcal: num(item.calories),
+              })
+              : t('One dose: {portion}. Amounts as stated by the sponsor.', { portion: item.portion })}
+          </p>
+          {item.kind === 'food' && <p className="muted">{t('The meal plan was checked without this product; adding it adds its energy to the day.')}</p>}
+        </div>
+      )}
+      {item.sample && <p className="muted small">{t('Sample product made for this project; not a real brand or offer.')}</p>}
+    </li>
+  );
+}
+
+const ABOUT = 'Sponsors are shown because they support the service. They never change the meal plan or the order here: allergy, health-condition and safe upper-limit checks come first.';
+
+/** Under a meal plan: Free accounts that turned it on. Nothing at all otherwise (no teaser, no empty box). */
+export function SponsoredPlanBlock({ planId }: { planId: string }) {
+  const block = useQuery({ queryKey: ['sponsored', 'plan', planId], queryFn: () => sponsoredApi.forPlan(planId), retry: false });
+  const data = block.data;
+  if (!data || data.status !== 'shown') return null;
+  return (
+    <section className="sponsored-block" aria-labelledby="sponsored-title" data-sponsored-block>
+      <h2 id="sponsored-title">{t('Sponsored products that may suit this plan')}</h2>
+      <p className="muted small">{t(ABOUT)}</p>
+      <ul className="report-list">
+        {data.items.map((item) => <SponsoredCard key={item.productId} item={item} placement="plan" page={planId} />)}
+      </ul>
+      <p className="muted small"><Link to="/account#sponsored">{t('Turn sponsored suggestions off')}</Link></p>
+    </section>
+  );
+}
+
+/** The card of the Account page. */
+export function SponsoredSettingsCard() {
+  const queryClient = useQueryClient();
+  const settings = useQuery({ queryKey: SPONSORED_SETTINGS_KEY, queryFn: sponsoredApi.settings });
+  const save = useMutation({
+    mutationFn: (enabled: boolean) => sponsoredApi.update(enabled),
+    onSuccess: (data) => {
+      queryClient.setQueryData(SPONSORED_SETTINGS_KEY, data);
+      void queryClient.invalidateQueries({ queryKey: ['sponsored', 'plan'] });
+    },
+  });
+  const data = settings.data;
+  return (
+    <div className="card" id="sponsored" data-sponsored-settings={data ? (data.enabled ? 'on' : 'off') : undefined}>
+      <h2>{t('Sponsored suggestions')}</h2>
+      <ErrorBox error={settings.error ?? save.error} />
+      {data?.tier === 'premium' && (
+        <p>
+          {t('Premium: meal plans never show sponsored products.')}{' '}
+          <Link to="/offers">{t('Open offers from sponsors')}</Link>
+        </p>
+      )}
+      {data?.tier === 'free' && (
+        <>
+          <p className="small">{t('When this is on, up to three sponsored foods or supplements are shown under a meal plan. They are checked against your allergies, excluded ingredients, health conditions and safe upper limits first, and they never change the plan. Off by default; this is separate from the terms of use.')}</p>
+          <label className="inline">
+            <input type="checkbox" checked={data.enabled} disabled={save.isPending}
+              onChange={(event) => save.mutate(event.target.checked)} />{' '}
+            {t('Show sponsored suggestions under my meal plans')}
+          </label>
+          {data.enabledAt && <p className="muted small">{t('Turned on {date}.', { date: dateTime(data.enabledAt) })}</p>}
+          <p className="muted small">{t('Sponsors only receive totals of views and clicks, never anything about you.')}</p>
+        </>
+      )}
+    </div>
+  );
+}

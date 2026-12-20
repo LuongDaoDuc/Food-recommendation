@@ -203,6 +203,7 @@ Object.assign(prismaMock, {
   },
   subscription: {
     groupBy: jest.fn(async () => [{ planCode: 'premium_year', _count: { _all: 1 } }]),
+    count: jest.fn(async () => 0),
   },
   payment: { count: jest.fn(async () => 0), findMany: jest.fn(async () => [] as unknown[]), findUnique: jest.fn(async () => null) },
   discountCode: {
@@ -214,6 +215,41 @@ Object.assign(prismaMock, {
       return data;
     }),
     update: jest.fn(async ({ where, data }: Report) => Object.assign(discountCodes.find((r) => r.id === where.id)!, data)),
+  },
+});
+/** Ch.138: in-memory sponsors and campaigns (sample rows like the migration). */
+const sponsors: Report[] = [{ id: '5a000000-0000-4000-8000-000000000001', name: 'Sample Dairy Co.', sample: true, active: true,
+  createdAt: new Date('2026-12-01T00:00:00Z'), _count: { products: 1 } }];
+const sponsorCampaigns: Report[] = [];
+const optIns = new Map<string, Report>();
+Object.assign(prismaMock, {
+  sponsor: {
+    findMany: jest.fn(async () => sponsors),
+    findUnique: jest.fn(async ({ where }: Report) => sponsors.find((r) => r.id === where.id) ?? null),
+    create: jest.fn(async ({ data }: Report) => { sponsors.push({ active: true, _count: { products: 0 }, ...data }); return data; }),
+    update: jest.fn(async ({ where, data }: Report) => Object.assign(sponsors.find((r) => r.id === where.id)!, data)),
+  },
+  sponsoredProduct: {
+    findMany: jest.fn(async () => [{
+      id: '5b000000-0000-4000-8000-000000000001', sponsorId: sponsors[0].id, name: 'Calcium-added skim milk', kind: 'food',
+      sideFoodKey: 'skim_milk_calcium_added', portion: null, amounts: null, dietary: [], words: [], description: null,
+      sample: true, active: true, sponsor: { name: 'Sample Dairy Co.' },
+    }]),
+  },
+  sponsorCampaign: {
+    findMany: jest.fn(async () => sponsorCampaigns),
+    findUnique: jest.fn(async ({ where }: Report) => sponsorCampaigns.find((r) => r.id === where.id) ?? null),
+    create: jest.fn(async ({ data }: Report) => {
+      sponsorCampaigns.push({ disabledAt: null, sponsor: { name: 'Sample Dairy Co.' }, ...data });
+      return data;
+    }),
+    update: jest.fn(async ({ where, data }: Report) => Object.assign(sponsorCampaigns.find((r) => r.id === where.id)!, data)),
+  },
+  sponsorDailyStat: { findMany: jest.fn(async () => [] as unknown[]) },
+  sponsoredOptIn: {
+    findUnique: jest.fn(async ({ where }: Report) => optIns.get(where.userId) ?? null),
+    create: jest.fn(async ({ data }: Report) => { optIns.set(data.userId, data); return data; }),
+    delete: jest.fn(async ({ where }: Report) => { optIns.delete(where.userId); }),
   },
 });
 const hasherMock = { verify: jest.fn(async (_hash: string, password: string) => password === 'right-password') };
@@ -730,6 +766,61 @@ describe('Admin API authorization (e2e)', () => {
         .filter((data: Report) => data.eventType.startsWith('admin.discount_code_'));
       expect(events.map((e: Report) => e.eventType)).toEqual(['admin.discount_code_created', 'admin.discount_code_disabled']);
       expect(events.every((e: Report) => e.metadata.reason)).toBe(true);
+    });
+  });
+
+  describe('Sponsored products (ch.138)', () => {
+    it('only administrators manage sponsors; changes need step-up, a reason and are audited', async () => {
+      const server = app.getHttpServer();
+      await request(server).get('/api/v1/admin/sponsors').set(bearer(randomUUID(), 'user')).expect(403);
+      const list = await request(server).get('/api/v1/admin/sponsors').set(bearer(ADMIN, 'admin')).expect(200);
+      expect(list.body.items[0]).toMatchObject({ name: 'Sample Dairy Co.', sample: true, active: true, products: 1 });
+      const noStep = await request(server).post('/api/v1/admin/sponsors').set(bearer(ADMIN, 'admin')).send({ name: 'Oat Co.', reason: 'New sponsor' }).expect(403);
+      expect(noStep.body.error.code).toBe('step_up_required');
+      const bad = await request(server).post('/api/v1/admin/sponsors').set(stepped(ADMIN, 'admin')).send({ name: 'x', reason: '' }).expect(400);
+      expect(bad.body.error.details.map((d: { field: string }) => d.field).sort()).toEqual(['name', 'reason']);
+      const made = await request(server).post('/api/v1/admin/sponsors').set(stepped(ADMIN, 'admin')).send({ name: 'Oat Co.', reason: 'New sponsor' }).expect(201);
+      expect(made.body.items.find((r: Report) => r.name === 'Oat Co.')).toMatchObject({ sample: false, active: true });
+      const id = sponsors[0].id;
+      const same = await request(server).patch(`/api/v1/admin/sponsors/${id}`).set(stepped(ADMIN, 'admin')).send({ active: true, reason: 'again' }).expect(400);
+      expect(same.body.error.code).toBe('sponsored_no_change');
+      await request(server).patch(`/api/v1/admin/sponsors/${randomUUID()}`).set(stepped(ADMIN, 'admin')).send({ active: false, reason: 'gone' }).expect(404);
+      const events = prismaMock.auditEvent.create.mock.calls.map((call: any[]) => call[0].data).filter((d: Report) => d.eventType.startsWith('admin.sponsor'));
+      expect(events.map((e: Report) => e.eventType)).toEqual(['admin.sponsor_created']);
+      expect(events[0]).toMatchObject({ targetUserId: null, metadata: { reason: 'New sponsor', name: 'Oat Co.' } });
+    });
+
+    it('a supplement with vitamin K and a campaign that ends before it starts are refused; statistics are counts only', async () => {
+      const server = app.getHttpServer();
+      const product = await request(server).post('/api/v1/admin/sponsored-products').set(stepped(ADMIN, 'admin'))
+        .send({ sponsorId: sponsors[0].id, name: 'K tablet', kind: 'supplement', portion: '1 tablet', amounts: { vitaminK: 90 }, reason: 'test' }).expect(400);
+      expect(product.body.error.code).toBe('sponsored_product_amounts_invalid');
+      const campaign = await request(server).post('/api/v1/admin/sponsor-campaigns').set(stepped(ADMIN, 'admin'))
+        .send({ sponsorId: sponsors[0].id, name: 'Late', startsOn: '2027-02-01', endsOn: '2027-01-01', clickRateVnd: 500,
+          productIds: ['5b000000-0000-4000-8000-000000000001'], reason: 'test' }).expect(400);
+      expect(campaign.body.error.code).toBe('sponsor_campaign_dates_invalid');
+      const products = await request(server).get('/api/v1/admin/sponsored-products').set(bearer(ADMIN, 'admin')).expect(200);
+      expect(products.body.supplementNutrients).not.toContain('vitaminK');
+      expect(products.body.items[0]).toMatchObject({ kind: 'food', portion: expect.any(String) });
+      const stats = await request(server).get('/api/v1/admin/sponsor-stats?days=7').set(bearer(ADMIN, 'admin')).expect(200);
+      expect(stats.body).toMatchObject({ days: 7, views: 0, clicks: 0, estimatedCommissionVnd: 0 });
+      await request(server).get('/api/v1/admin/sponsor-stats?days=0').set(bearer(ADMIN, 'admin')).expect(400);
+    });
+
+    it('accounts turn suggestions on themselves (off by default); guests have none; Offers are Premium only', async () => {
+      const server = app.getHttpServer();
+      await request(server).get('/api/v1/sponsored/settings').expect(401);
+      const user = randomUUID();
+      const off = await request(server).get('/api/v1/sponsored/settings').set(bearer(user, 'user')).expect(200);
+      expect(off.body).toEqual({ enabled: false, enabledAt: null, tier: 'free' });
+      const on = await request(server).put('/api/v1/sponsored/settings').set(bearer(user, 'user')).send({ enabled: true }).expect(200);
+      expect(on.body).toMatchObject({ enabled: true, tier: 'free' });
+      await request(server).put('/api/v1/sponsored/settings').set(bearer(user, 'user')).send({ enabled: 'yes' }).expect(400);
+      const offers = await request(server).get('/api/v1/sponsored/offers').set(bearer(user, 'user')).expect(200);
+      expect(offers.body).toEqual({ status: 'free', items: [], leftOut: 0 });
+      const wrong = await request(server).post('/api/v1/sponsored/events').set(bearer(user, 'user'))
+        .send({ productId: randomUUID(), campaignId: randomUUID(), placement: 'offers', kind: 'view' }).expect(403);
+      expect(wrong.body.error.code).toBe('sponsored_placement_not_allowed');
     });
   });
 });

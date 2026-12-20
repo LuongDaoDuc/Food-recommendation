@@ -1265,3 +1265,74 @@ export const paymentApi = {
     api<Payment>('/payments/vnpay/return', { method: 'POST', body: { params } }),
   check: (id: string) => api<Payment>(`/payments/${id}/check`, { method: 'POST' }),
 };
+
+// ---------------------------------------------------------------------------
+// Chapter 138 (U10, A7): sponsored products (sample data). Free: a block under a meal plan when turned on;
+// Premium: the Offers page only; guests: none.
+export type SponsoredTier = 'free' | 'premium';
+export type SponsoredKind = 'food' | 'supplement';
+export interface SponsoredSettings { enabled: boolean; enabledAt: string | null; tier: SponsoredTier }
+export interface SponsoredReason {
+  nutrient: string; amount: number; unit: 'mg' | 'µg'; percentOfNeed: number; planBelowNeed: boolean; forCondition: boolean;
+}
+export interface SponsoredItem {
+  productId: string; campaignId: string; sponsorName: string; name: string; kind: SponsoredKind; portion: string;
+  calories: number; description: string | null; sample: boolean; reasons: SponsoredReason[];
+}
+export interface SponsoredPlan { status: 'shown' | 'off' | 'premium' | 'none' | 'unavailable'; items: SponsoredItem[] }
+export interface SponsoredOffers { status: 'shown' | 'free' | 'no_health_profile'; items: SponsoredItem[]; leftOut: number }
+export interface SponsoredEvent { productId: string; campaignId: string; placement: 'plan' | 'offers'; kind: 'view' | 'click' }
+
+export const sponsoredApi = {
+  settings: () => api<SponsoredSettings>('/sponsored/settings'),
+  update: (enabled: boolean) => api<SponsoredSettings>('/sponsored/settings', { method: 'PUT', body: { enabled } }),
+  forPlan: (planId: string) => api<SponsoredPlan>(`/sponsored/meal-plans/${planId}`),
+  offers: () => api<SponsoredOffers>('/sponsored/offers'),
+  event: (input: SponsoredEvent) => api<void>('/sponsored/events', { method: 'POST', body: input }),
+};
+
+export interface AdminSponsor { id: string; name: string; sample: boolean; active: boolean; products: number; createdAt: string }
+export interface AdminSponsoredProduct {
+  id: string; sponsorId: string; sponsorName: string; name: string; kind: SponsoredKind; sideFoodKey: string | null;
+  portion: string; amounts: Record<string, number>; dietary: string[]; description: string | null; sample: boolean; active: boolean;
+}
+export interface AdminSponsoredProductList {
+  items: AdminSponsoredProduct[]; sideFoods: Array<{ key: string; name: string; portion: string }>; supplementNutrients: string[];
+}
+export interface AdminCampaign {
+  id: string; sponsorId: string; sponsorName: string; name: string; startsOn: string; endsOn: string; clickRateVnd: number;
+  productIds: string[]; disabledAt: string | null; state: 'scheduled' | 'running' | 'ended' | 'disabled';
+}
+export interface ViewsClicks { views: number; clicks: number }
+export interface CampaignStats extends ViewsClicks {
+  campaignId: string; campaignName: string; sponsorName: string; clickRateVnd: number; estimatedCommissionVnd: number;
+  free: ViewsClicks; premium: ViewsClicks; products: Array<{ productId: string; name: string } & ViewsClicks>;
+}
+export interface SponsorStats extends ViewsClicks {
+  days: number; from: string; to: string; timeZone: string; estimatedCommissionVnd: number; campaigns: CampaignStats[];
+}
+export interface NewSponsoredProduct {
+  sponsorId: string; name: string; kind: SponsoredKind; sideFoodKey?: string; portion?: string;
+  amounts?: Record<string, number>; dietary?: string[]; words?: string[]; description?: string; reason: string;
+}
+export interface NewCampaign {
+  sponsorId: string; name: string; startsOn: string; endsOn: string; clickRateVnd: number; productIds: string[]; reason: string;
+}
+
+export const adminSponsoredApi = {
+  sponsors: () => api<{ items: AdminSponsor[] }>('/admin/sponsors'),
+  createSponsor: (input: { name: string; reason: string }) =>
+    api<{ items: AdminSponsor[] }>('/admin/sponsors', { method: 'POST', body: input }),
+  updateSponsor: (id: string, input: { active: boolean; reason: string }) =>
+    api<{ items: AdminSponsor[] }>(`/admin/sponsors/${id}`, { method: 'PATCH', body: input }),
+  products: () => api<AdminSponsoredProductList>('/admin/sponsored-products'),
+  createProduct: (input: NewSponsoredProduct) =>
+    api<AdminSponsoredProductList>('/admin/sponsored-products', { method: 'POST', body: input }),
+  updateProduct: (id: string, input: { active: boolean; reason: string }) =>
+    api<AdminSponsoredProductList>(`/admin/sponsored-products/${id}`, { method: 'PATCH', body: input }),
+  campaigns: () => api<{ items: AdminCampaign[] }>('/admin/sponsor-campaigns'),
+  createCampaign: (input: NewCampaign) => api<{ items: AdminCampaign[] }>('/admin/sponsor-campaigns', { method: 'POST', body: input }),
+  disableCampaign: (id: string, reason: string) =>
+    api<{ items: AdminCampaign[] }>(`/admin/sponsor-campaigns/${id}/disable`, { method: 'POST', body: { reason } }),
+  stats: (days: number) => api<SponsorStats>('/admin/sponsor-stats', { query: { days } }),
+};

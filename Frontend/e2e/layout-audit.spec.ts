@@ -133,6 +133,11 @@ async function measure(page: Page, name: string, ready: (p: Page) => Promise<voi
   }
 }
 
+/** Ch.146: in-app navigation (no reload), so the extra pages do not use up the per-IP session-check limit. */
+async function spa(page: Page, path: string) {
+  await page.evaluate((p) => { history.pushState({}, '', p); dispatchEvent(new PopStateEvent('popstate')); }, path);
+}
+
 async function signIn(browser: Browser, email: string, pw: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   watch(page, issues);
@@ -181,6 +186,11 @@ test('anonymous pages', async ({ browser }) => {
   await measure(page, 'recipes', async (p) => { await expect(p.locator('.recipe').first()).toBeVisible(); });
   await page.locator('.recipe a').first().click();
   await measure(page, 'recipe_detail', async (p) => { await expect(p.getByRole('heading', { name: 'Steps' })).toBeVisible(); });
+  // Ch.146: pages added in ch.138-145.
+  await page.goto('/pricing');
+  await measure(page, 'pricing', async (p) => { await expect(p.locator('[data-comparison]')).toBeVisible(); });
+  await page.goto('/methods');
+  await measure(page, 'methods', async (p) => { await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); });
   await page.context().close();
 });
 
@@ -212,6 +222,47 @@ test('user pages', async ({ browser }) => {
   await measure(page, 'meal_plans', async (p) => { await expect(p.locator('table.plans tr').first()).toBeVisible(); });
   await page.goto('/account');
   await measure(page, 'account', async (p) => { await expect(p.getByTestId('device-row').first()).toBeVisible(); }, false);
+  await spa(page, '/notifications');
+  await measure(page, 'notifications', async (p) => { await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); });
+  await spa(page, '/support');
+  await measure(page, 'support', async (p) => { await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); });
+  await page.context().close();
+});
+
+test('premium pages (ch.146): 14-day plan and offers', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const email = userEmail('layoutprem');
+  const pw = fixture<{ password: string }>('user', email).password;
+  fixture('premium', email);
+  const page = await signIn(browser, email, pw);
+  await spa(page, '/profile');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByRole('heading', { name: /^Current targets/ })).toBeVisible();
+  await spa(page, '/meal-plans');
+  await expect(page.locator('[data-plan-basis]')).toBeVisible();
+  await page.getByLabel('Number of days').fill('14');
+  await page.getByRole('button', { name: 'Create meal plan' }).click();
+  await expect(page).toHaveURL(/\/meal-plans\/[0-9a-f-]{36}$/, { timeout: 150_000 });
+  await measure(page, 'meal_plan_14d', async (p) => { await expect(p.locator('.card.day').first()).toBeVisible(); });
+  // Phone: the 14 day tabs are one sideways strip; pick the last day and check it is scrolled into view.
+  await page.setViewportSize(VIEWPORTS.mobile);
+  const tabs = page.locator('.day-tabs .day-tab');
+  await tabs.last().click();
+  await page.waitForTimeout(400);
+  facts.set('dayStrip', await page.evaluate(() => {
+    const strip = document.querySelector('.day-tabs') as HTMLElement;
+    const sel = strip.querySelector('.day-tab.selected') as HTMLElement | null;
+    const s = strip.getBoundingClientRect();
+    const r = sel?.getBoundingClientRect();
+    return {
+      tabs: strip.querySelectorAll('.day-tab').length,
+      stripScrollWidth: strip.scrollWidth, stripClientWidth: strip.clientWidth, stripHeight: Math.round(s.height),
+      selectedFullyVisible: !!r && r.left >= s.left - 1 && r.right <= s.right + 1,
+      pageOverflowPx: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+    };
+  }));
+  await spa(page, '/offers');
+  await measure(page, 'offers', async (p) => { await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); });
   await page.context().close();
 });
 
@@ -222,5 +273,10 @@ test('admin page (measured, not photographed)', async ({ browser }) => {
   const page = await signIn(browser, email, pw);
   await page.goto('/admin');
   await measure(page, 'admin', async (p) => { await expect(p.locator('.tile').first()).toBeVisible(); }, false);
+  // Ch.146: every Admin page behind the four-group menu of ch.145.
+  for (const path of ['reports', 'support', 'health', 'plan-feedback', 'activity', 'announcements', 'plans', 'sponsored', 'revenue']) {
+    await spa(page, `/admin/${path}`);
+    await measure(page, `admin_${path.replace('-', '_')}`, async (p) => { await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); }, false);
+  }
   await page.context().close();
 });

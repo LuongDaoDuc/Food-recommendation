@@ -3,9 +3,9 @@ import { MICRONUTRIENT_INTAKES, MICRONUTRIENT_UPPER_LIMITS } from '../nutrition/
 import { ESTIMATED_MICRONUTRIENTS, type EstimatedMicronutrient } from '../ml/ml.types';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { AdminSponsoredService, checkCoupon, checkedImage, productData } from './admin-sponsored.service';
+import { AdminSponsoredService, checkCoupon, checkCouponPercents, checkedImage, productData } from './admin-sponsored.service';
 import { CreateSponsorDto } from './dto/sponsored.dto';
-import { imageTypeOf, type MatchContext, matchProducts, MAX_IMAGE_BYTES, type ProductRow, resolveProduct } from './sponsored';
+import { couponFor, imageTypeOf, type MatchContext, matchProducts, MAX_IMAGE_BYTES, type ProductRow, resolveProduct } from './sponsored';
 import { SponsoredService } from './sponsored.service';
 
 /** The sample products of migration 20261222090000_sponsorship. */
@@ -157,7 +157,7 @@ const PRODUCT = '5b000000-0000-4000-8000-000000000001';
 const NOW = new Date('2026-12-20T10:00:00.000Z');
 const config = { get: (_key: string, fallback?: string) => fallback } as unknown as ConfigService;
 
-function userSetup(opts: { premium?: boolean; photosFail?: boolean; health?: boolean; dietary?: string[] } = {}) {
+function userSetup(opts: { premium?: boolean; year?: boolean; photosFail?: boolean; health?: boolean; dietary?: string[] } = {}) {
   const prisma: Record<string, unknown> = {
     mealPlan: { findFirst: jest.fn(async () => ({ preferenceFilters: { dietary: [], excludedIngredients: [], conditions: [] } })) },
     userProfile: { findUnique: jest.fn(async () => ({ dietaryFlags: opts.dietary ?? [], excludedIngredients: [] })) },
@@ -166,19 +166,20 @@ function userSetup(opts: { premium?: boolean; photosFail?: boolean; health?: boo
       findMany: jest.fn(async () => [{
         id: CAMPAIGN, sponsorId: 's1', productIds: [PRODUCT], sponsor: { name: 'Sample Dairy Co.', websiteUrl: 'https://example.com/d' },
         endsOn: new Date('2027-12-31T00:00:00.000Z'), couponCode: 'MILK10', couponText: '10 % off', imageId: 'campaign-picture',
+        couponPercent: 10, yearCouponCode: 'MILKYEAR30', yearCouponText: '30 % off', yearCouponPercent: 30,
       }]),
     },
     sponsoredProduct: {
       findMany: jest.fn(async () => [{
         id: PRODUCT, sponsorId: 's1', name: 'Calcium-added skim milk', kind: 'food', sideFoodKey: 'skim_milk_calcium_added',
-        portion: null, amounts: null, dietary: [], words: [], description: null, sample: true,
+        portion: null, amounts: null, dietary: [], words: [], description: null, sample: true, priceVnd: 25_555,
       }]),
     },
     auditEvent: { create: jest.fn() },
     $executeRaw: jest.fn(async () => 1),
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(prisma)),
   };
-  const subscriptions = { isPremium: jest.fn(async () => opts.premium === true) };
+  const subscriptions = { isPremium: jest.fn(async () => opts.premium === true), hasYearPlan: jest.fn(async () => opts.year === true) };
   const mealPlans = {
     photos: jest.fn(async () => {
       if (opts.photosFail) throw new Error('ML down');
@@ -237,6 +238,53 @@ describe('chapter 138: SponsoredService', () => {
       .rejects.toMatchObject({ response: { code: 'sponsored_placement_not_allowed' } });
     await expect(userSetup().service.record(USER, { productId: PRODUCT, campaignId: PLAN, placement: 'plan', kind: 'view' }, NOW))
       .rejects.toMatchObject({ response: { code: 'sponsored_offer_not_running' } });
+  });
+});
+
+describe('chapter 164: the coupon each plan gets', () => {
+  const offersOf = async (year: boolean) => (await userSetup({ premium: true, year }).service.offersPage(USER, NOW)).items;
+
+  it('monthly: the ordinary coupon and price; only told that a deeper one exists, never its code', async () => {
+    const items = await offersOf(false);
+    expect(items[0]).toMatchObject({
+      couponCode: 'MILK10', couponPercent: 10, couponForYear: false, yearCouponExists: true, priceWithCouponVnd: 23_000,
+    });
+    expect(JSON.stringify(items)).not.toMatch(/MILKYEAR30|30 % off/);
+  });
+
+  it('12 months: the deeper coupon and its price; the same products in the same order', async () => {
+    const items = await offersOf(true);
+    expect(items[0]).toMatchObject({
+      couponCode: 'MILKYEAR30', couponPercent: 30, couponForYear: true, yearCouponExists: false, priceWithCouponVnd: 17_889,
+    });
+    expect(items.map((i) => i.productId)).toEqual((await offersOf(false)).map((i) => i.productId));
+  });
+
+  it('Free: the ordinary coupon under the plan, no worked-out price, nothing about the 12-month one', async () => {
+    const { items } = await userSetup().service.forPlan(USER, PLAN, NOW);
+    expect(items[0]).toMatchObject({ couponCode: 'MILK10', yearCouponExists: false, priceWithCouponVnd: null });
+    expect(JSON.stringify(items)).not.toContain('MILKYEAR30');
+  });
+
+  it('without a 12-month coupon or a price, the ordinary coupon stays and no price is made up', () => {
+    const coupons = {
+      couponCode: 'A10', couponText: 'ten', couponPercent: 10, yearCouponCode: null, yearCouponText: null, yearCouponPercent: null,
+    };
+    expect(couponFor(coupons, null, 'year')).toMatchObject({ couponCode: 'A10', couponForYear: false, priceWithCouponVnd: null });
+    expect(couponFor({ ...coupons, couponPercent: null }, 1000, 'month').priceWithCouponVnd).toBeNull();
+  });
+
+  it('an administrator cannot save a 12-month coupon that is incomplete or not deeper', () => {
+    const code = (c: object) => { try { checkCouponPercents(c); return null; } catch (e) { return (e as { response: { code: string } }).response.code; } };
+    const year = { yearCouponCode: 'Y20', yearCouponText: 'twenty', yearCouponPercent: 20 };
+    expect(code({})).toBeNull();
+    expect(code(year)).toBeNull();
+    expect(code({ couponCode: 'M5', couponPercent: 5, ...year })).toBeNull();
+    expect(code({ couponPercent: 5 })).toBe('sponsor_coupon_incomplete');
+    expect(code({ ...year, yearCouponPercent: null })).toBe('sponsor_coupon_incomplete');
+    expect(code({ couponCode: 'M5', ...year })).toBe('sponsor_year_coupon_not_deeper');
+    expect(code({ couponCode: 'M5', couponPercent: 20, ...year })).toBe('sponsor_year_coupon_not_deeper');
+    expect(code({ couponCode: 'y20', couponPercent: 5, ...year })).toBe('sponsor_year_coupon_not_deeper');
   });
 });
 

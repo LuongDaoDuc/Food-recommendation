@@ -114,6 +114,13 @@ export function ServicePlanCard() {
               })}
             </p>
           )}
+          {/* Ch.164: the percentage of this account, from the campaigns running now. */}
+          {data.myOfferPercent != null && (
+            <p data-my-offers>
+              <strong>{t('Your plan gives you up to {n}% off products from sponsors.', { n: num(data.myOfferPercent) })}</strong>{' '}
+              <Link to="/offers">{t('Open offers from sponsors')}</Link>
+            </p>
+          )}
           <p className="small">
             {t('Allergy and health-condition filters, safe upper limits, nutrient targets and the Excel download are the same on Free and Premium.')}
           </p>

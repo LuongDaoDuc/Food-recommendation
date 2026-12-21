@@ -211,6 +211,7 @@ const prismaMock = {
     findMany: jest.fn(async () => [{ code: 'premium_month', months: 1, priceVnd: 49000 }, { code: 'premium_year', months: 12, priceVnd: 490000 }]),
   },
   payment: { findMany: jest.fn(async () => [] as unknown[]) },
+  sponsorCampaign: { findMany: jest.fn(async () => [] as unknown[]) },
   planUsage: {
     findUnique: jest.fn(async ({ where }: Row) => {
       const { userId, month } = where.userId_month as { userId: string; month: Date };

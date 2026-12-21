@@ -36,6 +36,13 @@ export function OffersPage() {
           <ul className="report-list offers-list" data-offers-status="shown">
             {data.items.map((item) => <SponsoredCard key={item.productId} item={item} placement="offers" page="offers" />)}
           </ul>
+          {/* Ch.164: said once, not on every card. */}
+          {data.items.some((item) => item.yearCouponExists) && (
+            <p className="small" data-year-coupons>
+              {t('The 12-month plan has a deeper coupon for {n} of these products.', { n: num(data.items.filter((item) => item.yearCouponExists).length) })}{' '}
+              <Link to="/pricing">{t('Compare the plans')}</Link>
+            </p>
+          )}
           <SampleNote items={data.items} />
           {data.leftOut > 0 && (
             <p className="muted small">{t('{n} products were left out by the allergy, health-condition and upper-limit checks.', { n: num(data.leftOut) })}</p>

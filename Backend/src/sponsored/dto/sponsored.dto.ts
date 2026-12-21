@@ -6,7 +6,7 @@ import {
 } from 'class-validator';
 import { DIETARY_FLAGS } from '../../ml/ml.types';
 import {
-  AUDIENCES, type Audience, EVENT_KINDS, type EventKind, MAX_CLICK_RATE_VND, MAX_PRODUCTS_PER_CAMPAIGN, PLACEMENTS, type Placement,
+  AUDIENCES, type Audience, EVENT_KINDS, type EventKind, MAX_CLICK_RATE_VND, MAX_COUPON_PERCENT, MAX_PRODUCTS_PER_CAMPAIGN, PLACEMENTS, type Placement,
   PRODUCT_KINDS, type ProductKind,
 } from '../sponsored';
 
@@ -50,6 +50,12 @@ export class SponsoredItemDto {
   @ApiProperty({ nullable: true, type: String, description: 'Text of the campaign.' }) body!: string | null;
   @ApiProperty({ nullable: true, type: String }) couponCode!: string | null;
   @ApiProperty({ nullable: true, type: String, example: '10 % off' }) couponText!: string | null;
+  @ApiProperty({ nullable: true, type: Number, description: 'Percent off (ch.164).' }) couponPercent!: number | null;
+  @ApiProperty({ description: 'This is the deeper coupon of the 12-month plan (ch.164).' }) couponForYear!: boolean;
+  @ApiProperty({ description: 'Monthly Premium: the campaign has a deeper coupon for the 12-month plan (its code is not sent).' })
+  yearCouponExists!: boolean;
+  @ApiProperty({ nullable: true, type: Number, description: 'Premium: the reference price with the coupon; the app sells nothing.' })
+  priceWithCouponVnd!: number | null;
   @ApiProperty({ description: 'Last day of the campaign: the coupon is valid until then.' }) endsOn!: string;
   @ApiProperty({ nullable: true, type: String, description: 'GET /sponsored/images/{imageId}: the product picture, else the campaign one.' })
   imageId!: string | null;
@@ -236,6 +242,10 @@ export class AdminCampaignDto {
   @ApiProperty({ nullable: true, type: String }) body!: string | null;
   @ApiProperty({ nullable: true, type: String }) couponCode!: string | null;
   @ApiProperty({ nullable: true, type: String }) couponText!: string | null;
+  @ApiProperty({ nullable: true, type: Number }) couponPercent!: number | null;
+  @ApiProperty({ nullable: true, type: String, description: '12-month Premium only (ch.164).' }) yearCouponCode!: string | null;
+  @ApiProperty({ nullable: true, type: String }) yearCouponText!: string | null;
+  @ApiProperty({ nullable: true, type: Number }) yearCouponPercent!: number | null;
 }
 
 export class AdminCampaignListDto {
@@ -249,6 +259,13 @@ export class CreateCampaignDto {
   @ApiPropertyOptional({ nullable: true, maxLength: 300 }) @Transform(emptyToNull) @given @IsString() @Length(1, 300) body?: string | null;
   @ApiPropertyOptional({ nullable: true, example: 'MILK10' }) @Transform(emptyToNull) @given @Matches(COUPON_CODE) couponCode?: string | null;
   @ApiPropertyOptional({ nullable: true, maxLength: 120 }) @Transform(emptyToNull) @given @IsString() @Length(3, 120) couponText?: string | null;
+  @ApiPropertyOptional({ nullable: true, minimum: 1, maximum: MAX_COUPON_PERCENT, description: 'Percent off, for the price with the code (ch.164).' })
+  @given @IsInt() @Min(1) @Max(MAX_COUPON_PERCENT) couponPercent?: number | null;
+  @ApiPropertyOptional({ nullable: true, example: 'MILKYEAR20', description: 'Deeper coupon, 12-month Premium only (ch.164).' })
+  @Transform(emptyToNull) @given @Matches(COUPON_CODE) yearCouponCode?: string | null;
+  @ApiPropertyOptional({ nullable: true, maxLength: 120 }) @Transform(emptyToNull) @given @IsString() @Length(3, 120) yearCouponText?: string | null;
+  @ApiPropertyOptional({ nullable: true, minimum: 1, maximum: MAX_COUPON_PERCENT })
+  @given @IsInt() @Min(1) @Max(MAX_COUPON_PERCENT) yearCouponPercent?: number | null;
   @ApiProperty({ minLength: 2, maxLength: 80 }) @Transform(trim) @IsString() @Length(2, 80) name!: string;
   @ApiProperty({ example: '2027-01-01' }) @Matches(DATE) startsOn!: string;
   @ApiProperty({ example: '2027-03-31' }) @Matches(DATE) endsOn!: string;
@@ -267,6 +284,13 @@ class CampaignAdvertDto {
   @ApiPropertyOptional({ nullable: true, example: 'MILK10' }) @Transform(emptyToNull) @given @Matches(COUPON_CODE) couponCode?: string | null;
   @ApiPropertyOptional({ nullable: true, maxLength: 120, example: '10 % off the first order' })
   @Transform(emptyToNull) @given @IsString() @Length(3, 120) couponText?: string | null;
+  @ApiPropertyOptional({ nullable: true, minimum: 1, maximum: MAX_COUPON_PERCENT, description: 'Percent off, for the price with the code (ch.164).' })
+  @given @IsInt() @Min(1) @Max(MAX_COUPON_PERCENT) couponPercent?: number | null;
+  @ApiPropertyOptional({ nullable: true, example: 'MILKYEAR20', description: 'Deeper coupon, 12-month Premium only (ch.164).' })
+  @Transform(emptyToNull) @given @Matches(COUPON_CODE) yearCouponCode?: string | null;
+  @ApiPropertyOptional({ nullable: true, maxLength: 120 }) @Transform(emptyToNull) @given @IsString() @Length(3, 120) yearCouponText?: string | null;
+  @ApiPropertyOptional({ nullable: true, minimum: 1, maximum: MAX_COUPON_PERCENT })
+  @given @IsInt() @Min(1) @Max(MAX_COUPON_PERCENT) yearCouponPercent?: number | null;
 }
 
 export class UpdateCampaignDto extends CampaignAdvertDto {

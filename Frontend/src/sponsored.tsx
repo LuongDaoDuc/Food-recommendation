@@ -71,10 +71,17 @@ export function SponsoredCard({ item, placement, page }: { item: SponsoredItem; 
             Ch.154: beside the product name, so it sits in the same place on every card. */}
         {item.sample && <span className="sample-tag" data-sample>{t('Sample')}</span>}
         {item.priceVnd !== null && <span className="muted small sponsored-price">{t('Reference price {amount}', { amount: vnd(item.priceVnd) })}</span>}
+        {/* Ch.164: Premium only; worked out by the Backend from the price and the percentage of this account's coupon. */}
+        {item.priceWithCouponVnd !== null && item.couponCode && (
+          <span className="sponsored-price with-coupon" data-price-with-coupon>
+            {t('{amount} with the code (-{percent}%)', { amount: vnd(item.priceWithCouponVnd), percent: num(item.couponPercent ?? 0) })}
+          </span>
+        )}
       </p>
       {item.body && <p className="small">{item.body}</p>}
       {item.couponCode && (
-        <div className="sponsored-coupon" data-coupon>
+        <div className="sponsored-coupon" data-coupon={item.couponForYear ? 'year' : 'standard'}>
+          {item.couponForYear && <span className="pill ok">{t('12-month plan')}</span>}
           <span className="small">{item.couponText}</span>{' '}
           <code>{item.couponCode}</code>{' '}
           <button type="button" className="link" onClick={() => copy(item.couponCode as string)}>{copied ? t('Copied') : t('Copy code')}</button>

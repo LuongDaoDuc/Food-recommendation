@@ -83,7 +83,8 @@ export const ERROR_TEXT: Record<string, string> = {
   sponsor_image_too_large: 'The picture is larger than 512 KB.',
   sponsor_image_type_invalid: 'The picture must be a JPEG, PNG or WebP file.',
   sponsor_image_not_found: 'Picture not found.',
-  sponsor_coupon_incomplete: 'A coupon needs both its code and the text of the offer.',
+  sponsor_coupon_incomplete: 'A coupon needs both its code and the text of the offer; the 12-month coupon also needs a percentage.',
+  sponsor_year_coupon_not_deeper: 'The 12-month coupon needs a higher percentage than the ordinary coupon and a code of its own.',
   sponsored_placement_not_allowed: 'Sponsored products are not shown here for your plan.',
   sponsored_offer_not_running: 'This product is not in a running campaign.',
   // step-up (ch.46)

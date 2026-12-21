@@ -57,6 +57,43 @@ export const CONDITION_WEIGHT = 2;
 export const MIN_SCORE = 0.05;
 export const MAX_PRODUCTS_PER_CAMPAIGN = 20;
 export const MAX_CLICK_RATE_VND = 100_000;
+export const MAX_COUPON_PERCENT = 90;
+
+/** Ch.164: who a coupon is worked out for. The matching above never sees this: it changes no product and no order. */
+export type CouponTier = 'free' | 'month' | 'year';
+export interface CampaignCoupons {
+  couponCode: string | null;
+  couponText: string | null;
+  couponPercent: number | null;
+  yearCouponCode: string | null;
+  yearCouponText: string | null;
+  yearCouponPercent: number | null;
+}
+export interface ShownCoupon {
+  couponCode: string | null;
+  couponText: string | null;
+  couponPercent: number | null;
+  couponForYear: boolean;
+  /** Told to monthly accounts, without the code or its percentage. */
+  yearCouponExists: boolean;
+  /** Reference price less the percentage, whole dong; Premium only, null when the price or percentage is not known. */
+  priceWithCouponVnd: number | null;
+}
+
+/** Ch.164: the one coupon this account gets. The 12-month code never leaves the Backend for anyone else. */
+export function couponFor(offer: CampaignCoupons, priceVnd: number | null, tier: CouponTier): ShownCoupon {
+  const year = tier === 'year' && offer.yearCouponCode !== null;
+  const percent = year ? offer.yearCouponPercent : offer.couponPercent;
+  return {
+    couponCode: year ? offer.yearCouponCode : offer.couponCode,
+    couponText: year ? offer.yearCouponText : offer.couponText,
+    couponPercent: percent,
+    couponForYear: year,
+    yearCouponExists: tier === 'month' && offer.yearCouponCode !== null,
+    priceWithCouponVnd: tier !== 'free' && priceVnd !== null && percent !== null
+      ? Math.round((priceVnd * (100 - percent)) / 100) : null,
+  };
+}
 
 export const SPONSOR_CREATED_EVENT = 'admin.sponsor_created';
 export const SPONSOR_UPDATED_EVENT = 'admin.sponsor_updated';

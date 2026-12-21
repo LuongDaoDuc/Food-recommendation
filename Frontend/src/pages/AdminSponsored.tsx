@@ -1,7 +1,7 @@
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AdminCampaign, AdminSponsor, AdminSponsoredProduct, adminSponsoredApi, AdminSponsoredProductList, SponsoredKind,
+  AdminCampaign, CampaignAdvert, AdminSponsor, AdminSponsoredProduct, adminSponsoredApi, AdminSponsoredProductList, SponsoredKind,
   sponsorImageUrl,
 } from '../api/endpoints';
 import { NUTRIENT_NAMES } from '../healthSummary';
@@ -238,7 +238,7 @@ function filledTexts(now: Texts): Texts {
   return Object.fromEntries(Object.entries(now).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v !== ''));
 }
 
-type FieldSpec = { key: string; label: string; type?: 'text' | 'url' | 'email' | 'tel' | 'number' | 'textarea'; max: number; wide?: boolean; placeholder?: string };
+type FieldSpec = { key: string; label: string; type?: 'text' | 'url' | 'email' | 'tel' | 'number' | 'textarea'; max: number; min?: number; step?: number; wide?: boolean; placeholder?: string };
 
 /** A set of text inputs laid out in the grid of the form. */
 function TextFields({ specs, values, onChange }: { specs: FieldSpec[]; values: Texts; onChange: (values: Texts) => void }) {
@@ -251,7 +251,7 @@ function TextFields({ specs, values, onChange }: { specs: FieldSpec[]; values: T
             ? <textarea rows={2} maxLength={f.max} value={values[f.key] ?? ''} onChange={(e) => onChange({ ...values, [f.key]: e.target.value })} />
             : (
               <input type={f.type ?? 'text'} maxLength={f.type === 'number' ? undefined : f.max} max={f.type === 'number' ? f.max : undefined}
-                min={f.type === 'number' ? 0 : undefined} step={f.type === 'number' ? 1000 : undefined} placeholder={f.placeholder}
+                min={f.type === 'number' ? f.min ?? 0 : undefined} step={f.type === 'number' ? f.step ?? 1000 : undefined} placeholder={f.placeholder}
                 value={values[f.key] ?? ''} onChange={(e) => onChange({ ...values, [f.key]: e.target.value })} />
             )}
         </label>
@@ -595,10 +595,27 @@ const CAMPAIGN_ADVERT: FieldSpec[] = [
   { key: 'body', label: 'Advert text', type: 'textarea', max: 300 },
   { key: 'couponCode', label: 'Coupon code (optional)', max: 30, placeholder: 'MILK10' },
   { key: 'couponText', label: 'What the coupon gives', max: 120 },
+  { key: 'couponPercent', label: 'Percent off with this coupon', type: 'number', min: 1, max: 90, step: 1, wide: true },
+  // Ch.164: only accounts with the 12-month plan receive this one.
+  { key: 'yearCouponCode', label: 'Deeper code for the 12-month plan (optional)', max: 30, placeholder: 'MILKYEAR20' },
+  { key: 'yearCouponText', label: 'What the deeper code gives', max: 120 },
+  { key: 'yearCouponPercent', label: 'Percent off with the deeper code', type: 'number', min: 1, max: 90, step: 1, wide: true },
 ];
 const campaignTexts = (c?: AdminCampaign): Texts => ({
   headline: c?.headline ?? '', body: c?.body ?? '', couponCode: c?.couponCode ?? '', couponText: c?.couponText ?? '',
+  couponPercent: c?.couponPercent?.toString() ?? '', yearCouponCode: c?.yearCouponCode ?? '', yearCouponText: c?.yearCouponText ?? '',
+  yearCouponPercent: c?.yearCouponPercent?.toString() ?? '',
 });
+/** The API takes percentages as numbers; an emptied one is null. */
+function campaignInput(texts: Texts): CampaignAdvert {
+  const { couponPercent, yearCouponPercent, ...rest } = texts;
+  const percent = (value: string) => (value === '' ? null : Number(value));
+  return {
+    ...rest,
+    ...(couponPercent !== undefined && { couponPercent: percent(couponPercent) }),
+    ...(yearCouponPercent !== undefined && { yearCouponPercent: percent(yearCouponPercent) }),
+  };
+}
 
 function CampaignRow({ campaign }: { campaign: AdminCampaign }) {
   const start = { name: campaign.name, ...campaignTexts(campaign) };
@@ -622,9 +639,14 @@ function CampaignRow({ campaign }: { campaign: AdminCampaign }) {
         {campaign.couponCode && (
           <p className="small" data-coupon>{t('Coupon {code}: {text}', { code: campaign.couponCode, text: campaign.couponText ?? '' })}</p>
         )}
+        {campaign.yearCouponCode && (
+          <p className="small" data-year-coupon>
+            {t('12-month plan only, {code}: {text}', { code: campaign.yearCouponCode, text: campaign.yearCouponText ?? '' })}
+          </p>
+        )}
         <div className="row">
           <RowAction label={t('Edit')} testId="edit"
-            onRun={(reason) => adminSponsoredApi.updateCampaign(campaign.id, { ...changedTexts(start, values), reason })}
+            onRun={(reason) => adminSponsoredApi.updateCampaign(campaign.id, { ...campaignInput(changedTexts(start, values)), reason })}
             fields={(
               <>
                 <label className="wide">{t('Name')}<input required minLength={2} maxLength={80} value={values.name} onChange={(e) => setValues({ ...values, name: e.target.value })} /></label>
@@ -654,7 +676,7 @@ function CampaignForm({ onDone }: { onDone: () => void }) {
   const { mutation: create, imageError, prompt } = useCreateWithImage(
     () => adminSponsoredApi.createCampaign({
       sponsorId: form.sponsorId, name: form.name.trim(), startsOn: form.startsOn, endsOn: form.endsOn,
-      clickRateVnd: Number(form.clickRateVnd), productIds: picked, reason: form.reason.trim(), ...filledTexts(texts),
+      clickRateVnd: Number(form.clickRateVnd), productIds: picked, reason: form.reason.trim(), ...campaignInput(filledTexts(texts)),
     }),
     adminSponsoredApi.setCampaignImage, file, form.reason.trim(), (imageFailed) => {
       setForm(empty); setPicked([]); setFile(null); setTexts(campaignTexts());
@@ -699,6 +721,7 @@ function CampaignForm({ onDone }: { onDone: () => void }) {
           <legend>{t('Advert')}</legend>
           <div className="sp-form inner"><TextFields specs={translated(CAMPAIGN_ADVERT)} values={texts} onChange={setTexts} /></div>
           <p className="muted small">{t('The coupon is valid from the first to the last day of the campaign; its code and text go together.')}</p>
+          <p className="muted small">{t('The 12-month code needs its text and a higher percentage than the ordinary coupon. Coupons never change which products are shown or their order.')}</p>
         </fieldset>
         <ImageField file={file} onChange={setFile} label={t('Campaign picture (optional, shown when a product has none)')} />
         <ReasonField value={form.reason} onChange={(reason) => setForm({ ...form, reason })} />

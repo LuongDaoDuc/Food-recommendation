@@ -19,7 +19,7 @@
  *                                 test run calls this once before it starts (e2e/global-setup.ts).
  *   user-plan <email>             (ch.134) add one empty 1-day plan to that demo account (needs no ML);
  *                                 print {planId}
- *   premium <email>               (ch.138) give that demo account a running 1-month Premium subscription (no payment
+ *   premium <email> [year]        (ch.138; year: ch.164) give that demo account a running 1-month (12-month) Premium subscription (no payment
  *                                 row; the VNPay flow has its own test); print {endsAt}
  *   guest-plan <guestId>          (ch.82) add one empty 1-day plan to that guest session (needs no ML);
  *                                 print {planId}
@@ -205,9 +205,9 @@ async function main() {
     } else if (command === 'premium') {
       const user = await prisma.user.findUnique({ where: { emailNormalized: demoEmail(args[0]) }, select: { id: true } });
       if (!user) throw new Error('no such demo account');
-      const endsAt = new Date(Date.now() + 30 * 86_400_000);
+      const endsAt = new Date(Date.now() + (args[1] === 'year' ? 365 : 30) * 86_400_000);
       await prisma.subscription.create({
-        data: { id: randomUUID(), userId: user.id, planCode: 'premium_month', priceVnd: 49000, startsAt: new Date(Date.now() - 60_000), endsAt },
+        data: { id: randomUUID(), userId: user.id, planCode: args[1] === 'year' ? 'premium_year' : 'premium_month', priceVnd: args[1] === 'year' ? 490000 : 49000, startsAt: new Date(Date.now() - 60_000), endsAt },
       });
       console.log(JSON.stringify({ endsAt: endsAt.toISOString() }));
     } else if (command === 'guest-plan') {
@@ -257,7 +257,7 @@ async function main() {
     } else {
       throw new Error(
         'usage: admin <email> | user <email> | exists <email> | state <email> | cleanup <run> [guestId...] | ' +
-          'dead-letter <email> | user-plan <email> | premium <email> | guest-plan <guestId> | set-dishes <guestId> <planId> <recipeId...> | forget-filters <guestId> <planId> | ' +
+          'dead-letter <email> | user-plan <email> | premium <email> [year] | guest-plan <guestId> | set-dishes <guestId> <planId> <recipeId...> | forget-filters <guestId> <planId> | ' +
           'reset-rate-limits',
       );
     }

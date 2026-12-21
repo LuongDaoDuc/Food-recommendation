@@ -33,6 +33,7 @@ const MILK: SponsoredItem = {
   portion: '1 cup', calories: 86, description: null, sample: true,
   sponsorUrl: null, sponsorDescription: null, sponsorLogoId: null, imageId: null, productUrl: null, priceVnd: null,
   headline: null, body: null, couponCode: null, couponText: null, endsOn: '2027-12-31',
+  couponPercent: null, couponForYear: false, yearCouponExists: false, priceWithCouponVnd: null,
   reasons: [{ nutrient: 'calcium', amount: 502, unit: 'mg', percentOfNeed: 50, planBelowNeed: true, forCondition: true }],
 };
 const TABLET: SponsoredItem = {
@@ -129,6 +130,29 @@ describe('chapter 138: Offers page', () => {
   });
 });
 
+describe('chapter 164: the coupon of each plan', () => {
+  const show = async (over: Partial<SponsoredItem>) => {
+    sponsored.offers.mockResolvedValueOnce({ status: 'shown', items: [{ ...MILK, priceVnd: 25000, ...over }], leftOut: 0 });
+    sponsored.event.mockResolvedValue(undefined);
+    renderWith(<OffersPage />);
+    await screen.findByText('Calcium-added skim milk');
+  };
+  it('monthly: price with the ordinary code, and one line about the deeper coupons with a link to the plans', async () => {
+    await show({ couponCode: 'M5', couponText: '5% off', couponPercent: 5, priceWithCouponVnd: 23750, yearCouponExists: true });
+    expect(screen.getByText('23,750 VND with the code (-5%)')).toBeTruthy();
+    expect(screen.queryByText('12-month plan')).toBeNull();
+    const line = document.querySelector('[data-year-coupons]') as HTMLElement;
+    expect(line.textContent).toContain('deeper coupon for 1 of these products');
+    expect(within(line).getByRole('link').getAttribute('href')).toBe('/pricing');
+  });
+  it('12 months: the deeper code is marked, and there is no line to upgrade', async () => {
+    await show({ couponCode: 'Y20', couponText: '20% off', couponPercent: 20, priceWithCouponVnd: 20000, couponForYear: true });
+    expect(screen.getByText('20,000 VND with the code (-20%)')).toBeTruthy();
+    expect(screen.getByText('12-month plan')).toBeTruthy();
+    expect(document.querySelector('[data-year-coupons]')).toBeNull();
+  });
+});
+
 describe('chapter 138: Admin sponsored products (A7)', () => {
   it('shows totals, Free and Premium apart, and sample marks', async () => {
     admin.stats.mockResolvedValue({
@@ -154,7 +178,7 @@ describe('chapter 138: Admin sponsored products (A7)', () => {
       'sponsored_product_food_unknown', 'sponsored_product_amounts_invalid', 'sponsor_campaign_dates_invalid',
       'sponsor_campaign_products_invalid', 'sponsor_campaign_already_disabled',
       'sponsored_placement_not_allowed', 'sponsored_offer_not_running',
-      'sponsor_image_missing', 'sponsor_image_too_large', 'sponsor_image_type_invalid', 'sponsor_image_not_found', 'sponsor_coupon_incomplete',
+      'sponsor_image_missing', 'sponsor_image_too_large', 'sponsor_image_type_invalid', 'sponsor_image_not_found', 'sponsor_coupon_incomplete', 'sponsor_year_coupon_not_deeper',
     ]) expect(ERROR_TEXT[code]).toBeTruthy();
   });
 });

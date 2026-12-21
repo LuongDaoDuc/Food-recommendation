@@ -27,6 +27,14 @@ export function yearSaving(plans: ServicePlan[]): number | null {
   return Math.floor(((full - year.priceVnd) / full) * 100);
 }
 
+/** Ch.164: whole monthly payments the 12-month plan saves (490,000 against 12 × 49,000: 2); 0 when less than one. */
+export function yearFreeMonths(plans: ServicePlan[]): number {
+  const month = plans.find((p) => p.code === 'premium_month');
+  const year = plans.find((p) => p.code === 'premium_year');
+  if (!month || !year || month.priceVnd <= 0) return 0;
+  return Math.max(0, Math.floor((month.priceVnd * year.months - year.priceVnd) / month.priceVnd));
+}
+
 type Action = { to: string; text: string; primary?: boolean } | { note: string };
 
 /** Free, then each Premium plan; the button depends on who is looking. */
@@ -38,6 +46,11 @@ export function PriceCards({ data, compact = false, headingLevel = 2 }: { data: 
   const tier = role === 'user' ? mine.data?.tier : undefined;
   const until = mine.data ? premiumUntil(mine.data) : null;
   const saving = yearSaving(data.plans);
+  // Ch.164: a number only when a running campaign gives the 12-month plan more than the 1-month one.
+  const yearPercent = data.yearOfferPercent ?? 0;
+  const yearDeeper = yearPercent > (data.monthOfferPercent ?? 0) ? yearPercent : null;
+  const freeMonths = yearFreeMonths(data.plans);
+  const monthPrice = data.plans.find((p) => p.code === 'premium_month')?.priceVnd;
   const signedOut = role === 'anonymous' || role === 'guest';
 
   const freeAction: Action = signedOut
@@ -72,19 +85,46 @@ export function PriceCards({ data, compact = false, headingLevel = 2 }: { data: 
         <article key={plan.code} className={plan.code === 'premium_year' ? 'price-card featured' : 'price-card'} data-price-plan={plan.code}>
           <H>
             {t(PLAN_NAME[plan.code])}
-            {plan.code === 'premium_year' && saving !== null && <span className="pill ok">{t('Save {n}%', { n: saving })}</span>}
+            {plan.code === 'premium_year' && saving !== null && (
+              <span className="pill ok">{freeMonths >= 2 ? t('{n} months free', { n: num(freeMonths) }) : t('Save {n}%', { n: saving })}</span>
+            )}
           </H>
           <p className="price">{vnd(plan.priceVnd)}</p>
           {plan.months > 1 && (
-            <p className="muted small">{t('About {amount} a month', { amount: vnd(Math.round(plan.priceVnd / plan.months)) })}</p>
+            <p className="price-per-month">{t('About {amount} a month', { amount: vnd(Math.round(plan.priceVnd / plan.months)) })}</p>
+          )}
+          {plan.code === 'premium_year' && saving !== null && monthPrice !== undefined && (
+            <p className="muted small">{t('{months} monthly payments cost {amount}', { months: num(plan.months), amount: vnd(monthPrice * plan.months) })}</p>
           )}
           <ul>
-            <li>{t('Up to {days} days, no monthly limit', { days: num(data.premiumMaxPlanDays) })}</li>
-            <li>{t('New plans avoid the dishes of your {n} latest plans', { n: num(data.premiumPlansAvoided) })}</li>
-            <li>{t('An Offers page with coupons from sponsors; never sponsored products inside plans')}</li>
-            <li>{t('Your questions to support are answered first')}</li>
-            <li>{t('Everything in Free')}</li>
-            <li>{t('Pay once through VNPay; it does not renew by itself')}</li>
+            {plan.code === 'premium_year' ? (
+              // Ch.164: only what differs from the 1-month card.
+              <>
+                <li>{t('Everything in the 1-month plan')}</li>
+                <li>
+                  <strong>
+                    {yearDeeper !== null
+                      ? t('Up to {n}% off products from sponsors, with codes only the 12-month plan gets', { n: num(yearDeeper) })
+                      : t('Deeper coupons on the Offers page, when a sponsor has one; not in the 1-month plan')}
+                  </strong>
+                </li>
+                <li>{t('One payment for 12 months through VNPay; it does not renew by itself')}</li>
+              </>
+            ) : (
+              <>
+                <li>{t('Meal plans with no sponsored products')}</li>
+                <li>{t('Up to {days} days, no monthly limit', { days: num(data.premiumMaxPlanDays) })}</li>
+                <li>{t('New plans avoid the dishes of your {n} latest plans', { n: num(data.premiumPlansAvoided) })}</li>
+                <li>{t('Your questions to support are answered first')}</li>
+                <li>
+                  {data.monthOfferPercent != null
+                    ? t('Up to {n}% off products from sponsors, on an Offers page shown only when you open it', { n: num(data.monthOfferPercent) })
+                    : t('An Offers page with coupons from sponsors, shown only when you open it')}
+                </li>
+                <li>{t('Everything else in Free')}</li>
+                <li>{t('Pay once through VNPay; it does not renew by itself')}</li>
+              </>
+            )}
           </ul>
           {tier === 'premium' && until && <p className="price-note">{t('You have Premium until {date}.', { date: dayOfTime(until) })}</p>}
           {action(premiumAction)}

@@ -21,6 +21,10 @@ export class PlansOverviewDto {
   @ApiProperty({ description: 'Most days of one meal plan on Premium (ch.145).' }) premiumMaxPlanDays!: number;
   @ApiProperty({ description: 'A new Free plan avoids the dishes of this many latest plans (ch.107).' }) freePlansAvoided!: number;
   @ApiProperty({ description: 'A new Premium plan avoids the dishes of this many latest plans (ch.145).' }) premiumPlansAvoided!: number;
+  @ApiProperty({ nullable: true, type: Number, description: 'Highest percent off a sponsor gives the 1-month plan now; null when none (ch.164).' })
+  monthOfferPercent!: number | null;
+  @ApiProperty({ nullable: true, type: Number, description: 'The same for the 12-month plan, which has deeper coupons (ch.164).' })
+  yearOfferPercent!: number | null;
   @ApiProperty({ type: [ServicePlanDto], description: 'Premium plans on sale.' }) plans!: ServicePlanDto[];
   @ApiProperty({ description: 'True when the VNPay settings are present on the server (ch.137).' }) paymentsOpen!: boolean;
 }
@@ -37,6 +41,8 @@ export class SubscriptionDto {
 
 export class MySubscriptionDto extends PlansOverviewDto {
   @ApiProperty({ enum: ['free', 'premium'] }) tier!: 'free' | 'premium';
+  @ApiProperty({ nullable: true, type: Number, description: 'Highest percent off for this account now; null on Free or when none (ch.164).' })
+  myOfferPercent!: number | null;
   @ApiProperty({ type: SubscriptionDto, nullable: true, description: 'The Premium period in force now.' })
   current!: SubscriptionDto | null;
   @ApiProperty({ description: 'Meal plans made this month (APP_TIME_ZONE) while on Free; ch.158: plans made on Premium are not counted.' }) usedThisMonth!: number;

@@ -78,7 +78,7 @@ export const COMPARISON: Array<[feature: string, guest: string | false, free: st
   ['Name, rebuild and reuse plans, add a dish from its page, say whether a plan suited you', false, true, true],
   ['Home overview and notifications', false, true, true],
   ['Report a mistake in a recipe', 'Yes', true, true],
-  ['Offers from sponsors', false, 'Under your plans', 'An Offers page with coupons; never inside plans'],
+  ['Offers from sponsors', false, 'Under your plans', 'Only on an Offers page you open yourself; deeper coupons on the 12-month plan'],
   ['Ask for help', 'One answer by email', 'Conversation on the site', 'Conversation on the site, answered first'],
   ['Download your data, choose who may see your health data', false, true, true],
 ];

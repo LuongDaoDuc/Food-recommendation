@@ -1294,7 +1294,8 @@ fieldset, [data-conditions-field], .condition-subtypes > * { min-width: 0; }
 .price-card.featured { border: 2px solid var(--accent); padding: 21px 23px; }
 .price-card :is(h2, h3) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-md); font-weight: 750; }
 .price-card .price { margin: 2px 0 0; font-size: 28px; font-weight: 850; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }
-.price-card .muted.small { margin: 0; }
+.price-card .muted.small, .price-per-month { margin: 0; }
+.price-per-month { font-size: var(--fs-md); font-weight: 700; }
 .price-card ul { margin: 6px 0 10px; padding-left: 1.2em; font-size: var(--fs-md); flex: 1; }
 .price-card .button { align-self: flex-start; }
 .price-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); font-weight: 600; }
@@ -1444,6 +1445,7 @@ nav.subnav a.active { color: inherit; font-weight: 600; border-bottom-color: cur
 .sample-tag { display: inline-block; margin-left: 8px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 3px;
   font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .sponsored-price { display: block; }
+.sponsored-price.with-coupon { font-weight: 700; }
 /* Ch.161: right under the days of a plan; side by side on wide screens so it stays short. */
 .sponsored-block { margin: 16px 0 24px; }
 @media (min-width: 900px) { .sponsored-block .report-list { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); } }

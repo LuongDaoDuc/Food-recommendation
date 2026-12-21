@@ -1071,7 +1071,7 @@ function showDay(days: MealPlanDay[], index: number, onSelect: (index: number) =
   onSelect(index);
   requestAnimationFrame(() => {
     const tab = document.getElementById(`day-tab-${days[index].dayIndex}`);
-    tab?.closest('.day-tabs')?.scrollIntoView({ block: 'start' });
+    tab?.closest('.day-tabs')?.scrollIntoView?.({ block: 'start' });
     tab?.focus({ preventScroll: true });
   });
 }

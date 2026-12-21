@@ -24,10 +24,13 @@ export class SubscriptionsService {
   ) {}
 
   /** What is on sale, for everyone (the Guest / account / Premium table, ch.134 G3). */
-  async plans(): Promise<PlansOverviewDto> {
-    const rows = await withDatabase(() => this.prisma.servicePlan.findMany({
-      where: { active: true }, orderBy: { months: 'asc' }, select: { code: true, months: true, priceVnd: true },
-    }));
+  async plans(now = new Date()): Promise<PlansOverviewDto> {
+    const [rows, offers] = await Promise.all([
+      withDatabase(() => this.prisma.servicePlan.findMany({
+        where: { active: true }, orderBy: { months: 'asc' }, select: { code: true, months: true, priceVnd: true },
+      })),
+      this.offerPercents(now),
+    ]);
     return {
       freeMonthlyPlans: FREE_MONTHLY_PLANS,
       freeMaxPlanDays: FREE_MAX_PLAN_DAYS,
@@ -36,13 +39,39 @@ export class SubscriptionsService {
       premiumPlansAvoided: PREMIUM_PLANS_AVOIDED,
       plans: rows.map((row) => ({ ...row, code: row.code as ServicePlanCode })),
       paymentsOpen: this.vnpay.open,
+      ...offers,
+    };
+  }
+
+  /**
+   * Ch.164: the highest percentages sponsors give now, so the pages never promise more than a running campaign has:
+   * campaigns not stopped, inside their days, of an active sponsor, with at least one active product.
+   */
+  private async offerPercents(now: Date): Promise<Pick<PlansOverviewDto, 'monthOfferPercent' | 'yearOfferPercent'>> {
+    const today = new Date(`${todayInTimeZone(this.config.get<string>('APP_TIME_ZONE', DEFAULT_TIME_ZONE), now)}T00:00:00.000Z`);
+    const campaigns = await withDatabase(() => this.prisma.sponsorCampaign.findMany({
+      where: {
+        disabledAt: null, startsOn: { lte: today }, endsOn: { gte: today }, sponsor: { active: true },
+        OR: [{ couponPercent: { not: null } }, { yearCouponPercent: { not: null } }],
+      },
+      select: { productIds: true, couponPercent: true, yearCouponPercent: true },
+    }));
+    if (campaigns.length === 0) return { monthOfferPercent: null, yearOfferPercent: null };
+    const active = new Set((await withDatabase(() => this.prisma.sponsoredProduct.findMany({
+      where: { id: { in: campaigns.flatMap((c) => c.productIds) }, active: true }, select: { id: true },
+    }))).map((row) => row.id));
+    const shown = campaigns.filter((c) => c.productIds.some((id) => active.has(id)));
+    const highest = (values: Array<number | null>) => values.reduce<number | null>((a, b) => (b !== null && (a === null || b > a) ? b : a), null);
+    return {
+      monthOfferPercent: highest(shown.map((c) => c.couponPercent)),
+      yearOfferPercent: highest(shown.flatMap((c) => [c.couponPercent, c.yearCouponPercent])),
     };
   }
 
   async mine(userId: string, now = new Date()): Promise<MySubscriptionDto> {
     const { month, next } = this.month(now);
     const [overview, history, usage] = await Promise.all([
-      this.plans(),
+      this.plans(now),
       withDatabase(() => this.prisma.subscription.findMany({ where: { userId }, orderBy: [{ startsAt: 'desc' }, { id: 'asc' }] })),
       withDatabase(() => this.prisma.planUsage.findUnique({
         where: { userId_month: { userId, month: new Date(`${month}T00:00:00.000Z`) } }, select: { used: true },
@@ -50,9 +79,12 @@ export class SubscriptionsService {
     ]);
     const current = history.find((row) => row.startsAt <= now && row.endsAt > now && !row.refundedAt) ?? null;
     const used = usage?.used ?? 0;
+    // Same rule as hasYearPlan.
+    const year = history.some((row) => row.planCode === 'premium_year' && row.endsAt > now && !row.refundedAt);
     return {
       ...overview,
       tier: current ? 'premium' : 'free',
+      myOfferPercent: !current ? null : year ? overview.yearOfferPercent : overview.monthOfferPercent,
       current: current ? toDto(current) : null,
       usedThisMonth: used,
       remaining: current ? null : Math.max(0, FREE_MONTHLY_PLANS - used),
@@ -63,6 +95,18 @@ export class SubscriptionsService {
 
   async isPremium(userId: string, now = new Date()): Promise<boolean> {
     const count = await withDatabase(() => this.prisma.subscription.count({ where: { userId, ...activeSubscription(now) } }));
+    return count > 0;
+  }
+
+  /**
+   * Ch.164: whether the 12-month plan's sponsor coupons are for this account: Premium in force, and a 12-month period
+   * that is paid, not refunded and not over. A 12-month period bought during a monthly one starts later but counts now.
+   */
+  async hasYearPlan(userId: string, now = new Date()): Promise<boolean> {
+    if (!(await this.isPremium(userId, now))) return false;
+    const count = await withDatabase(() => this.prisma.subscription.count({
+      where: { userId, planCode: 'premium_year', endsAt: { gt: now }, refundedAt: null },
+    }));
     return count > 0;
   }
 

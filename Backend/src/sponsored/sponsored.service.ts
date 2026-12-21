@@ -16,7 +16,7 @@ import {
   SponsoredEventDto, SponsoredItemDto, SponsoredOffersDto, SponsoredPlanDto, SponsoredSettingsDto,
 } from './dto/sponsored.dto';
 import {
-  type Audience, type Match, type MatchContext, MAX_SHOWN_IN_PLAN, matchProducts, type ProductRow,
+  type Audience, type CampaignCoupons, couponFor, type CouponTier, type Match, type MatchContext, MAX_SHOWN_IN_PLAN, matchProducts, type ProductRow,
 } from './sponsored';
 
 const UNITS: Record<EstimatedMicronutrient, 'mg' | 'µg'> = {
@@ -26,7 +26,7 @@ const UNITS: Record<EstimatedMicronutrient, 'mg' | 'µg'> = {
 
 const DAY_MS = 24 * 60 * 60_000;
 
-interface Offer extends ProductRow {
+interface Offer extends ProductRow, CampaignCoupons {
   campaignId: string;
   sponsorName: string;
   description: string | null;
@@ -39,8 +39,6 @@ interface Offer extends ProductRow {
   priceVnd: number | null;
   headline: string | null;
   body: string | null;
-  couponCode: string | null;
-  couponText: string | null;
   endsOn: string;
 }
 
@@ -102,7 +100,7 @@ export class SponsoredService {
       conditions: union(filters?.conditions, person.conditions) as HealthCondition[],
       days, needs: person.needs, upperLimits: person.upperLimits,
     }, MAX_SHOWN_IN_PLAN);
-    const items = result.shown.map((match) => itemDto(match, offers));
+    const items = result.shown.map((match) => itemDto(match, offers, 'free'));
     return { status: items.length > 0 ? 'shown' : 'none', items };
   }
 
@@ -113,7 +111,8 @@ export class SponsoredService {
     if (!person) return { status: 'no_health_profile', items: [], leftOut: 0 };
     const offers = await this.offers(now);
     const result = matchProducts(offers, { ...person, days: null });
-    return { status: 'shown', items: result.shown.map((match) => itemDto(match, offers)), leftOut: result.excluded.length };
+    const tier: CouponTier = (await this.subscriptions.hasYearPlan(userId, now)) ? 'year' : 'month';
+    return { status: 'shown', items: result.shown.map((match) => itemDto(match, offers, tier)), leftOut: result.excluded.length };
   }
 
   /**
@@ -194,7 +193,10 @@ export class SponsoredService {
           sponsorUrl: campaign.sponsor.websiteUrl, sponsorDescription: campaign.sponsor.description,
           sponsorLogoId: campaign.sponsor.logoImageId, imageId: product.imageId ?? campaign.imageId ?? null,
           productUrl: product.productUrl, priceVnd: product.priceVnd, headline: campaign.headline, body: campaign.body,
-          couponCode: campaign.couponCode, couponText: campaign.couponText, endsOn: campaign.endsOn.toISOString().slice(0, 10),
+          couponCode: campaign.couponCode ?? null, couponText: campaign.couponText ?? null, couponPercent: campaign.couponPercent ?? null,
+          // Ch.164: only itemDto (couponFor) decides who receives the 12-month coupon.
+          yearCouponCode: campaign.yearCouponCode ?? null, yearCouponText: campaign.yearCouponText ?? null,
+          yearCouponPercent: campaign.yearCouponPercent ?? null, endsOn: campaign.endsOn.toISOString().slice(0, 10),
         });
       }
     }
@@ -227,7 +229,7 @@ export class SponsoredService {
 
 const union = (a: readonly string[] = [], b: readonly string[] = []) => [...new Set([...a, ...b])];
 
-function itemDto(match: Match, offers: readonly Offer[]): SponsoredItemDto {
+function itemDto(match: Match, offers: readonly Offer[], tier: CouponTier): SponsoredItemDto {
   const offer = offers.find((row) => row.id === match.product.id)!;
   return {
     productId: offer.id, campaignId: offer.campaignId, sponsorName: offer.sponsorName, name: offer.name,
@@ -235,7 +237,7 @@ function itemDto(match: Match, offers: readonly Offer[]): SponsoredItemDto {
     calories: Math.round(match.product.nutrition.calories), description: offer.description, sample: offer.sample,
     sponsorUrl: offer.sponsorUrl, sponsorDescription: offer.sponsorDescription, sponsorLogoId: offer.sponsorLogoId,
     imageId: offer.imageId, productUrl: offer.productUrl, priceVnd: offer.priceVnd, headline: offer.headline, body: offer.body,
-    couponCode: offer.couponCode, couponText: offer.couponText, endsOn: offer.endsOn,
+    ...couponFor(offer, offer.priceVnd ?? null, tier), endsOn: offer.endsOn,
     reasons: match.reasons.map((reason) => ({ ...reason, unit: UNITS[reason.nutrient] })),
   };
 }

@@ -11,7 +11,7 @@ vi.mock('./api/endpoints', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api/endpoints')>()),
   subscriptionApi: { plans: vi.fn(), mine: async () => mine.value, cancel: vi.fn() },
 }));
-import { PriceCards, yearSaving } from './pricing';
+import { PriceCards, yearFreeMonths, yearSaving } from './pricing';
 
 const PLANS: PlansOverview = {
   freeMonthlyPlans: 4, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, freePlansAvoided: 2, premiumPlansAvoided: 5, paymentsOpen: true,
@@ -41,6 +41,9 @@ describe('Plans and prices (ch.140)', () => {
     expect(yearSaving(PLANS.plans)).toBe(16); // 490,000 against 12 × 49,000 = 588,000
     expect(yearSaving([PLANS.plans[0], { code: 'premium_year', months: 12, priceVnd: 588000 }])).toBeNull();
     expect(yearSaving([PLANS.plans[0]])).toBeNull();
+    // Ch.164: whole months saved, from the prices.
+    expect(yearFreeMonths(PLANS.plans)).toBe(2);
+    expect(yearFreeMonths([PLANS.plans[0], { code: 'premium_year', months: 12, priceVnd: 550000 }])).toBe(0);
   });
 
   it('shows Free and both Premium plans with prices from the API; a visitor is asked to create an account', () => {
@@ -50,7 +53,11 @@ describe('Plans and prices (ch.140)', () => {
     expect(card('free').textContent).not.toContain('0 VND');
     expect(card('free').textContent).toContain('4 meal plans a month, up to 7 days each');
     expect(card('premium_month').textContent).toContain('49,000 VND');
-    expect(card('premium_year').textContent).toContain('Save 16%');
+    expect(card('premium_year').textContent).toContain('2 months free');
+    expect(card('premium_year').textContent).toContain('12 monthly payments cost 588,000 VND');
+    expect(card('premium_year').textContent).toContain('Deeper coupons on the Offers page');
+    expect(card('premium_month').textContent).not.toContain('Deeper coupons');
+    expect(card('premium_month').textContent).toContain('Meal plans with no sponsored products');
     expect(card('premium_year').textContent).toContain('About 40,833 VND a month');
     expect(within(card('free')).getByRole('link', { name: 'Create a free account' }).getAttribute('href')).toBe('/register');
     expect(screen.getAllByRole('link', { name: 'Create account' }).map((a) => a.getAttribute('href')))
@@ -81,6 +88,16 @@ describe('Plans and prices (ch.140)', () => {
     show({ ...PLANS, paymentsOpen: false });
     expect((await screen.findAllByText(/payment is not set up/)).length).toBe(2);
     expect(screen.queryByRole('link', { name: 'Upgrade to Premium' })).toBeNull();
+  });
+
+  it('ch.164: the cards say the percent off from the running campaigns, and no number when there is none', () => {
+    show({ ...PLANS, monthOfferPercent: 5, yearOfferPercent: 20 });
+    expect(card('premium_month').textContent).toContain('Up to 5% off products from sponsors');
+    expect(card('premium_year').textContent).toContain('Up to 20% off products from sponsors');
+    cleanup();
+    show({ ...PLANS, monthOfferPercent: null, yearOfferPercent: null });
+    expect(card('premium_month').textContent).not.toContain('% off');
+    expect(card('premium_year').textContent).not.toContain('% off');
   });
 
   it('ch.145: the Premium card lists its perks with numbers from the API', () => {

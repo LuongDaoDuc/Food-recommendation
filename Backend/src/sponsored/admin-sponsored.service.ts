@@ -13,7 +13,7 @@ import {
   UpdateCampaignDto, UpdateSponsorDto, UpdateSponsoredProductDto,
 } from './dto/sponsored.dto';
 import {
-  imageTypeOf, MAX_IMAGE_BYTES, SPONSOR_CAMPAIGN_CREATED_EVENT, SPONSOR_CAMPAIGN_DISABLED_EVENT, SPONSOR_CAMPAIGN_IMAGE_EVENT,
+  type CampaignCoupons, imageTypeOf, MAX_IMAGE_BYTES, SPONSOR_CAMPAIGN_CREATED_EVENT, SPONSOR_CAMPAIGN_DISABLED_EVENT, SPONSOR_CAMPAIGN_IMAGE_EVENT,
   SPONSOR_CAMPAIGN_UPDATED_EVENT, SPONSOR_CREATED_EVENT, SPONSOR_LOGO_EVENT, SPONSOR_UPDATED_EVENT, SPONSORED_PRODUCT_CREATED_EVENT, SPONSORED_PRODUCT_IMAGE_EVENT,
   SPONSORED_PRODUCT_UPDATED_EVENT, SUPPLEMENT_NUTRIENTS, supplementAmounts,
 } from './sponsored';
@@ -158,6 +158,7 @@ export class AdminSponsoredService {
       }
       const advert = picked(input, CAMPAIGN_FIELDS);
       checkCoupon(advert.couponCode ?? null, advert.couponText ?? null);
+      checkCouponPercents(advert);
       await tx.sponsorCampaign.create({
         data: {
           ...advert, id, sponsorId: input.sponsorId, name: input.name, startsOn: new Date(`${input.startsOn}T00:00:00.000Z`),
@@ -182,6 +183,7 @@ export class AdminSponsoredService {
       if (Object.keys(data).length === 0) throw noChange();
       const next = { ...row, ...data };
       checkCoupon(next.couponCode, next.couponText);
+      checkCouponPercents(next);
       await tx.sponsorCampaign.update({ where: { id }, data });
       await audit(tx, actorId, now, SPONSOR_CAMPAIGN_UPDATED_EVENT, { reason: input.reason, campaignId: id, ...(data as Prisma.InputJsonObject) });
     });
@@ -330,6 +332,8 @@ function campaignDto(row: SponsorCampaign, sponsorName: string, today: string): 
     id: row.id, sponsorId: row.sponsorId, sponsorName, name: row.name, startsOn, endsOn, clickRateVnd: row.clickRateVnd,
     productIds: row.productIds, disabledAt: row.disabledAt?.toISOString() ?? null, state, imageId: row.imageId,
     headline: row.headline, body: row.body, couponCode: row.couponCode, couponText: row.couponText,
+    couponPercent: row.couponPercent, yearCouponCode: row.yearCouponCode, yearCouponText: row.yearCouponText,
+    yearCouponPercent: row.yearCouponPercent,
   };
 }
 
@@ -345,11 +349,13 @@ async function audit(tx: Prisma.TransactionClient, actorId: string, now: Date, e
 }
 
 const SPONSOR_FIELDS = ['websiteUrl', 'description', 'contactName', 'contactEmail', 'contactPhone', 'notes'] as const;
-const CAMPAIGN_FIELDS = ['headline', 'body', 'couponCode', 'couponText'] as const;
+const CAMPAIGN_FIELDS = [
+  'headline', 'body', 'couponCode', 'couponText', 'couponPercent', 'yearCouponCode', 'yearCouponText', 'yearCouponPercent',
+] as const;
 
 /** The given fields (null clears; undefined is left out). */
-function picked<T extends object, K extends keyof T & string>(input: T, keys: readonly K[]): Partial<Record<K, Exclude<T[K], undefined>>> {
-  const out: Partial<Record<K, Exclude<T[K], undefined>>> = {};
+function picked<T extends object, K extends keyof T & string>(input: T, keys: readonly K[]): { [P in K]?: Exclude<T[P], undefined> } {
+  const out: { [P in K]?: Exclude<T[P], undefined> } = {};
   for (const key of keys) if (input[key] !== undefined) out[key] = (input[key] ?? null) as Exclude<T[K], undefined>;
   return out;
 }
@@ -370,6 +376,30 @@ export function checkCoupon(code: string | null, text: string | null): void {
   if ((code === null) !== (text === null)) {
     throw new BadRequestException({
       code: 'sponsor_coupon_incomplete', message: 'A coupon needs both its code and the text of the offer.',
+    });
+  }
+}
+
+/**
+ * Ch.164, the same rules as the database checks: a percentage needs its coupon; the 12-month coupon has code, text and
+ * percentage; next to an ordinary coupon it has another code and a higher percentage (so the ordinary one is stated).
+ */
+export function checkCouponPercents(c: Partial<CampaignCoupons>): void {
+  const code = c.couponCode ?? null;
+  const percent = c.couponPercent ?? null;
+  const year = [c.yearCouponCode ?? null, c.yearCouponText ?? null, c.yearCouponPercent ?? null];
+  const given = year.filter((value) => value !== null).length;
+  if ((percent !== null && code === null) || (given !== 0 && given !== 3)) {
+    throw new BadRequestException({
+      code: 'sponsor_coupon_incomplete',
+      message: 'A percentage needs its coupon, and the 12-month coupon needs its code, text and percentage.',
+    });
+  }
+  if (given === 3 && code !== null
+    && (percent === null || c.yearCouponPercent! <= percent || c.yearCouponCode!.toUpperCase() === code.toUpperCase())) {
+    throw new BadRequestException({
+      code: 'sponsor_year_coupon_not_deeper',
+      message: 'The 12-month coupon needs a higher percentage than the ordinary coupon and a code of its own.',
     });
   }
 }

@@ -56,7 +56,7 @@ describe('HomePage D+ (ch.119)', () => {
     const row = async (name: string) => (await table.findByRole('rowheader', { name })).closest('tr')!.textContent;
     expect(await row('Meal plans from your body metrics')).toContain('Up to 7 days, 4 plans a monthUp to 14 days, no monthly limit');
     expect(await row('New plans avoid the dishes of your latest plans')).toContain('Your 2 latest plansYour 5 latest plans');
-    expect(await row('Offers from sponsors')).toContain('An Offers page with coupons; never inside plans');
+    expect(await row('Offers from sponsors')).toContain('deeper coupons on the 12-month plan');
     expect(await row('Ask for help')).toContain('Conversation on the site, answered first');
     expect(await screen.findByText('1–14')).toBeTruthy();
   });

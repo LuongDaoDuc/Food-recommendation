@@ -1257,6 +1257,9 @@ export interface PlansOverview {
   premiumMaxPlanDays: number;
   freePlansAvoided: number;
   premiumPlansAvoided: number;
+  /** Ch.164: highest percent off sponsors give each plan now; null when none. */
+  monthOfferPercent?: number | null;
+  yearOfferPercent?: number | null;
   plans: ServicePlan[];
   paymentsOpen: boolean;
 }
@@ -1265,6 +1268,8 @@ export interface SubscriptionPeriod {
   cancelledAt: string | null; refundedAt: string | null;
 }
 export interface MySubscription extends PlansOverview {
+  /** Ch.164: the same for this account; null on Free. */
+  myOfferPercent?: number | null;
   tier: 'free' | 'premium';
   current: SubscriptionPeriod | null;
   usedThisMonth: number;
@@ -1360,6 +1365,8 @@ export interface SponsoredItem {
   sponsorUrl: string | null; sponsorDescription: string | null; sponsorLogoId: string | null; imageId: string | null;
   productUrl: string | null; priceVnd: number | null; headline: string | null; body: string | null;
   couponCode: string | null; couponText: string | null; endsOn: string;
+  /** Ch.164: the coupon this account gets; the 12-month one is never sent to others, only that it exists (monthly). */
+  couponPercent: number | null; couponForYear: boolean; yearCouponExists: boolean; priceWithCouponVnd: number | null;
 }
 export interface SponsoredPlan { status: 'shown' | 'premium' | 'none' | 'unavailable'; items: SponsoredItem[] }
 export interface SponsoredOffers { status: 'shown' | 'free' | 'no_health_profile'; items: SponsoredItem[]; leftOut: number }
@@ -1383,7 +1390,11 @@ export interface SponsorFields {
   websiteUrl?: string; description?: string; contactName?: string; contactEmail?: string; contactPhone?: string; notes?: string;
 }
 export interface ProductFields { name?: string; description?: string; productUrl?: string; priceVnd?: number | null }
-export interface CampaignAdvert { name?: string; headline?: string; body?: string; couponCode?: string; couponText?: string }
+/** Ch.164: percent off, and the deeper coupon of the 12-month plan. */
+export interface CouponExtras {
+  couponPercent?: number | null; yearCouponCode?: string; yearCouponText?: string; yearCouponPercent?: number | null;
+}
+export type CampaignAdvert = { name?: string; headline?: string; body?: string; couponCode?: string; couponText?: string } & CouponExtras
 export interface AdminSponsoredProduct {
   id: string; sponsorId: string; sponsorName: string; name: string; kind: SponsoredKind; sideFoodKey: string | null;
   portion: string; amounts: Record<string, number>; dietary: string[]; description: string | null; sample: boolean; active: boolean;
@@ -1397,6 +1408,7 @@ export interface AdminCampaign {
   id: string; sponsorId: string; sponsorName: string; name: string; startsOn: string; endsOn: string; clickRateVnd: number;
   productIds: string[]; disabledAt: string | null; state: 'scheduled' | 'running' | 'ended' | 'disabled'; imageId: string | null;
   headline: string | null; body: string | null; couponCode: string | null; couponText: string | null;
+  couponPercent: number | null; yearCouponCode: string | null; yearCouponText: string | null; yearCouponPercent: number | null;
 }
 export interface AdminCampaignList { items: AdminCampaign[]; createdId?: string }
 export interface ViewsClicks { views: number; clicks: number }
@@ -1412,7 +1424,7 @@ export interface NewSponsoredProduct {
   amounts?: Record<string, number>; dietary?: string[]; words?: string[]; description?: string; reason: string;
   productUrl?: string; priceVnd?: number;
 }
-export interface NewCampaign {
+export interface NewCampaign extends CouponExtras {
   sponsorId: string; name: string; startsOn: string; endsOn: string; clickRateVnd: number; productIds: string[]; reason: string;
   headline?: string; body?: string; couponCode?: string; couponText?: string;
 }

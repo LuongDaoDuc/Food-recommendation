@@ -804,6 +804,11 @@ model SponsorCampaign {
   body         String?            @db.VarChar(300)
   couponCode   String?            @map("coupon_code") @db.VarChar(30)
   couponText   String?            @map("coupon_text") @db.VarChar(120)
+  /// Ch.164: percent off (to show the price with the code), and a deeper coupon only the 12-month plan receives.
+  couponPercent     Int?          @map("coupon_percent")
+  yearCouponCode    String?       @map("year_coupon_code") @db.VarChar(30)
+  yearCouponText    String?       @map("year_coupon_text") @db.VarChar(120)
+  yearCouponPercent Int?          @map("year_coupon_percent")
   createdBy    String?            @map("created_by") @db.Uuid
   createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   sponsor      Sponsor            @relation(fields: [sponsorId], references: [id], onDelete: Restrict, onUpdate: Cascade)

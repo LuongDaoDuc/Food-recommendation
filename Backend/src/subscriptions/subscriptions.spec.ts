@@ -24,8 +24,10 @@ describe('chapter 136: months of the Free count', () => {
 });
 
 describe('chapter 136: SubscriptionsService', () => {
-  function setup(opts: { premium?: boolean; rows?: { used: number }[]; history?: unknown[]; used?: number } = {}) {
+  function setup(opts: { premium?: boolean; rows?: { used: number }[]; history?: unknown[]; used?: number; campaigns?: unknown[]; activeProducts?: string[] } = {}) {
     const prisma = {
+      sponsorCampaign: { findMany: jest.fn(async () => opts.campaigns ?? []) },
+      sponsoredProduct: { findMany: jest.fn(async () => (opts.activeProducts ?? []).map((id) => ({ id }))) },
       servicePlan: { findMany: jest.fn(async () => [{ code: 'premium_month', months: 1, priceVnd: 49000 }]) },
       subscription: {
         count: jest.fn(async () => (opts.premium ? 1 : 0)),
@@ -69,6 +71,34 @@ describe('chapter 136: SubscriptionsService', () => {
     const premium = await setup({ used: 12, history: [period()] }).service.mine(USER, NOW);
     expect(premium).toMatchObject({ tier: 'premium', remaining: null, usedThisMonth: 12 });
     expect(premium.current?.planCode).toBe('premium_month');
+  });
+
+  it('ch.164: the 12-month coupons need Premium in force and a 12-month period not refunded and not over', async () => {
+    const free = setup();
+    expect(await free.service.hasYearPlan(USER, NOW)).toBe(false);
+    const { service, prisma } = setup({ premium: true });
+    expect(await service.hasYearPlan(USER, NOW)).toBe(true);
+    // No startsAt: a 12-month period bought during a monthly one counts before it starts.
+    expect((prisma.subscription.count.mock.calls as unknown[][])[1][0]).toEqual({
+      where: { userId: USER, planCode: 'premium_year', endsAt: { gt: NOW }, refundedAt: null },
+    });
+    prisma.subscription.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    expect(await service.hasYearPlan(USER, NOW)).toBe(false);
+  });
+
+  it('ch.164: says the highest percent off now, per plan, from campaigns with an active product', async () => {
+    const campaigns = [
+      { productIds: ['a'], couponPercent: 5, yearCouponPercent: 20 },
+      { productIds: ['b'], couponPercent: 8, yearCouponPercent: null },
+      { productIds: ['off'], couponPercent: 50, yearCouponPercent: 90 },
+    ];
+    const sale = { campaigns, activeProducts: ['a', 'b'] };
+    expect(await setup(sale).service.mine(USER, NOW)).toMatchObject({ monthOfferPercent: 8, yearOfferPercent: 20, myOfferPercent: null });
+    expect((await setup({ ...sale, history: [period()] }).service.mine(USER, NOW)).myOfferPercent).toBe(8);
+    const later = period({ planCode: 'premium_year', startsAt: new Date('2027-01-01T00:00:00.000Z'), endsAt: new Date('2028-01-01T00:00:00.000Z') });
+    expect((await setup({ ...sale, history: [later, period()] }).service.mine(USER, NOW)).myOfferPercent).toBe(20);
+    expect((await setup({ ...sale, history: [period(), { ...later, refundedAt: NOW }] }).service.mine(USER, NOW)).myOfferPercent).toBe(8);
+    expect(await setup().service.plans(NOW)).toMatchObject({ monthOfferPercent: null, yearOfferPercent: null });
   });
 
   it('ch.158: canMakePlan reads the month of the given day; Premium always can', async () => {

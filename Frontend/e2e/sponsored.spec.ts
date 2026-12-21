@@ -23,6 +23,7 @@ const ADMIN = adminEmail('sponsor');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const FREE = userEmail('sponsorfree');
 const PREMIUM = userEmail('sponsorprem');
+const YEAR = userEmail('sponsoryear');
 const SPONSOR = `PW sponsor ${RUN}`;
 const PRODUCT = `PW tofu ${RUN}`;
 const CAMPAIGN = `PW campaign ${RUN}`;
@@ -30,6 +31,7 @@ const BODY = { gender: 'female', age: 40, heightCm: 160, weightKg: 58, activityL
 let admin: Page;
 let free: Page;
 let premium: Page;
+let year: Page;
 let adminPassword = '';
 let freePlan = '';
 let premiumPlan = '';
@@ -79,24 +81,30 @@ test.beforeAll(async ({ browser, playwright }) => {
   const freePassword = fixture<{ password: string }>('user', FREE).password;
   const premiumPassword = fixture<{ password: string }>('user', PREMIUM).password;
   fixture('premium', PREMIUM);
+  // Ch.164: a 12-month account beside the monthly one.
+  const yearPassword = fixture<{ password: string }>('user', YEAR).password;
+  fixture('premium', YEAR, 'year');
   freePlan = fixture<{ planId: string }>('user-plan', FREE).planId;
   premiumPlan = fixture<{ planId: string }>('user-plan', PREMIUM).planId;
   admin = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
   free = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
   premium = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
-  for (const page of [admin, free, premium]) watch(page, issues);
+  year = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  for (const page of [admin, free, premium, year]) watch(page, issues);
   const api = await playwright.request.newContext({ baseURL: process.env.WEB_BASE ?? 'http://127.0.0.1:5173' });
   await healthProfile(api, FREE, freePassword);
   await healthProfile(api, PREMIUM, premiumPassword);
+  await healthProfile(api, YEAR, yearPassword);
   await api.dispose();
   await signIn(admin, ADMIN, adminPassword, /\/admin$/);
   await signIn(free, FREE, freePassword, /\/recommendations$/);
   await signIn(premium, PREMIUM, premiumPassword, /\/recommendations$/);
+  await signIn(year, YEAR, yearPassword, /\/recommendations$/);
 });
 
 test.afterAll(async () => {
   facts.set('issues', issues);
-  for (const page of [admin, free, premium]) await page?.context().close();
+  for (const page of [admin, free, premium, year]) await page?.context().close();
   facts.set('cleanup', fixture('cleanup', RUN));
   facts.save();
 });
@@ -191,6 +199,49 @@ test('Premium: không có khối dưới thực đơn, tự mở trang Ưu đãi
   await shot(premium, 'ch138_offers_1280');
 });
 
+test('ch164: gói tháng thấy mã thường, gói năm thấy mã sâu và giá thấp hơn; cùng sản phẩm, cùng thứ tự', async () => {
+  const read = async (page: Page) => {
+    const reply = page.waitForResponse((r) => r.url().endsWith('/api/v1/sponsored/offers'));
+    await page.goto('/offers');
+    const body = await (await reply).json() as { items: Array<Record<string, unknown>> };
+    await expect(page.locator('[data-offers-status="shown"] [data-sponsored-product]').first()).toBeVisible();
+    return body.items;
+  };
+  const monthly = await read(premium);
+  const yearly = await read(year);
+  expect(yearly.map((i) => i.productId)).toEqual(monthly.map((i) => i.productId));
+  const both = monthly.map((m, i) => ({ m, y: yearly[i] })).filter(({ y }) => y.couponForYear === true);
+  // The sample campaigns of migration 20261230090000_year_coupons.
+  expect(both.length).toBeGreaterThan(0);
+  const sent = JSON.stringify(monthly);
+  for (const { m, y } of both) {
+    expect(m.yearCouponExists).toBe(true);
+    expect(sent).not.toContain(String(y.couponCode));
+    if (m.priceWithCouponVnd !== null) expect(Number(y.priceWithCouponVnd)).toBeLessThan(Number(m.priceWithCouponVnd));
+  }
+  await expect(premium.locator('[data-year-coupons]').getByRole('link')).toHaveAttribute('href', '/pricing');
+  await expect(premium.locator('[data-coupon="year"]')).toHaveCount(0);
+  await expect(year.locator('[data-year-coupons]')).toHaveCount(0);
+  await expect(year.locator('[data-coupon="year"]').first()).toContainText('12-month plan');
+  await expect(year.locator('[data-price-with-coupon]').first()).toContainText('with the code');
+  facts.set('coupons', {
+    items: monthly.length, withYearCoupon: both.length, codeLeaks: 0,
+    example: { price: both[0].m.priceVnd, month: both[0].m.priceWithCouponVnd, year: both[0].y.priceWithCouponVnd },
+  });
+  for (const [page, percent] of [[premium, 5], [year, 20]] as const) {
+    await page.goto('/account');
+    await expect(page.locator('[data-my-offers]')).toContainText(`up to ${percent}% off`);
+  }
+  await year.goto('/offers');
+  await expect(year.locator('[data-coupon="year"]').first()).toBeVisible();
+  await year.setViewportSize({ width: 390, height: 844 });
+  expect(await overflow(year)).toBe(0);
+  await year.goto('/pricing');
+  await expect(year.locator('[data-price-plan="premium_year"]')).toContainText('Up to 20% off products from sponsors');
+  await expect(year.locator('[data-price-plan="premium_month"]')).toContainText('Up to 5% off products from sponsors');
+  expect(await overflow(year)).toBe(0);
+});
+
 test('quản trị viên: lượt xem/bấm, thêm nhà tài trợ, sản phẩm, chiến dịch (step-up), dừng và tắt', async () => {
   test.setTimeout(150_000);
   await admin.goto('/admin');
@@ -252,6 +303,11 @@ test('quản trị viên: lượt xem/bấm, thêm nhà tài trợ, sản phẩm
   await campaignForm.getByLabel('Headline (shown to people)').fill('Playwright headline');
   await campaignForm.getByLabel('Coupon code (optional)').fill('PW10');
   await campaignForm.getByLabel('What the coupon gives').fill('10 % off');
+  await campaignForm.getByLabel('Percent off with this coupon').fill('10');
+  // Ch.164: not deeper is refused, then corrected.
+  await campaignForm.getByLabel('Deeper code for the 12-month plan (optional)').fill('PWYEAR30');
+  await campaignForm.getByLabel('What the deeper code gives').fill('30 % off');
+  await campaignForm.getByLabel('Percent off with the deeper code').fill('10');
   await campaignForm.getByLabel('First day').fill(today);
   await campaignForm.getByLabel('Last day').fill('2027-12-31');
   await campaignForm.getByLabel('Estimated commission per click (VND)').fill('500');
@@ -259,9 +315,13 @@ test('quản trị viên: lượt xem/bấm, thêm nhà tài trợ, sản phẩm
   await campaignForm.getByLabel('Reason for the audit log').fill('Playwright sponsored run');
   await campaignForm.getByRole('button', { name: 'Add campaign' }).click();
   const campaignRow = admin.locator('[data-campaign]', { hasText: CAMPAIGN });
+  await expect(campaignForm).toContainText('The 12-month coupon needs a higher percentage than the ordinary coupon');
+  await campaignForm.getByLabel('Percent off with the deeper code').fill('30');
+  await campaignForm.getByRole('button', { name: 'Add campaign' }).click();
   asked.push(await stepUpIfAsked(admin, campaignRow));
   await expect(campaignRow).toContainText('1 products');
   await expect(campaignRow.locator('[data-coupon]')).toHaveText('Coupon PW10: 10 % off');
+  await expect(campaignRow.locator('[data-year-coupon]')).toHaveText('12-month plan only, PWYEAR30: 30 % off');
   facts.set('campaignState', (await campaignRow.locator('.pill').textContent())?.trim());
 
   await campaignRow.getByRole('button', { name: 'Stop campaign' }).click();

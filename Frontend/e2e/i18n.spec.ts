@@ -135,6 +135,7 @@ test('Khách: ghi chú thực đơn lấy theo noteCodes, không còn chữ ti�
   const vietnamese = [...new Set(pageText.split(/\s+/).filter((w) => VIETNAMESE.test(w) && !switchWords.has(w)))];
   facts.set('planNotes', { apiNoteCodes: body.noteCodes, apiNotes: body.notes, shown });
   facts.set('planPageVietnameseWords', vietnamese);
-  expect(shown).toEqual(body.noteCodes.map((c: string) => PLAN_NOTE_TEXT[c]));
+  // Ch.152: the not-medical-advice line comes first on the page, so the order may differ from the API.
+  expect([...shown].sort()).toEqual(body.noteCodes.map((c: string) => PLAN_NOTE_TEXT[c]).sort());
   expect(vietnamese).toEqual([]);
 });

@@ -121,6 +121,8 @@ test('Guest: đổi khẩu phần → cảnh báo trong ngày; file Excel/text k
   await expect(day.locator('[data-adjustment]')).toContainText('Servings changed from the suggestion:');
   await expect(page.locator('[data-adjustment]')).toHaveCount(1);
 
+  // Ch.152: the two files are folded under "Take this plan with you".
+  await page.locator('[data-plan-downloads] summary').click();
   const save = async (kind: 'txt' | 'xlsx') => {
     const [download] = await Promise.all([page.waitForEvent('download'), page.locator(`[data-export="${kind}"]`).click()]);
     const path = await download.path();

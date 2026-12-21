@@ -17,10 +17,10 @@ export function PlanShareBox({ planId }: { planId: string }) {
   const share = useQuery({ queryKey: key, queryFn: () => mealPlanApi.share(planId) });
   // Only the answer that made the link has its token; after a reload the link cannot be shown again.
   const [token, setToken] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'ok' | 'failed' | null>(null);
   const create = useMutation({
     mutationFn: () => mealPlanApi.createShare(planId),
-    onSuccess: (made) => { queryClient.setQueryData(key, made); setToken(made.token); setCopied(false); },
+    onSuccess: (made) => { queryClient.setQueryData(key, made); setToken(made.token); setCopied(null); },
   });
   const stop = useMutation({
     mutationFn: () => mealPlanApi.stopShare(planId),
@@ -34,7 +34,8 @@ export function PlanShareBox({ planId }: { planId: string }) {
   const url = token ? shareUrl(token) : null;
   const copy = async () => {
     if (!url) return;
-    try { await navigator.clipboard.writeText(url); setCopied(true); } catch { setCopied(false); }
+    // Ch.152: a refused clipboard (no permission, an old browser) is said, not silent.
+    try { await navigator.clipboard.writeText(url); setCopied('ok'); } catch { setCopied('failed'); }
   };
 
   return (
@@ -50,21 +51,28 @@ export function PlanShareBox({ planId }: { planId: string }) {
           <input type="text" readOnly value={url} aria-label={t('Link to this meal plan')}
             onFocus={(e) => e.currentTarget.select()} data-share-url />
           <button type="button" onClick={() => void copy()}>{t('Copy link')}</button>
-          {copied && <span className="small ok" role="status">{t('Copied')}</span>}
+          {copied === 'ok' && <span className="small ok" role="status">{t('Copied')}</span>}
+          {copied === 'failed' && <span className="small warn" role="status" data-copy-failed>{t('Could not copy. Select the link above and copy it yourself.')}</span>}
         </div>
       )}
       {state?.shared && state.expiresAt && (
         <p className="small" data-share-state>
           {url
             ? t('The link works until {date}. Copy it now: it is not shown again after you leave this page.', { date: dateTime(state.expiresAt) })
-            : t('A link to this plan works until {date}. Make a new link if you need it again; the old one then stops working.', { date: dateTime(state.expiresAt) })}
+            : t('A link to this plan works until {date}. For safety it is not stored, so it cannot be shown again. Replace it if you need the link; the old one then stops working.', { date: dateTime(state.expiresAt) })}
         </p>
       )}
       {state && (
         <div className="actions">
-          <button type="button" disabled={busy} onClick={() => create.mutate()} data-share-create>
-            {state.shared ? t('Make a new link') : t('Make a link')}
-          </button>
+          {/* Ch.152: replacing breaks the link someone may already have, so it asks first, like Stop sharing. */}
+          {state.shared ? (
+            <ConfirmButton disabled={busy} question={t('Replace the link? Anyone with the old link can no longer open the plan.')}
+              confirmLabel={t('Replace the link')} onConfirm={() => create.mutate()}>
+              {t('Replace the link (the old one stops working)')}
+            </ConfirmButton>
+          ) : (
+            <button type="button" disabled={busy} onClick={() => create.mutate()} data-share-create>{t('Make a link')}</button>
+          )}
           {state.shared && (
             <ConfirmButton disabled={busy} question={t('Stop sharing? The link stops working at once.')}
               confirmLabel={t('Stop sharing')} onConfirm={() => stop.mutate()}>

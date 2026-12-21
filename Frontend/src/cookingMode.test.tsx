@@ -23,11 +23,40 @@ describe('chapter 149 (U21): cooking mode', () => {
     expect(dialog.textContent).toContain('Step 1 of 2');
     fireEvent.keyDown(dialog, { key: 'ArrowRight' });
     expect(screen.getByText('Boil for 30 minutes.')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
     fireEvent.keyDown(dialog, { key: 'ArrowLeft' });
     expect(screen.getByText('Rinse the lentils.')).toBeTruthy();
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('ch152: makes the page behind inert, keeps Tab inside, and Done on the last step closes it', () => {
+    const root = document.createElement('div');
+    root.id = 'root';
+    const opener = document.createElement('button');
+    root.appendChild(opener);
+    document.body.appendChild(root);
+    opener.focus();
+    const onClose = vi.fn();
+    const { unmount } = render(<CookingMode recipe={recipe} name="lentil soup" servings={2} onClose={onClose} />);
+    const dialog = screen.getByRole('dialog');
+    expect(root.hasAttribute('inert')).toBe(true);
+    expect(root.contains(dialog)).toBe(false);
+    const next = screen.getByRole('button', { name: 'Next' });
+    next.focus();
+    fireEvent.keyDown(dialog, { key: 'Tab' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(next);
+    fireEvent.click(next);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onClose).toHaveBeenCalled();
+    unmount();
+    expect(root.hasAttribute('inert')).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    root.remove();
   });
 
   it('keeps the screen on where the browser can, and says so', async () => {

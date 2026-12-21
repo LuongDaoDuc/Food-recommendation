@@ -52,7 +52,7 @@ test('chủ thực đơn tạo link; link chỉ hiện ngay sau khi tạo', asyn
   await box.scrollIntoViewIfNeeded();
   await shot(user, 'ch150_share_made');
   await user.reload();
-  await expect(user.locator('[data-plan-share] [data-share-state]')).toContainText('Make a new link if you need it again');
+  await expect(user.locator('[data-plan-share] [data-share-state]')).toContainText('cannot be shown again');
   await expect(user.locator('[data-plan-share]').getByLabel('Link to this meal plan')).toHaveCount(0);
 });
 

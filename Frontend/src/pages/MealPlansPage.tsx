@@ -1,4 +1,4 @@
-import { FormEvent, Fragment, useEffect, useRef, useState } from 'react';
+import { FormEvent, Fragment, ReactNode, useEffect, useRef, useState } from 'react';
 import { keepPreviousData, QueryClient, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../api/client';
@@ -470,6 +470,30 @@ export function DayCard({
             {readOnly ? null : plan.swapAvailable ? t('Swap a dish or change servings.') : t('Change servings.')}
           </p>
         ))}
+        {/* Ch.152: on a phone the nutrition label comes after every dish; the day's amounts in one line here, with a way down. */}
+        {n && (
+          <div className="day-strip small" data-day-strip>
+            {([
+              [t('Protein'), n.proteinG, 'g', off('protein')],
+              [t('Fat'), n.fatG, 'g', off('fat')],
+              [t('Saturated fat'), n.saturatedFatG, 'g', off('saturatedFat')],
+              [t('Carbohydrate'), n.carbohydrateG, 'g', off('carbohydrate')],
+              [t('Sodium'), n.sodiumMg, 'mg', off('sodium')],
+            ] as const).map(([name, value, unit, direction]) => (
+              <span key={name} className={direction ? 'warn' : undefined}>
+                {name} <b>{num(Math.round(value))} {unit}</b>{direction && ` ${t(direction)}`}
+              </span>
+            ))}
+            <button type="button" className="link"
+              onClick={() => {
+                const label = document.getElementById(`day-label-${day.dayIndex}`);
+                label?.scrollIntoView({ block: 'start' });
+                label?.focus({ preventScroll: true });
+              }}>
+              {t('Whole label')}
+            </button>
+          </div>
+        )}
       </header>
       <table className="table">
         <tbody>
@@ -614,7 +638,7 @@ export function DayCard({
       <ServingsNote day={day} nameVi={nameVi} />
       </div>
       {/* Ch.119 (D+): the day's numbers as one nutrition label beside the dishes. */}
-      <aside className="day-label" aria-label={t('Day {n} against your targets', { n: day.dayIndex + 1 })}>
+      <aside className="day-label" id={`day-label-${day.dayIndex}`} tabIndex={-1} aria-label={t('Day {n} against your targets', { n: day.dayIndex + 1 })}>
         <p className="day-label-kcal">
           <span>{t('Calories')}</span>
           <b>{num(Math.round(day.totalCalories))}</b>
@@ -662,8 +686,8 @@ export function DayCard({
         {!n && (
           <p className="small warn">
             {tg
-              ? t('Nutrition totals are not shown because at least one dish has incomplete nutrition data, so this day can’t be checked against your nutrition targets.')
-              : t('Nutrition totals are not shown because at least one dish has incomplete nutrition data.')}
+              ? t('Protein, fat, carbohydrate and sodium totals are not shown because at least one dish has incomplete nutrition data, so this day can’t be checked against your nutrition targets. Calories are counted.')
+              : t('Protein, fat, carbohydrate and sodium totals are not shown because at least one dish has incomplete nutrition data. Calories are counted.')}
           </p>
         )}
         {micronutrients?.potassium && <PotassiumDay day={micronutrients.potassium} />}
@@ -718,8 +742,12 @@ async function loadPlanTexts(plan: MealPlan): Promise<PlanTexts | undefined> {
   }
 }
 
-/** Download the plan on screen as Excel or text (ch.94); the same for Guests and accounts. */
-export function PlanExport({ plan }: { plan: MealPlan }) {
+/**
+ * Download the plan on screen as Excel or text (ch.94); the same for Guests and accounts.
+ * Ch.152: one section for everything that takes the plan off the page. Print and calendar are the
+ * common ways, the two files are folded, and the share box (accounts) comes in as `children`.
+ */
+export function PlanExport({ plan, children }: { plan: MealPlan; children?: ReactNode }) {
   const queryClient = useQueryClient();
   const [preparing, setPreparing] = useState<'xlsx' | 'txt' | 'ics' | null>(null);
   const save = async (kind: 'xlsx' | 'txt' | 'ics') => {
@@ -743,19 +771,56 @@ export function PlanExport({ plan }: { plan: MealPlan }) {
     }
   };
   return (
-    <div className="actions plan-export" aria-busy={preparing !== null}>
-      <button type="button" data-export="xlsx" disabled={preparing !== null} onClick={() => void save('xlsx')}>
-        {preparing === 'xlsx' ? t('Preparing the file…') : t('Download Excel (.xlsx)')}
-      </button>
-      <button type="button" data-export="txt" disabled={preparing !== null} onClick={() => void save('txt')}>
-        {preparing === 'txt' ? t('Preparing the file…') : t('Download text (.txt)')}
-      </button>
-      <button type="button" data-export="ics" disabled={preparing !== null} onClick={() => void save('ics')}
-        title={t('One event per meal: breakfast 7:00, lunch 12:00, dinner 18:30, snacks 10:00, 15:30 or 20:30')}>
-        {preparing === 'ics' ? t('Preparing the file…') : t('Add to calendar (.ics)')}
-      </button>
-      {/* Ch.149 (U22): every day on paper; the page's own print style hides the buttons and the menu. */}
-      <button type="button" data-print onClick={() => window.print()}>{t('Print')}</button>
+    <section className="plan-take" aria-labelledby="plan-take-title" data-plan-take>
+      <h2 id="plan-take-title">{t('Take this plan with you')}</h2>
+      <div className="actions plan-export" aria-busy={preparing !== null}>
+        {/* Ch.149 (U22): every day on paper; the page's own print style hides the buttons and the menu. */}
+        <button type="button" className="primary" data-print onClick={() => window.print()}>{t('Print')}</button>
+        <button type="button" data-export="ics" disabled={preparing !== null} onClick={() => void save('ics')}
+          title={t('One event per meal: breakfast 7:00, lunch 12:00, dinner 18:30, snacks 10:00, 15:30 or 20:30')}>
+          {preparing === 'ics' ? t('Preparing the file…') : t('Add to calendar (.ics)')}
+        </button>
+      </div>
+      <details className="plan-downloads" data-plan-downloads>
+        <summary>{t('Download as a file (Excel or text)')}</summary>
+        <div className="actions">
+          <button type="button" data-export="xlsx" disabled={preparing !== null} onClick={() => void save('xlsx')}>
+            {preparing === 'xlsx' ? t('Preparing the file…') : t('Download Excel (.xlsx)')}
+          </button>
+          <button type="button" data-export="txt" disabled={preparing !== null} onClick={() => void save('txt')}>
+            {preparing === 'txt' ? t('Preparing the file…') : t('Download text (.txt)')}
+          </button>
+        </div>
+      </details>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Ch.152: what is known about the plan. The lead (health conditions) and the not-medical-advice line stay in view,
+ * first and on paper; how the plan was made and checked is folded.
+ */
+function AboutPlan({ plan, lead, children }: { plan: MealPlan; lead?: ReactNode; children?: ReactNode }) {
+  const notes = planNotes(plan.noteCodes, plan.notes);
+  const codes = plan.noteCodes?.length === notes.length ? plan.noteCodes : undefined;
+  const kept = notes.filter((_, i) => codes?.[i] === 'not_medical_advice');
+  const folded = notes.filter((_, i) => codes?.[i] !== 'not_medical_advice');
+  return (
+    <div className="plan-notes" data-plan-notes>
+      <h2>{t('About this plan')}</h2>
+      {lead}
+      {kept.length > 0 && <ul className="notes notes-kept">{kept.map((note) => <li key={note}>{note}</li>)}</ul>}
+      <details className="plan-notes-more">
+        <summary>{t('How this plan was made and checked')}</summary>
+        <div className="plan-tools">
+          <InfoToggle topic="plan-check" label={t('How each day is checked')} />
+          <InfoToggle topic="fiber" label={t('Fibre advice')} />
+          <InfoToggle topic="sugar" label={t('Sugar advice')} />
+        </div>
+        {children}
+        {folded.length > 0 && <ul className="notes">{folded.map((note) => <li key={note}>{note}</li>)}</ul>}
+      </details>
     </div>
   );
 }
@@ -1302,24 +1367,15 @@ function PlanDetail({ id }: { id: string }) {
             onServings={(itemId, servings, recipeId) => portions.mutate({ itemId, servings, recipeId })} />
         </div>
       ))}
-      {/* Ch.147: the downloads after the days, so the plan itself starts on the first screen. */}
-      <PlanExport plan={p} />
-      {/* Ch.150 (U20): a read-only link; accounts only (a Guest's plans stay with the Guest). */}
-      {role === 'user' && <PlanShareBox planId={p.id} />}
+      {/* Ch.147: the downloads after the days, so the plan itself starts on the first screen.
+          Ch.150 (U20): the read-only link is for accounts only (a Guest's plans stay with the Guest). */}
+      <PlanExport plan={p}>{role === 'user' && <PlanShareBox planId={p.id} />}</PlanExport>
       {/* Ch.134: after the days, once the plan has been looked at. */}
       {isAccount && <PlanFeedbackBox planId={p.id} />}
       {/* Ch.138: Free accounts that turned it on; the Backend answers "premium"/"off" otherwise and nothing is drawn. */}
       {role === 'user' && <SponsoredPlanBlock planId={p.id} />}
       {/* Limits stay visible on every plan (principle 2), after the plan itself and without alarm colours. */}
-      <div className="plan-notes">
-        <h2>{t('About this plan')}</h2>
-        {/* Ch.119: about the plan as a whole, after the days instead of before them. */}
-        <div className="plan-tools">
-          <InfoToggle topic="plan-check" label={t('How each day is checked')} />
-          <InfoToggle topic="fiber" label={t('Fibre advice')} />
-          <InfoToggle topic="sugar" label={t('Sugar advice')} />
-        </div>
-        <PlanConditions conditions={p.healthConditions ?? []} />
+      <AboutPlan plan={p} lead={<PlanConditions conditions={p.healthConditions ?? []} />}>
         {isAccount && <RatingsNote strategy={p.strategy} />}
         {!photoList.isError && !photoList.isPlaceholderData && photoList.data?.cuisineMatches && (
           <CuisineSummary matches={photoList.data.cuisineMatches} />
@@ -1327,13 +1383,10 @@ function PlanDetail({ id }: { id: string }) {
         {!photoList.isError && photoList.data?.bloodTypeFoods && (
           <BloodTypeNote type={photoList.data.bloodTypeFoods.bloodType} />
         )}
-        {p.notes.length > 0 && (
-          <ul className="notes">{planNotes(p.noteCodes, p.notes).map((note) => <li key={note}>{note}</li>)}</ul>
-        )}
         <p className="small">
           {t('Food.com nutrition is per serving. A meal plan can use 0.25–2 servings per dish to get closer to the target (change it under the calories of each dish). Errors can be large for recipes with missing data.')}
         </p>
-      </div>
+      </AboutPlan>
     </section>
   );
 }
@@ -1394,20 +1447,11 @@ export function SharedPlanPage() {
         </div>
       ))}
       <PlanExport plan={p} />
-      <div className="plan-notes">
-        <h2>{t('About this plan')}</h2>
-        <div className="plan-tools">
-          <InfoToggle topic="plan-check" label={t('How each day is checked')} />
-          <InfoToggle topic="fiber" label={t('Fibre advice')} />
-          <InfoToggle topic="sugar" label={t('Sugar advice')} />
-        </div>
+      <AboutPlan plan={p} lead={
         <p className="small">
           {t('This plan was made for one person’s calorie target. Your own needs may differ: make your own plan to get yours.')}
         </p>
-        {p.notes.length > 0 && (
-          <ul className="notes">{planNotes(p.noteCodes, p.notes).map((note) => <li key={note}>{note}</li>)}</ul>
-        )}
-      </div>
+      } />
     </section>
   );
 }

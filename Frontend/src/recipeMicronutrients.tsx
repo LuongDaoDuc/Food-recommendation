@@ -38,10 +38,10 @@ export function DayMicronutrients({ day, needs }: { day: PlanDayMicronutrients; 
         <ul className="note-list muted">
           <li>
             {sides !== 0
-              ? t('Estimates for {known} of {dishes} dishes and {sides} side foods.', {
+              ? t('Dishes with an estimate: {known}/{dishes}; side foods: {sides}.', {
                 known: day.dishesWithEstimate, dishes: day.dishes, sides,
               })
-              : t('Estimates for {known} of {dishes} dishes.', { known: day.dishesWithEstimate, dishes: day.dishes })}
+              : t('Dishes with an estimate: {known}/{dishes}.', { known: day.dishesWithEstimate, dishes: day.dishes })}
             {' '}
             {t('Dishes without an estimate count as 0, so the day has more than shown.')}
           </li>
@@ -64,10 +64,10 @@ export function DayMicronutrients({ day, needs }: { day: PlanDayMicronutrients; 
     <details className="day-micronutrients small" data-day-micronutrients>
       <summary>
         {sides !== 0
-          ? t('Vitamins and minerals: estimates for {known} of {dishes} dishes and {sides} side foods', {
+          ? t('Vitamins and minerals (dishes with an estimate: {known}/{dishes}; side foods: {sides})', {
             known: day.dishesWithEstimate, dishes: day.dishes, sides,
           })
-          : t('Vitamins and minerals: estimates for {known} of {dishes} dishes', {
+          : t('Vitamins and minerals (dishes with an estimate: {known}/{dishes})', {
             known: day.dishesWithEstimate, dishes: day.dishes,
           })}
       </summary>

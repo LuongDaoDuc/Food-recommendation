@@ -60,7 +60,7 @@ describe('DayMicronutrients (ch.102)', () => {
 
   it('counts the dishes with an estimate and never compares the sum with the needs', () => {
     showDay(day);
-    expect(screen.getByText('Vitamins and minerals: estimates for 2 of 3 dishes')).toBeTruthy();
+    expect(screen.getByText('Vitamins and minerals (dishes with an estimate: 2/3)')).toBeTruthy();
     expect(screen.getByText(/Dishes without an estimate are not counted/)).toBeTruthy();
     expect(screen.getByText(/The plan is not checked against your needs/)).toBeTruthy();
     const items = document.querySelectorAll('[data-nutrient]');
@@ -74,7 +74,7 @@ describe('DayMicronutrients (ch.102)', () => {
 
   it('says so when no dish has an estimate, and shows nothing for an empty day', () => {
     showDay({ ...day, dishesWithEstimate: 0, estimatedFromDishesWithEstimate: {} });
-    expect(screen.getByText('Vitamins and minerals: estimates for 0 of 3 dishes')).toBeTruthy();
+    expect(screen.getByText('Vitamins and minerals (dishes with an estimate: 0/3)')).toBeTruthy();
     expect(screen.getByText('No dish of this day has estimated vitamins and minerals.')).toBeTruthy();
     expect(document.querySelector('[data-nutrient]')).toBeNull();
     cleanup();
@@ -105,7 +105,7 @@ describe('DayMicronutrients with the needs (ch.112)', () => {
     // calcium is above its upper limit, so the box is open and the summary says so
     expect(box.open).toBe(true);
     expect(box.querySelector('summary')!.textContent).toBe('Vitamins and minerals: 3 of 5 reach your need 1 above the upper limit');
-    expect(box.querySelector('.note-list')!.textContent).toContain('Estimates for 2 of 3 dishes and 1 side foods.');
+    expect(box.querySelector('.note-list')!.textContent).toContain('Dishes with an estimate: 2/3; side foods: 1.');
     const row = (key: string) => box.querySelector(`[data-nutrient="${key}"]`)!;
     const lines = (key: string) => [...row(key).querySelectorAll('dd > span')].map((s) => s.textContent);
     // vitamin D comes from an older Backend (no scope fields)

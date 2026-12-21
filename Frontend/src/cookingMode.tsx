@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { RecipeDetail } from './api/endpoints';
 import { t } from './i18n';
 import { portionIngredientText } from './planExport';
@@ -53,20 +54,41 @@ export function CookingMode({ recipe, name, text, servings, onClose }: {
   const ingredients = portionIngredientText(recipe, servings ?? recipe.servings ?? 1, text);
   const go = (next: number) => setPage(Math.min(pages - 1, Math.max(0, next)));
 
+  // Ch.152: the page behind is inert (no focus, no screen-reader browsing) while cooking mode is open, and focus goes
+  // back to the button that opened it. The dialog is drawn outside #root so that #root can be made inert.
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
+    const root = document.getElementById('root');
     box.current?.focus();
     document.body.classList.add('cooking-open');
-    return () => { document.body.classList.remove('cooking-open'); before?.focus?.(); };
+    root?.setAttribute('inert', '');
+    return () => {
+      document.body.classList.remove('cooking-open');
+      root?.removeAttribute('inert');
+      before?.focus?.();
+    };
   }, []);
 
-  return (
+  // Ch.152: Tab and Shift+Tab stay inside the dialog, also where inert is not supported.
+  const trapTab = (e: KeyboardEvent<HTMLDivElement>) => {
+    const focusable = [...(box.current?.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input, [tabindex="0"]') ?? [])];
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || active === box.current)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+  };
+  const lastPage = page === pages - 1;
+
+  return createPortal(
     <div className="cooking" role="dialog" aria-modal="true" aria-labelledby="cooking-title" tabIndex={-1} ref={box}
       data-cooking-page={page}
       onKeyDown={(e) => {
         if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); go(page + 1); }
         else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(page - 1); }
         else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+        else if (e.key === 'Tab') trapTab(e);
       }}>
       <header className="cooking-head">
         <p id="cooking-title" className="cooking-name">{name}</p>
@@ -98,9 +120,13 @@ export function CookingMode({ recipe, name, text, servings, onClose }: {
           {awake === true ? t('The screen stays on.') : awake === false ? t('The screen may turn off.') : t('This browser cannot keep the screen on.')}
           {' '}{t('Arrow keys move between steps.')}
         </span>
-        <button type="button" className="primary" disabled={page === pages - 1} onClick={() => go(page + 1)}>{t('Next')}</button>
+        {/* Ch.152: the last step ends cooking mode instead of a Next that does nothing. */}
+        {lastPage
+          ? <button type="button" className="primary" onClick={onClose} data-cooking-done>{t('Done')}</button>
+          : <button type="button" className="primary" onClick={() => go(page + 1)}>{t('Next')}</button>}
       </footer>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

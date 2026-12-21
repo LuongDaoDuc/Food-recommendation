@@ -53,12 +53,32 @@ describe('chapter 150: share box on a plan (U20)', () => {
     expect(screen.queryByLabelText('Link to this meal plan')).toBeNull();
   });
 
+  it('ch152: says so when the browser refuses to copy the link', async () => {
+    plans.share.mockResolvedValue({ shared: false, token: null, createdAt: null, expiresAt: null });
+    plans.createShare.mockResolvedValue({ shared: true, token: TOKEN, createdAt: UNTIL, expiresAt: UNTIL });
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    renderAt(<PlanShareBox planId="p1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Make a link' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy link' }));
+    expect(await screen.findByText('Could not copy. Select the link above and copy it yourself.')).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith(shareUrl(TOKEN));
+    expect(screen.queryByText('Copied')).toBeNull();
+  });
+
   it('after a reload says a link is on without showing it', async () => {
     plans.share.mockResolvedValue({ shared: true, token: null, createdAt: UNTIL, expiresAt: UNTIL });
     renderAt(<PlanShareBox planId="p1" />);
-    expect(await screen.findByText(/Make a new link if you need it again/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Make a new link' })).toBeTruthy();
+    expect(await screen.findByText(/cannot be shown again/)).toBeTruthy();
     expect(screen.queryByLabelText('Link to this meal plan')).toBeNull();
+    // Ch.152: replacing asks first, since the old link stops working.
+    plans.createShare.mockResolvedValue({ shared: true, token: TOKEN, createdAt: UNTIL, expiresAt: UNTIL });
+    fireEvent.click(screen.getByRole('button', { name: 'Replace the link (the old one stops working)' }));
+    expect(plans.createShare).not.toHaveBeenCalled();
+    expect(screen.getByText(/Anyone with the old link can no longer open the plan/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace the link' }));
+    await waitFor(() => expect(plans.createShare).toHaveBeenCalledWith('p1'));
+    expect((await screen.findByLabelText<HTMLInputElement>('Link to this meal plan')).value).toBe(shareUrl(TOKEN));
   });
 });
 

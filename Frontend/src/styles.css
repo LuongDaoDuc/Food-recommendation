@@ -559,7 +559,8 @@ p.links { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 16px; }
 .actions > p { margin: 0 8px 0 0; flex-basis: 100%; }
 .hero-copy .error { margin-top: 16px; }
 /* Ch.148: centred beside the taller specimen, so no empty band is left under the buttons. */
-.hero-copy { align-self: center; }
+/* Ch.154: the heading starts level with the panel, not centred under an empty band. */
+.hero-copy { align-self: start; padding-top: 8px; }
 
 /* Specimen in the shape of a Nutrition Facts panel: what each planned day is checked against. */
 .facts {
@@ -725,6 +726,10 @@ ul.sources, ol.sources { margin: 0 0 8px; padding-left: 20px; font-size: var(--f
 .plan-kcal b { display: block; font-size: 40px; font-weight: 900; line-height: 1; letter-spacing: -0.03em; }
 .plan-kcal span { display: block; margin-top: 4px; font-size: var(--fs-xs); color: var(--muted); }
 
+/* Ch.154: the day before / after, at the end of a day. */
+.day-pager { display: flex; justify-content: space-between; gap: 12px; margin: 12px 0 0; }
+.day-pager .day-pager-next { margin-left: auto; }
+@media print { .day-pager { display: none; } }
 .day-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 0 0 16px; }
 /* Ch.145: a 14-day plan wrapped to 7 rows on a phone; there the days are one strip that scrolls sideways
    (the page itself never scrolls sideways). */
@@ -830,13 +835,11 @@ ul.sources, ol.sources { margin: 0 0 8px; padding-left: 20px; font-size: var(--f
   .day-strip .warn, .day-strip .warn b { color: var(--warn); }
 }
 @media print { .day-strip { display: none !important; } }
-/* Ch.153: on phones the label shows its calories and opens on demand; always whole on wider screens and on paper. */
-.day-label-open { display: none; }
+/* Ch.153-154: on phones the label is folded away until the day strip opens it (a potassium warning stays in view);
+   always whole on wider screens and on paper. */
 @media screen and (max-width: 860px) {
-  .day-label .day-label-open { display: inline-flex; margin: 8px -6px 0; }
-  .day-label[data-folded] { padding-bottom: 10px; }
-  .day-label[data-folded] > .macros, .day-label[data-folded] > .macro-top,
-  .day-label[data-folded] > [data-fiber-sugar], .day-label[data-folded] > .day-micronutrients { display: none; }
+  .day-label[data-folded]:not(:has([data-potassium])) { display: none; }
+  .day-label[data-folded] > :not([data-potassium]) { display: none; }
 }
 /* Ch.153: phones, shorter dish rows: a smaller photo, the dish links across the whole row, servings beside the calories. */
 @media (max-width: 560px) {
@@ -854,6 +857,11 @@ ul.sources, ol.sources { margin: 0 0 8px; padding-left: 20px; font-size: var(--f
   .card.day .table tr:has(.servings-select) .dish-fiber-sugar { grid-column: 1; grid-row: 2; }
   .card.day .table tr:has(.servings-select) .servings-select { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
   .card.day .table tr:has(.servings-select) td.dish-actions-cell { grid-column: 1 / -1; }
+}
+/* Ch.154: phones, the daily needs in two columns so "Create meal plan" is not pushed far down. */
+@media (max-width: 560px) {
+  .metrics { grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  .metrics span { font-size: 18px; }
 }
 @media (max-width: 560px) {
   .plan-kcal { text-align: left; }

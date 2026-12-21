@@ -34,7 +34,7 @@ vi.mock('../api/endpoints', async (importOriginal) => ({
   recipeApi: recipes,
 }));
 import { ERROR_TEXT } from '../errors';
-import { DayCard, MealPlanDetailPage, MealPlansPage, RatingsNote, topSources } from './MealPlansPage';
+import { DayCard, DayPager, MealPlanDetailPage, MealPlansPage, RatingsNote, topSources } from './MealPlansPage';
 import { ADJUSTED_PORTIONS_WARNING } from '../planExport';
 import { sideFoodPhoto } from '../sideFoodPhotos';
 
@@ -635,18 +635,28 @@ describe('DayCard target results (ch.78)', () => {
     expect(screen.getByText('All targets met')).toBeTruthy();
   });
 
-  it('ch153: the phone strip names an off-target amount; the label starts folded and opens', () => {
+  it('ch153-154: the phone strip names an off-target amount; its one button folds and opens the label', () => {
     show({ sodiumMg: 2400, withinTargets: false, offTargets: [{ nutrient: 'sodium', direction: 'above' }] });
     const strip = document.querySelector('[data-day-strip]')!;
     expect(strip.querySelector('.warn')!.textContent).toBe('Sodium 2,400 mg above');
     expect(strip.textContent).toContain('Saturated fat 15 g');
     const label = document.querySelector('.day-label')!;
     expect(label.hasAttribute('data-folded')).toBe(true);
-    const toggle = screen.getByRole('button', { name: 'Show the whole label' });
+    // Ch.154: one control, in the strip; none inside the label (it showed on wide screens and did nothing).
+    expect(label.querySelectorAll('button')).toHaveLength(0);
+    const toggle = screen.getByRole('button', { name: 'Show the nutrition label' });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.getAttribute('aria-controls')).toBe(label.id);
     fireEvent.click(toggle);
     expect(label.hasAttribute('data-folded')).toBe(false);
-    expect(screen.getByRole('button', { name: 'Fold the label' }).getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the nutrition label' }));
+    expect(label.hasAttribute('data-folded')).toBe(true);
+  });
+
+  it('ch154: a day without complete totals is never folded (there is no strip to open it)', () => {
+    show(null);
+    expect(document.querySelector('[data-day-strip]')).toBeNull();
+    expect(document.querySelector('.day-label')!.hasAttribute('data-folded')).toBe(false);
   });
 
   it('marks protein past the upper limit', () => {
@@ -1046,5 +1056,27 @@ describe('Choose own dish (ch.121)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Choose Dish 1' }));
     expect(await screen.findByText(ERROR_TEXT.dish_choice_unavailable)).toBeTruthy();
     await vi.waitFor(() => expect(api.itemChoices).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('DayPager (ch.154)', () => {
+  const days = [0, 1, 2].map((d) => ({ ...day, dayIndex: d }));
+  it('offers the day before and after, and moves focus to the new day tab', async () => {
+    const onSelect = vi.fn();
+    const tab = document.createElement('button');
+    tab.id = 'day-tab-2';
+    document.body.appendChild(tab);
+    render(<DayPager days={days} index={1} onSelect={onSelect} />);
+    expect(screen.getByRole('navigation', { name: 'Other days' }).textContent).toBe('← Day 1Day 3 →');
+    fireEvent.click(screen.getByRole('button', { name: 'Day 3' }));
+    expect(onSelect).toHaveBeenCalledWith(2);
+    await waitFor(() => expect(document.activeElement).toBe(tab));
+    tab.remove();
+  });
+  it('has no "before" on the first day and no "after" on the last', () => {
+    const { rerender } = render(<DayPager days={days} index={0} onSelect={() => {}} />);
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Day 2 →']);
+    rerender(<DayPager days={days} index={2} onSelect={() => {}} />);
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['← Day 2']);
   });
 });

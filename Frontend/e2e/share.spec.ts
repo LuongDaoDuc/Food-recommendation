@@ -84,6 +84,11 @@ test('khách chưa đăng nhập mở link: thấy món, không thấy thông ti
     expect(overflow).toBeLessThanOrEqual(0);
     // Ch.153: photograph after the photos part answered (the grey box is only the space kept while it loads).
     await expect(page.locator('.card.day div.dish-thumb:not(.no-photo)')).toHaveCount(0, { timeout: 30_000 });
+    // Ch.154: and after each photo is drawn (lazy images were still blank in the ch.153 screenshot).
+    await expect.poll(() => page.locator('.card.day img.dish-thumb').evaluateAll((imgs) =>
+      imgs.every((img) => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth > 0)), { timeout: 30_000 }).toBe(true);
+    facts.set(`photoPainted${width}`, await page.locator('.card.day img.dish-thumb').evaluateAll((imgs) =>
+      imgs.map((img) => (img as HTMLImageElement).naturalWidth > 0)));
     facts.set(`photo${width}`, await page.locator('.card.day [data-dish-photo]').evaluateAll((els) => els.map((e) => e.getAttribute('data-dish-photo'))));
     await shot(page, `ch150_shared_${width}`);
     await context.close();

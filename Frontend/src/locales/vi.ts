@@ -2422,9 +2422,9 @@ export const VI: Record<string, string> = {
   "Take this plan with you": "Mang thực đơn theo",
   "Download as a file (Excel or text)": "Tải về thành tệp (Excel hoặc văn bản)",
   "How this plan was made and checked": "Thực đơn được lập và kiểm tra thế nào",
-  "Whole label": "Xem cả nhãn",
   "Replace the link? Anyone with the old link can no longer open the plan.": "Thay link? Ai đang có link cũ sẽ không mở được thực đơn nữa.",
   "Replace the link": "Thay link",
-  "Show the whole label": "Xem cả nhãn dinh dưỡng",
-  "Fold the label": "Thu gọn nhãn",
+  "Show the nutrition label": "Xem nhãn dinh dưỡng",
+  "Hide the nutrition label": "Ẩn nhãn dinh dưỡng",
+  "Other days": "Các ngày khác",
 };

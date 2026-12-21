@@ -440,10 +440,12 @@ export function DayCard({
   const off = (nutrient: OffTarget['nutrient']) =>
     n?.offTargets?.find((o) => o.nutrient === nutrient)?.direction;
   const missed = missedTargets(day);
-  // Ch.153: on a phone the label is folded to its calories line (the strip above the dishes has the amounts).
+  // Ch.153-154: on a phone the strip above the dishes has the amounts, so the label is folded away (a potassium
+  // warning stays) until the strip's button opens it; on wider screens and on paper the label is always whole.
   const [labelOpen, setLabelOpen] = useState(false);
   const labelRef = useRef<HTMLElement>(null);
-  const showLabel = () => {
+  const toggleLabel = () => {
+    if (labelOpen) { setLabelOpen(false); return; }
     setLabelOpen(true);
     requestAnimationFrame(() => {
       labelRef.current?.scrollIntoView({ block: 'start' });
@@ -494,8 +496,9 @@ export function DayCard({
                 {name} <b>{num(Math.round(value))} {unit}</b>{direction && ` ${t(direction)}`}
               </span>
             ))}
-            <button type="button" className="link" onClick={showLabel}>
-              {t('Whole label')}
+            <button type="button" className="link" aria-expanded={labelOpen} aria-controls={`day-label-${day.dayIndex}`}
+              onClick={toggleLabel}>
+              {labelOpen ? t('Hide the nutrition label') : t('Show the nutrition label')}
             </button>
           </div>
         )}
@@ -644,19 +647,12 @@ export function DayCard({
       </div>
       {/* Ch.119 (D+): the day's numbers as one nutrition label beside the dishes. */}
       <aside className="day-label" id={`day-label-${day.dayIndex}`} tabIndex={-1} ref={labelRef}
-        data-folded={labelOpen ? undefined : ''} aria-label={t('Day {n} against your targets', { n: day.dayIndex + 1 })}>
+        data-folded={labelOpen || !n ? undefined : ''} aria-label={t('Day {n} against your targets', { n: day.dayIndex + 1 })}>
         <p className="day-label-kcal">
           <span>{t('Calories')}</span>
           <b>{num(Math.round(day.totalCalories))}</b>
         </p>
         <p className="day-label-target">{t('Target {kcal}, within ±5%', { kcal: kcal(day.targetCalories) })}</p>
-        {/* Ch.153: shown on phones only (CSS); on wider screens the label is always whole. */}
-        {(n || day.fiberSugar || micronutrients) && (
-          <button type="button" className="link small day-label-open" aria-expanded={labelOpen}
-            onClick={() => setLabelOpen((o) => !o)}>
-            {labelOpen ? t('Fold the label') : t('Show the whole label')}
-          </button>
-        )}
         {n && (
           <dl className="macros">
             <MacroBar name={t('Protein')} value={n.proteinG} unit="g" min={tg?.proteinG.min} max={tg?.proteinG.max}
@@ -1024,6 +1020,37 @@ export function dayState(day: MealPlanDay): { text: string; ok: boolean | null }
  * Ch.119 (D+): one tab per day with its calories and result, so a long plan
  * shows one day at a time. Arrow keys move between tabs (WAI-ARIA tabs pattern).
  */
+/**
+ * Ch.154: the day before and the day after at the end of a day, so a long plan read on a phone needs no
+ * scrolling back up to the tabs. Moving shows the new day from its tab, which gets the focus.
+ */
+export function DayPager({ days, index, onSelect }: {
+  days: MealPlanDay[]; index: number; onSelect: (index: number) => void;
+}) {
+  const go = (next: number) => {
+    onSelect(next);
+    requestAnimationFrame(() => {
+      const tab = document.getElementById(`day-tab-${days[next].dayIndex}`);
+      tab?.closest('.day-tabs')?.scrollIntoView({ block: 'start' });
+      tab?.focus({ preventScroll: true });
+    });
+  };
+  return (
+    <nav className="day-pager" aria-label={t('Other days')} data-day-pager>
+      {index > 0 && (
+        <button type="button" className="link" onClick={() => go(index - 1)}>
+          <span aria-hidden="true">← </span>{t('Day {n}', { n: days[index - 1].dayIndex + 1 })}
+        </button>
+      )}
+      {index < days.length - 1 && (
+        <button type="button" className="link day-pager-next" onClick={() => go(index + 1)}>
+          {t('Day {n}', { n: days[index + 1].dayIndex + 1 })}<span aria-hidden="true"> →</span>
+        </button>
+      )}
+    </nav>
+  );
+}
+
 export function DayTabs({ days, selected, onSelect }: {
   days: MealPlanDay[]; selected: number; onSelect: (index: number) => void;
 }) {
@@ -1359,7 +1386,7 @@ function PlanDetail({ id }: { id: string }) {
         <input type="checkbox" checked={adjustOthers} onChange={(e) => setAdjustOthers(e.target.checked)} />
         {t('When I change servings, adjust the other dishes of that day to keep it on target')}
       </label>}
-      {p.dayPlans.map((day) => (
+      {p.dayPlans.map((day, i) => (
         // Every day stays in the page (the file export and search in the page still see it); only one is shown.
         <div key={day.dayIndex} className="day-panel" id={`day-panel-${day.dayIndex}`}
           {...(tabs ? { role: 'tabpanel', 'aria-labelledby': `day-tab-${day.dayIndex}`, hidden: day.dayIndex !== p.dayPlans[shownDay].dayIndex } : {})}>
@@ -1378,6 +1405,7 @@ function PlanDetail({ id }: { id: string }) {
             onChoose={(itemId, recipeId, chosenRecipeId) => replace.mutate({ itemId, recipeId, chosenRecipeId })}
             onReplaceSide={(key) => replaceSide.mutate({ dayIndex: day.dayIndex, key })}
             onServings={(itemId, servings, recipeId) => portions.mutate({ itemId, servings, recipeId })} />
+          {tabs && <DayPager days={p.dayPlans} index={i} onSelect={setSelectedDay} />}
         </div>
       ))}
       {/* Ch.147: the downloads after the days, so the plan itself starts on the first screen.
@@ -1450,13 +1478,14 @@ export function SharedPlanPage() {
       </div>
       {p.dayPlans.length > 3 && <PlanGlance days={p.dayPlans} onSelect={setSelectedDay} />}
       {tabs && <DayTabs days={p.dayPlans} selected={shownDay} onSelect={setSelectedDay} />}
-      {p.dayPlans.map((day) => (
+      {p.dayPlans.map((day, i) => (
         <div key={day.dayIndex} className="day-panel" id={`day-panel-${day.dayIndex}`}
           {...(tabs ? { role: 'tabpanel', 'aria-labelledby': `day-tab-${day.dayIndex}`, hidden: day.dayIndex !== p.dayPlans[shownDay].dayIndex } : {})}>
           <DayCard plan={p} day={day} photos={photos} replacing={null} nameVi={nameVi} readOnly
             micronutrients={photoList.isError ? undefined : photoList.data?.micronutrients?.find((m) => m.dayIndex === day.dayIndex)}
             micronutrientNeeds={photoList.isError ? undefined : photoList.data?.micronutrientNeeds}
             onReplace={() => undefined} onServings={() => undefined} />
+          {tabs && <DayPager days={p.dayPlans} index={i} onSelect={setSelectedDay} />}
         </div>
       ))}
       <PlanExport plan={p} />

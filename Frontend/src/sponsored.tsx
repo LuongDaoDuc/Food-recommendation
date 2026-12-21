@@ -63,12 +63,13 @@ export function SponsoredCard({ item, placement, page }: { item: SponsoredItem; 
         <span className="pill closed">{t('Sponsored')}</span>{' '}
         {item.sponsorLogoId && <img className="sponsored-logo" src={sponsorImageUrl(item.sponsorLogoId)} alt="" />}
         <span className="muted small">{item.sponsorName}</span>
-        {/* Ch.148 (round 2): one word per card; the sentence once under the list (SampleNote). */}
-        {item.sample && <span className="sample-tag" data-sample>{t('Sample')}</span>}
       </p>
       {item.headline && <p className="sponsored-headline">{item.headline}</p>}
       <p>
         <strong>{item.name}</strong>
+        {/* Ch.148 (round 2): one word per card; the sentence once under the list (SampleNote).
+            Ch.154: beside the product name, so it sits in the same place on every card. */}
+        {item.sample && <span className="sample-tag" data-sample>{t('Sample')}</span>}
         {item.priceVnd !== null && <span className="muted small sponsored-price">{t('Reference price {amount}', { amount: vnd(item.priceVnd) })}</span>}
       </p>
       {item.body && <p className="small">{item.body}</p>}

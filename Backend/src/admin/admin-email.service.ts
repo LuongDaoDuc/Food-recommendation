@@ -39,7 +39,7 @@ const OUTBOX_SELECT = {
 
 type OutboxRow = Prisma.EmailOutboxGetPayload<{ select: typeof OUTBOX_SELECT }>;
 
-export type IneligibleReason = 'account_disabled' | 'already_verified' | 'not_verified' | 'guest_answer';
+export type IneligibleReason = 'account_disabled' | 'already_verified' | 'not_verified' | 'guest_answer' | 'reminder';
 
 const SERIALIZABLE = { isolationLevel: Prisma.TransactionIsolationLevel.Serializable };
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -51,6 +51,8 @@ export function ineligibleReason(
 ): IneligibleReason | null {
   // Ch.132: the answer to a guest; the address was deleted when it was queued.
   if (!user || messageType === 'support_reply') return 'guest_answer';
+  // Ch.151: a reminder belongs to its day; the next plan's last day brings a new one.
+  if (messageType === 'plan_reminder') return 'reminder';
   if (!user.isActive) return 'account_disabled';
   if (messageType === 'verify_email' && user.emailVerifiedAt !== null) return 'already_verified';
   if (messageType === 'password_reset' && user.emailVerifiedAt === null) return 'not_verified';

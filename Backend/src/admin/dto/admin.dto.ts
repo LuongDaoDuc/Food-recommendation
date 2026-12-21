@@ -179,7 +179,7 @@ export class AdminMlStatusDto {
 export const OUTBOX_STATUSES = [
   'pending', 'processing', 'retry_wait', 'sent', 'dead_letter', 'expired', 'cancelled',
 ] as const;
-export const OUTBOX_MESSAGE_TYPES = ['verify_email', 'password_reset', 'support_reply'] as const;
+export const OUTBOX_MESSAGE_TYPES = ['verify_email', 'password_reset', 'support_reply', 'plan_reminder'] as const;
 /** Failed deliveries an admin may answer with a fresh link. */
 export const OUTBOX_RESENDABLE = ['dead_letter', 'expired'] as const;
 

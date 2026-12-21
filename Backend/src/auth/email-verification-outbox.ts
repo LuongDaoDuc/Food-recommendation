@@ -28,6 +28,18 @@ export interface SupportReplyEmailMessage {
   expiresAt: Date;
 }
 
+/** Ch.151 (U9): the last day of the account's newest meal plan; no token, no health data. */
+export interface PlanReminderEmailMessage {
+  id: string;
+  userId: string;
+  recipient: string;
+  language: EmailLanguage;
+  /** YYYY-MM-DD: the plan's first day, so the reader knows which plan. */
+  planStart: string;
+  /** The row is dropped unsent after this (the end of the plan's last day). */
+  expiresAt: Date;
+}
+
 export interface EmailVerificationOutbox {
   ensureAvailable(): void;
   enqueueVerification(
@@ -42,6 +54,10 @@ export interface EmailVerificationOutbox {
   enqueueSupportReply(
     transaction: Prisma.TransactionClient,
     message: SupportReplyEmailMessage,
+  ): Promise<void>;
+  enqueuePlanReminder(
+    transaction: Prisma.TransactionClient,
+    message: PlanReminderEmailMessage,
   ): Promise<void>;
 }
 
@@ -69,6 +85,13 @@ export class PendingEmailVerificationOutbox
   async enqueueSupportReply(
     _transaction: Prisma.TransactionClient,
     _message: SupportReplyEmailMessage,
+  ): Promise<void> {
+    throw new ServiceUnavailableException();
+  }
+
+  async enqueuePlanReminder(
+    _transaction: Prisma.TransactionClient,
+    _message: PlanReminderEmailMessage,
   ): Promise<void> {
     throw new ServiceUnavailableException();
   }

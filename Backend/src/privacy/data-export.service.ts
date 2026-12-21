@@ -18,6 +18,7 @@ export const EXPORTED_MODELS = {
   MealPlan: 'mealPlans',
   PlanFeedback: 'planFeedback',
   PlanShare: 'sharedPlanLinks',
+  EmailPreference: 'emailPreferences',
   Subscription: 'subscriptions',
   PlanUsage: 'planUsage',
   Payment: 'payments',
@@ -46,7 +47,7 @@ export class DataExportService {
     const where = { userId };
     // One transaction: the parts of the file belong to the same moment.
     const [account, foodPreferences, healthProfile, healthSharingConsents, mealPlans, planFeedback, sharedPlanLinks, recipeRatings,
-      savedAndBlockedRecipes, recipeNotes, recipeReports, supportQuestions, notifications, announcementsRead, devices, events, subscriptions, planUsage, payments, sponsoredSuggestions] = await withDatabase(() =>
+      savedAndBlockedRecipes, recipeNotes, recipeReports, supportQuestions, notifications, announcementsRead, devices, events, subscriptions, planUsage, payments, sponsoredSuggestions, emailPreferences] = await withDatabase(() =>
       this.prisma.$transaction([
         this.prisma.user.findUnique({
           where: { id: userId },
@@ -107,6 +108,8 @@ export class DataExportService {
         this.prisma.payment.findMany({ where, omit: { userId: true, refundedBy: true }, orderBy: { createdAt: 'asc' } }),
         // Ch.138: whether sponsored suggestions are on (views and clicks are counted without the person).
         this.prisma.sponsoredOptIn.findUnique({ where, ...OWN }),
+        // Ch.151: whether the meal plan reminder e-mail is on, and its language.
+        this.prisma.emailPreference.findUnique({ where, ...OWN }),
       ]),
     );
     if (!account) {
@@ -141,6 +144,7 @@ export class DataExportService {
       planUsage,
       payments,
       sponsoredSuggestions: { enabled: sponsoredSuggestions !== null, enabledAt: sponsoredSuggestions?.enabledAt ?? null },
+      emailPreferences: emailPreferences ?? { planReminder: false, language: 'en', updatedAt: null },
       accountActivity: events.map(({ actorUserId, ...event }) => ({
         ...event, by: actorUserId === null ? 'unknown' : actorUserId === userId ? 'you' : 'administrator',
       })),

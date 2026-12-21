@@ -168,7 +168,7 @@ describe('EmailOutboxWorker', () => {
   let prisma: {
     $executeRaw: jest.Mock;
     $queryRaw: jest.Mock;
-    emailOutbox: { updateMany: jest.Mock };
+    emailOutbox: { updateMany: jest.Mock; findUnique: jest.Mock };
     emailVerificationToken: { findUnique: jest.Mock };
     passwordResetToken: { findUnique: jest.Mock };
   };
@@ -199,7 +199,10 @@ describe('EmailOutboxWorker', () => {
     prisma = {
       $executeRaw: jest.fn().mockResolvedValue(0),
       $queryRaw: jest.fn().mockResolvedValue([]),
-      emailOutbox: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      emailOutbox: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUnique: jest.fn().mockResolvedValue({ user: { isActive: true, emailPreference: { planReminder: true } } }),
+      },
       emailVerificationToken: { findUnique: jest.fn().mockResolvedValue({ consumedAt: null, revokedAt: null }) },
       passwordResetToken: { findUnique: jest.fn().mockResolvedValue({ consumedAt: null, revokedAt: null }) },
     };
@@ -294,6 +297,28 @@ describe('EmailOutboxWorker', () => {
       lastErrorCode: 'token_inactive',
       payloadCiphertext: null,
     });
+  });
+
+  it('sends a meal plan reminder while it is on, and cancels it once turned off (ch.151)', async () => {
+    const reminder = () => {
+      const sealed = crypto.encrypt(OUTBOX_ID, 'plan_reminder', {
+        recipient: RECIPIENT, rawToken: '', language: 'vi', planStart: '2026-12-15',
+      });
+      return claimed({
+        message_type: 'plan_reminder', payload_ciphertext: sealed.payloadCiphertext, payload_nonce: sealed.payloadNonce,
+        wrapped_data_key: sealed.wrappedDataKey, encryption_key_id: sealed.encryptionKeyId,
+      });
+    };
+    prisma.$queryRaw.mockResolvedValueOnce([reminder()]);
+    await expect(worker.runOnce()).resolves.toMatchObject({ sent: 1 });
+    const [, email] = transport.send.mock.calls[0];
+    expect(email.subject).toContain('ngày cuối của thực đơn');
+    expect(email.text).toContain('http://localhost:5173/meal-plans');
+
+    prisma.emailOutbox.findUnique.mockResolvedValueOnce({ user: { isActive: true, emailPreference: { planReminder: false } } });
+    prisma.$queryRaw.mockResolvedValueOnce([reminder()]);
+    await expect(worker.runOnce()).resolves.toMatchObject({ cancelled: 1, sent: 0 });
+    expect(transport.send).toHaveBeenCalledTimes(1);
   });
 
   it('dead-letters a row that cannot be decrypted', async () => {

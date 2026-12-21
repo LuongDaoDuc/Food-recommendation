@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import {
   EmailVerificationOutbox,
+  PlanReminderEmailMessage,
   SupportReplyEmailMessage,
   VerificationEmailMessage,
 } from '../email-verification-outbox';
@@ -39,6 +40,17 @@ export class EncryptedEmailOutbox implements EmailVerificationOutbox {
       reply: message.reply,
     });
     return this.write(transaction, message.id, null, 'support_reply', message.expiresAt, sealed);
+  }
+
+  /** Ch.151: no token; the payload carries only the address, language and the plan's first day. */
+  enqueuePlanReminder(transaction: Prisma.TransactionClient, message: PlanReminderEmailMessage): Promise<void> {
+    const sealed = this.crypto.encrypt(message.id, 'plan_reminder', {
+      recipient: message.recipient,
+      rawToken: '',
+      language: emailLanguage(message.language),
+      planStart: message.planStart,
+    });
+    return this.write(transaction, message.id, message.userId, 'plan_reminder', message.expiresAt, sealed);
   }
 
   private async enqueue(

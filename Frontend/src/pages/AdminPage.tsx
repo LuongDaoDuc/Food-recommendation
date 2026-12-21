@@ -243,7 +243,7 @@ const OUTBOX_STATUS_TEXT: Record<string, string> = {
   dead_letter: 'Failed', expired: 'Expired before sending', cancelled: 'Cancelled',
 };
 const MESSAGE_TYPE_TEXT: Record<string, string> = {
-  verify_email: 'Email verification', password_reset: 'Password reset', support_reply: 'Answer to a guest',
+  verify_email: 'Email verification', password_reset: 'Password reset', support_reply: 'Answer to a guest', plan_reminder: 'Meal plan reminder',
 };
 const statusText = (s: string) => (OUTBOX_STATUS_TEXT[s] ? t(OUTBOX_STATUS_TEXT[s]) : s);
 const typeText = (s: string) => (MESSAGE_TYPE_TEXT[s] ? t(MESSAGE_TYPE_TEXT[s]) : s);

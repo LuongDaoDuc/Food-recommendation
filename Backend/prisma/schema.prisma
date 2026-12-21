@@ -41,6 +41,7 @@ model User {
   announcementReads       AnnouncementRead[]
   planFeedback            PlanFeedback[]
   planShares              PlanShare[]
+  emailPreference         EmailPreference?
   subscriptions           Subscription[]
   planUsage               PlanUsage[]
   payments                Payment[]
@@ -496,6 +497,8 @@ model MealPlan {
   /// Ch.124: the owner's name and note for the plan (accounts only).
   name                String?        @db.VarChar(80)
   note                String?        @db.VarChar(1000)
+  /// Ch.151 (U9): when the last-day reminder e-mail of this plan was queued (never twice).
+  reminderSentAt      DateTime?      @map("reminder_sent_at") @db.Timestamptz(6)
   createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   user                User?          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
@@ -587,6 +590,18 @@ model PlanShare {
 
   @@index([userId], map: "plan_shares_user_idx")
   @@map("plan_shares")
+  @@schema("app")
+}
+
+/// Ch.151 (U9): e-mails an account chose to receive; the last-day plan reminder is off by default.
+model EmailPreference {
+  userId       String   @id @map("user_id") @db.Uuid
+  planReminder Boolean  @default(false) @map("plan_reminder")
+  language     String   @default("en") @db.VarChar(2)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@map("email_preferences")
   @@schema("app")
 }
 

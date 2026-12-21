@@ -2411,4 +2411,11 @@ export const VI: Record<string, string> = {
   "Meal plan link made": "Tạo link thực đơn",
   "Meal plan link stopped": "Ngừng link thực đơn",
   "This link does not work: it has expired, or its owner stopped sharing the meal plan.": "Link này không dùng được: đã hết hạn, hoặc chủ thực đơn đã ngừng chia sẻ.",
+  "Email reminders": "Email nhắc",
+  "Email me on the last day of my newest meal plan": "Gửi email cho tôi vào ngày cuối của thực đơn mới nhất",
+  "One email from 8:00 on that day, with a link to make the next plan. It names no dish and nothing about your health. Off by default.": "Một email từ 8:00 ngày hôm đó, kèm link lập thực đơn tiếp theo. Email không nêu món nào và không nói gì về sức khỏe của bạn. Mặc định tắt.",
+  "Reminders are written in Vietnamese.": "Email nhắc viết bằng tiếng Việt.",
+  "Reminders are written in English.": "Email nhắc viết bằng tiếng Anh.",
+  "Meal plan reminder": "Nhắc thực đơn",
+  "Administrator accounts have no meal plans, so they get no reminders.": "Tài khoản quản trị không có thực đơn nên không nhận email nhắc.",
 };

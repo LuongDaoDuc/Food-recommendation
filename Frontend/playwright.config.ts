@@ -44,7 +44,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /(i18n|admin-outbox|devices|session|password|language|methods|user-features|privacy|reports|help|notices|feedback|activity|premium|sponsored|share|layout-audit)\.spec\.ts/ },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /(i18n|admin-outbox|devices|session|password|language|methods|user-features|privacy|reports|help|notices|feedback|activity|premium|sponsored|share|reminder|layout-audit)\.spec\.ts/ },
     // Runs after the main project: each anonymous page load calls /auth/refresh,
     // and the Backend allows 30 refreshes/min per IP (PostgreSQL since ch.47). Run before the
     // journey, these calls used up the window of the three-tab test (one 429).
@@ -129,7 +129,7 @@ export default defineConfig({
     {
       name: 'chromium-share',
       use: { ...devices['Desktop Chrome'] },
-      testMatch: /share\.spec\.ts/,
+      testMatch: /(share|reminder)\.spec\.ts/,
       dependencies: ['chromium-layout'],
     },
     {

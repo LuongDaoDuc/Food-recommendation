@@ -1,4 +1,4 @@
-export type OutboxMessageType = 'verify_email' | 'password_reset' | 'support_reply';
+export type OutboxMessageType = 'verify_email' | 'password_reset' | 'support_reply' | 'plan_reminder';
 
 export interface RenderedEmail {
   subject: string;
@@ -186,6 +186,54 @@ export function renderSupportReply(options: {
 <p><strong>${escapeHtml(w.answer)}:</strong><br>${replyHtml}</p>
 <p style="font-size:13px;color:#52606d">${escapeHtml(w.noReply)} <a href="${escapeHtml(page)}">${escapeHtml(page)}</a></p>
 <p style="font-size:13px;color:#52606d">${escapeHtml(w.deleted)}</p>
+<p>— ${APP_NAME}</p>
+</body></html>`;
+  return { subject: w.subject, text, html };
+}
+
+/**
+ * Ch.151 (U9): sent on the last day of the account's newest meal plan, only when the account turned
+ * it on. It names no dish, calorie target or health detail: only the plan's first day and two links.
+ */
+export function renderPlanReminder(options: {
+  publicUrl: string; planStart: string; language?: EmailLanguage;
+}): RenderedEmail {
+  const language = emailLanguage(options.language);
+  const base = options.publicUrl.replace(/\/+$/, '');
+  const plans = `${base}/meal-plans`;
+  const account = `${base}/account`;
+  const [y, m, d] = options.planStart.split('-').map(Number);
+  const start = new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-GB', {
+    day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
+  }).format(new Date(Date.UTC(y, m - 1, d)));
+  const w = language === 'vi'
+    ? {
+        subject: `[${APP_NAME}] Hôm nay là ngày cuối của thực đơn`,
+        hello: 'Xin chào,',
+        intro: `Thực đơn mới nhất của bạn (bắt đầu ${start}) kết thúc hôm nay.`,
+        action: 'Lập thực đơn tiếp theo',
+        why: 'Bạn nhận email này vì đã bật nhắc thực đơn. Để tắt, vào trang Tài khoản:',
+        noReply: 'Email này không nhận thư trả lời.',
+      }
+    : {
+        subject: `[${APP_NAME}] Your meal plan ends today`,
+        hello: 'Hello,',
+        intro: `Your newest meal plan (from ${start}) ends today.`,
+        action: 'Make your next meal plan',
+        why: 'You get this email because you turned on meal plan reminders. To turn them off, open your Account page:',
+        noReply: 'Replies to this email are not read.',
+      };
+  const text = [
+    w.hello, '', w.intro, '', `${w.action}: ${plans}`, '', `${w.why} ${account}`, w.noReply, '', `— ${APP_NAME}`,
+  ].join('\n');
+  const html = `<!doctype html>
+<html lang="${language}"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>${escapeHtml(w.subject)}</title></head>
+<body style="font-family:Arial,Helvetica,sans-serif;line-height:1.5;color:#1f2933;max-width:560px;margin:0 auto;padding:24px">
+<p>${escapeHtml(w.hello)}</p>
+<p>${escapeHtml(w.intro)}</p>
+<p><a href="${escapeHtml(plans)}" style="display:inline-block;background:#2f7d4a;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none">${escapeHtml(w.action)}</a></p>
+<p style="font-size:13px;color:#52606d">${escapeHtml(w.why)} <a href="${escapeHtml(account)}">${escapeHtml(account)}</a></p>
+<p style="font-size:13px;color:#52606d">${escapeHtml(w.noReply)}</p>
 <p>— ${APP_NAME}</p>
 </body></html>`;
   return { subject: w.subject, text, html };

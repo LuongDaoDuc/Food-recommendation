@@ -2,6 +2,7 @@ import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   EmailVerificationOutbox,
+  PlanReminderEmailMessage,
   SupportReplyEmailMessage,
   VerificationEmailMessage,
 } from './email-verification-outbox';
@@ -68,11 +69,23 @@ export class DevLogEmailVerificationOutbox implements EmailVerificationOutbox {
     );
   }
 
+  /** Ch.151: the address and the plan's first day only. */
+  async enqueuePlanReminder(
+    transaction: Prisma.TransactionClient,
+    message: PlanReminderEmailMessage,
+  ): Promise<void> {
+    await this.record(transaction, message, 'plan_reminder');
+    this.logger.warn(
+      `[DEV ONLY - not an e-mail] Plan reminder ${message.id} for ${message.recipient} ` +
+        `(plan from ${message.planStart}; language ${message.language})`,
+    );
+  }
+
   /** Outbox row recorded as sent with its payload purged: the token is never stored. */
   private async record(
     transaction: Prisma.TransactionClient,
     message: { id: string; userId: string | null; expiresAt: Date },
-    messageType: 'verify_email' | 'password_reset' | 'support_reply',
+    messageType: 'verify_email' | 'password_reset' | 'support_reply' | 'plan_reminder',
   ): Promise<void> {
     this.ensureAvailable();
     const now = new Date();

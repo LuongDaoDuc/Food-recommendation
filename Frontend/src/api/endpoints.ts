@@ -605,7 +605,7 @@ export interface EmailOutboxItem {
   /** null: the answer to a guest's support question (ch.132); its address is not kept. */
   userId: string | null;
   email: string | null;
-  messageType: 'verify_email' | 'password_reset' | 'support_reply';
+  messageType: 'verify_email' | 'password_reset' | 'support_reply' | 'plan_reminder';
   status: string;
   attemptCount: number;
   maxAttempts: number;
@@ -1144,6 +1144,13 @@ export interface NotificationList {
   total: number;
   unread: number;
 }
+/** Ch.151 (U9): e-mails an account chose besides sign-in e-mails. */
+export interface EmailPreferences { planReminder: boolean; language: 'en' | 'vi' }
+export const emailPreferencesApi = {
+  get: () => api<EmailPreferences>('/notifications/email-preferences'),
+  set: (input: EmailPreferences) => api<EmailPreferences>('/notifications/email-preferences', { method: 'PUT', body: input }),
+};
+
 /** Kept in step with Backend MAX_ANNOUNCEMENT_DAYS (src/notifications/notifications.ts). */
 export const MAX_ANNOUNCEMENT_DAYS = 30;
 

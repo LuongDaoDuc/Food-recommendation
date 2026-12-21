@@ -12,6 +12,7 @@ import { HealthSharing, MyData } from './PrivacySettings';
 import { ServicePlanCard } from '../premium';
 import { initialOf } from '../accountMenu';
 import { SponsoredSettingsCard } from '../sponsored';
+import { PlanReminderCard } from '../planReminder';
 
 export const ACCOUNT_DELETED_NOTICE = 'Your account and all of its data have been deleted.';
 
@@ -58,6 +59,7 @@ export function AccountPage() {
             <>
               <a href="#service-plan">{t('Plan and payments')}</a>
               <a href="#sponsored">{t('Sponsored suggestions')}</a>
+              <a href="#email-reminders">{t('Email reminders')}</a>
               <a href="#your-recipes">{t('Your recipes')}</a>
               <a href="#health-sharing">{t('Privacy')}</a>
             </>
@@ -70,6 +72,7 @@ export function AccountPage() {
           <p className="account-group">{t('Using the app')}</p>
           <ServicePlanCard />
           <SponsoredSettingsCard />
+          <PlanReminderCard />
           <div className="card" id="your-recipes">
             <h2>{t('Your recipes')}</h2>
             <p>{t('The recipes you rated, saved or do not want suggested are with the other recipes.')}</p>

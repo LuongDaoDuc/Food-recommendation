@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import { PrismaService } from '../../prisma/prisma.service';
-import { OutboxMessageType, renderEmail, renderSupportReply } from './email-templates';
+import { OutboxMessageType, renderEmail, renderPlanReminder, renderSupportReply } from './email-templates';
 import { classifyDeliveryError, MailTransport } from './mail-transport';
 import { OutboxCrypto, OutboxDecryptError } from './outbox-crypto';
 
@@ -178,6 +178,13 @@ export class EmailOutboxWorker implements OnApplicationBootstrap, OnModuleDestro
   private async tokenStillUsable(row: ClaimedRow): Promise<boolean> {
     // Ch.132: an answer has no token; it is sent until its payload expires.
     if (row.message_type === 'support_reply') return true;
+    // Ch.151: a reminder is dropped if the account turned reminders off before it went out.
+    if (row.message_type === 'plan_reminder') {
+      const owner = await this.prisma.emailOutbox.findUnique({
+        where: { id: row.id }, select: { user: { select: { isActive: true, emailPreference: { select: { planReminder: true } } } } },
+      });
+      return owner?.user?.isActive === true && owner.user.emailPreference?.planReminder === true;
+    }
     const where = { outboxId: row.id };
     const select = { consumedAt: true, revokedAt: true } as const;
     const token =
@@ -210,7 +217,14 @@ export class EmailOutboxWorker implements OnApplicationBootstrap, OnModuleDestro
     }
 
     let email;
-    if (row.message_type === 'support_reply') {
+    if (row.message_type === 'plan_reminder') {
+      if (typeof payload.planStart !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(payload.planStart)) {
+        await this.finish(row.id, 'dead_letter', { lastErrorCode: 'payload_invalid' });
+        this.logger.error(`Outbox ${row.id}: payload_invalid; moved to dead_letter.`);
+        return 'deadLettered';
+      }
+      email = renderPlanReminder({ publicUrl: context.publicUrl, planStart: payload.planStart, language: payload.language });
+    } else if (row.message_type === 'support_reply') {
       if (typeof payload.subject !== 'string' || typeof payload.reply !== 'string') {
         await this.finish(row.id, 'dead_letter', { lastErrorCode: 'payload_invalid' });
         this.logger.error(`Outbox ${row.id}: payload_invalid; moved to dead_letter.`);

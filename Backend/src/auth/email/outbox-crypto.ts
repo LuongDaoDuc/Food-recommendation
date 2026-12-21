@@ -22,6 +22,8 @@ export interface OutboxPayload {
   /** Ch.132 support_reply only (rawToken is empty): the question's subject and the answer. */
   subject?: string;
   reply?: string;
+  /** Ch.151 plan_reminder only: the plan's first day (YYYY-MM-DD). */
+  planStart?: string;
 }
 
 export interface SealedPayload {
@@ -136,6 +138,7 @@ export class OutboxCrypto {
       };
       if (typeof parsed.subject === 'string') payload.subject = parsed.subject;
       if (typeof parsed.reply === 'string') payload.reply = parsed.reply;
+      if (typeof parsed.planStart === 'string') payload.planStart = parsed.planStart;
       return payload;
     } catch (error) {
       if (error instanceof OutboxDecryptError) throw error;

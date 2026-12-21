@@ -105,6 +105,7 @@ export const ERROR_TEXT: Record<string, string> = {
   no_alternative_recipe: 'No suitable replacement recipe matches your preferences.',
   no_alternative_side_food: 'No other side food keeps this day within its targets. Swap a dish or change servings first.',
   meal_plan_not_found: 'Meal plan not found (it may have been deleted).',
+  admin_no_meal_plans: 'Administrator accounts have no meal plans, so they get no reminders.',
   share_link_not_found: 'This link does not work: it has expired, or its owner stopped sharing the meal plan.',
   meal_plan_item_not_found: 'This dish was not found in the meal plan.',
   meal_plan_filters_missing: 'This plan was made before food restrictions were saved with each plan. Create a new meal plan to swap dishes.',

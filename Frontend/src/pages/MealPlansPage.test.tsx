@@ -635,6 +635,20 @@ describe('DayCard target results (ch.78)', () => {
     expect(screen.getByText('All targets met')).toBeTruthy();
   });
 
+  it('ch153: the phone strip names an off-target amount; the label starts folded and opens', () => {
+    show({ sodiumMg: 2400, withinTargets: false, offTargets: [{ nutrient: 'sodium', direction: 'above' }] });
+    const strip = document.querySelector('[data-day-strip]')!;
+    expect(strip.querySelector('.warn')!.textContent).toBe('Sodium 2,400 mg above');
+    expect(strip.textContent).toContain('Saturated fat 15 g');
+    const label = document.querySelector('.day-label')!;
+    expect(label.hasAttribute('data-folded')).toBe(true);
+    const toggle = screen.getByRole('button', { name: 'Show the whole label' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(label.hasAttribute('data-folded')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Fold the label' }).getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('marks protein past the upper limit', () => {
     show({ proteinG: 180, withinTargets: false, offTargets: [{ nutrient: 'protein', direction: 'above' }] });
     expect(row('Protein').textContent).toContain('up to 175 g is fine, above');

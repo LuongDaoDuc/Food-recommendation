@@ -440,6 +440,16 @@ export function DayCard({
   const off = (nutrient: OffTarget['nutrient']) =>
     n?.offTargets?.find((o) => o.nutrient === nutrient)?.direction;
   const missed = missedTargets(day);
+  // Ch.153: on a phone the label is folded to its calories line (the strip above the dishes has the amounts).
+  const [labelOpen, setLabelOpen] = useState(false);
+  const labelRef = useRef<HTMLElement>(null);
+  const showLabel = () => {
+    setLabelOpen(true);
+    requestAnimationFrame(() => {
+      labelRef.current?.scrollIntoView({ block: 'start' });
+      labelRef.current?.focus({ preventScroll: true });
+    });
+  };
   const [open, setOpen] = useState<string[]>([]);
   const toggle = (id: string) =>
     setOpen((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]));
@@ -484,12 +494,7 @@ export function DayCard({
                 {name} <b>{num(Math.round(value))} {unit}</b>{direction && ` ${t(direction)}`}
               </span>
             ))}
-            <button type="button" className="link"
-              onClick={() => {
-                const label = document.getElementById(`day-label-${day.dayIndex}`);
-                label?.scrollIntoView({ block: 'start' });
-                label?.focus({ preventScroll: true });
-              }}>
+            <button type="button" className="link" onClick={showLabel}>
               {t('Whole label')}
             </button>
           </div>
@@ -638,12 +643,20 @@ export function DayCard({
       <ServingsNote day={day} nameVi={nameVi} />
       </div>
       {/* Ch.119 (D+): the day's numbers as one nutrition label beside the dishes. */}
-      <aside className="day-label" id={`day-label-${day.dayIndex}`} tabIndex={-1} aria-label={t('Day {n} against your targets', { n: day.dayIndex + 1 })}>
+      <aside className="day-label" id={`day-label-${day.dayIndex}`} tabIndex={-1} ref={labelRef}
+        data-folded={labelOpen ? undefined : ''} aria-label={t('Day {n} against your targets', { n: day.dayIndex + 1 })}>
         <p className="day-label-kcal">
           <span>{t('Calories')}</span>
           <b>{num(Math.round(day.totalCalories))}</b>
         </p>
         <p className="day-label-target">{t('Target {kcal}, within ±5%', { kcal: kcal(day.targetCalories) })}</p>
+        {/* Ch.153: shown on phones only (CSS); on wider screens the label is always whole. */}
+        {(n || day.fiberSugar || micronutrients) && (
+          <button type="button" className="link small day-label-open" aria-expanded={labelOpen}
+            onClick={() => setLabelOpen((o) => !o)}>
+            {labelOpen ? t('Fold the label') : t('Show the whole label')}
+          </button>
+        )}
         {n && (
           <dl className="macros">
             <MacroBar name={t('Protein')} value={n.proteinG} unit="g" min={tg?.proteinG.min} max={tg?.proteinG.max}

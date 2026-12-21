@@ -66,7 +66,7 @@ test('khách chưa đăng nhập mở link: thấy món, không thấy thông ti
       if (res.url().includes('/api/v1/shared-plans/')) answers.push(await res.text().catch(() => ''));
     });
     await page.goto(new URL(link).pathname);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Shared week');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Shared plan');
     await expect(page.locator('[data-shared-plan]')).toContainText('Someone shared this meal plan with you');
     await expect(page.getByRole('link', { name: 'Low-Fat Berry Blue Frozen Dessert' })).toBeVisible();
     const main = page.locator('main');
@@ -82,6 +82,9 @@ test('khách chưa đăng nhập mở link: thấy món, không thấy thông ti
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     facts.set(`pageOverflow${width}`, overflow);
     expect(overflow).toBeLessThanOrEqual(0);
+    // Ch.153: photograph after the photos part answered (the grey box is only the space kept while it loads).
+    await expect(page.locator('.card.day div.dish-thumb:not(.no-photo)')).toHaveCount(0, { timeout: 30_000 });
+    facts.set(`photo${width}`, await page.locator('.card.day [data-dish-photo]').evaluateAll((els) => els.map((e) => e.getAttribute('data-dish-photo'))));
     await shot(page, `ch150_shared_${width}`);
     await context.close();
   }

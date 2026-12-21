@@ -280,6 +280,21 @@ test('premium pages (ch.146): 14-day plan and offers', async ({ browser }) => {
       pageOverflowPx: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
     };
   }));
+  // Ch.153: how tall one day is on a phone, and how far down its nutrition label starts.
+  facts.set('phoneDay', await page.evaluate(() => {
+    const card = document.querySelector('.day-panel:not([hidden]) .card.day') as HTMLElement;
+    const top = card.getBoundingClientRect().top;
+    const label = card.querySelector('.day-label') as HTMLElement;
+    const rows = [...card.querySelectorAll('.table > tbody > tr:not(.dish-ingredients):not(.dish-choices-row)')] as HTMLElement[];
+    const heights = rows.map((r) => Math.round(r.getBoundingClientRect().height));
+    return {
+      width: window.innerWidth,
+      cardHeight: Math.round(card.getBoundingClientRect().height),
+      labelTop: Math.round(label.getBoundingClientRect().top - top),
+      labelHeight: Math.round(label.getBoundingClientRect().height),
+      rowHeights: heights,
+    };
+  }));
   await spa(page, '/offers');
   await measure(page, 'offers', async (p) => { await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); });
   // Ch.147: the Account page on a phone, with the device rows (IP addresses) masked.

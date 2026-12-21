@@ -190,7 +190,7 @@ async function main() {
       await prisma.mealPlan.create({
         data: {
           id: planId, userId: user.id, startDate: new Date(new Date().toISOString().slice(0, 10)), days: 1, mealsPerDay: 3,
-          targetDailyCalories: 2000, goal: 'maintain', strategy: 'test', name: 'Shared week',
+          targetDailyCalories: 2000, goal: 'maintain', strategy: 'test', name: 'Shared plan',
           note: 'Private note after my check-up',
           preferenceFilters: { cuisines: [], dietary: [], bloodType: 'A', conditions: ['hypertension'], potassiumLimitMg: 2000 },
           items: {

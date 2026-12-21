@@ -830,6 +830,31 @@ ul.sources, ol.sources { margin: 0 0 8px; padding-left: 20px; font-size: var(--f
   .day-strip .warn, .day-strip .warn b { color: var(--warn); }
 }
 @media print { .day-strip { display: none !important; } }
+/* Ch.153: on phones the label shows its calories and opens on demand; always whole on wider screens and on paper. */
+.day-label-open { display: none; }
+@media screen and (max-width: 860px) {
+  .day-label .day-label-open { display: inline-flex; margin: 8px -6px 0; }
+  .day-label[data-folded] { padding-bottom: 10px; }
+  .day-label[data-folded] > .macros, .day-label[data-folded] > .macro-top,
+  .day-label[data-folded] > [data-fiber-sugar], .day-label[data-folded] > .day-micronutrients { display: none; }
+}
+/* Ch.153: phones, shorter dish rows: a smaller photo, the dish links across the whole row, servings beside the calories. */
+@media (max-width: 560px) {
+  .card.day .dish:has(> .dish-thumb, > .dish-thumb-frame) { display: grid; grid-template-columns: 64px 1fr; grid-template-rows: auto 1fr; gap: 0 12px; align-items: start; }
+  .card.day .dish:has(> .dish-thumb, > .dish-thumb-frame) > div:last-child { display: contents; }
+  .card.day .dish > .dish-thumb, .card.day .dish > .dish-thumb-frame { grid-row: 1 / span 2; width: 64px; }
+  .card.day .dish > img.dish-thumb, .card.day .dish > div.dish-thumb, .card.day .dish > .dish-thumb-frame .dish-thumb { width: 64px; height: 48px; }
+  .card.day .dish:has(> .dish-thumb, > .dish-thumb-frame) > div:last-child > * { grid-column: 2; }
+  .card.day .dish:has(> .dish-thumb, > .dish-thumb-frame) > div:last-child > :is(.dish-links, .dish-hidden, .dish-limited, .dish-blood-type) {
+    grid-column: 1 / -1; margin-top: 6px;
+  }
+  .card.day .table tr:has(.servings-select) td:nth-child(2) {
+    grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; column-gap: 12px; align-items: center;
+  }
+  .card.day .table tr:has(.servings-select) .dish-fiber-sugar { grid-column: 1; grid-row: 2; }
+  .card.day .table tr:has(.servings-select) .servings-select { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
+  .card.day .table tr:has(.servings-select) td.dish-actions-cell { grid-column: 1 / -1; }
+}
 @media (max-width: 560px) {
   .plan-kcal { text-align: left; }
   .day-label { max-width: none; }

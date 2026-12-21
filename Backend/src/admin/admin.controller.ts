@@ -99,7 +99,7 @@ import {
   CreateSponsoredProductDto, ReasonDto, SponsorStatsDto, SponsorStatsQueryDto, UpdateCampaignDto, UpdateSponsorDto, UpdateSponsoredProductDto,
 } from '../sponsored/dto/sponsored.dto';
 import {
-  AdminPaymentDto, AdminPaymentListDto, AdminPaymentQueryDto, RefundPaymentDto, RevenueDto, RevenueQueryDto,
+  AdminPaymentDto, AdminPaymentListDto, AdminPaymentQueryDto, RefundPaymentDto, SettleRefundDto, RevenueDto, RevenueQueryDto,
 } from '../payments/dto/payment.dto';
 import { AdminRevenueService } from './admin-revenue.service';
 import { RevenueOverviewDto, RevenueOverviewQueryDto } from './dto/admin-revenue.dto';
@@ -520,6 +520,23 @@ export class AdminController {
     @Body() input: RefundPaymentDto,
   ): Promise<AdminPaymentDto> {
     return this.adminPayments.refund(actor.id, id, input.reason);
+  }
+
+  @Post('payments/:id/settle-refund')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Settle by hand a payment left "refunding" (no reliable VNPay answer), as checked in the VNPay portal (ch.159)',
+  })
+  @ApiOkResponse({ type: AdminPaymentDto })
+  @ApiNotFoundResponse({ description: 'payment_not_found' })
+  @ApiConflictResponse({ description: 'payment_not_refunding, payment_refund_in_progress' })
+  settleRefund(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', uuidPipe) id: string,
+    @Body() input: SettleRefundDto,
+  ): Promise<AdminPaymentDto> {
+    return this.adminPayments.settleRefund(actor.id, id, input.outcome, input.reason, input.refundTxnNo);
   }
 
   @Get('revenue')

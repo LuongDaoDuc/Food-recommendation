@@ -40,7 +40,10 @@ describe('fibre and sugar (ch.98; fibre a target since ch.99)', () => {
     renderDay(day({ fiberG: 18, sugarG: 62, sugarPct: 12.5, fiberMinG: 28, sugarMaxG: 50, advice: ['more_fiber', 'less_sugar'] }));
     expect(document.querySelector('.dish-fiber-sugar')?.textContent).toBe('Fibre 3.2 g, sugar 12.5 g');
     expect(screen.getByText('Fibre 18 g (advice: at least 28 g). Sugar 62 g (advice: below 50 g).')).toBeTruthy();
-    const advice = screen.getByText(/Less fibre than advised\./).textContent ?? '';
+    const advice = document.querySelector('[data-advice]')?.textContent ?? '';
+    expect(advice).toContain('Less fibre than advised.');
+    // Ch.156: the same advice in the day header, shown on phones where the label is folded.
+    expect(document.querySelector('[data-day-advice]')?.textContent).toMatch(/^Less fibre than advised\. More sugar than advised\./);
     expect(advice).toContain('More sugar than advised.');
     expect(advice).toContain('does not count in the targets');
     expect(advice).toContain('natural sugar of fruit and milk');
@@ -67,7 +70,7 @@ describe('fibre and sugar (ch.98; fibre a target since ch.99)', () => {
     act(() => setLang('vi'));
     renderDay(day({ fiberG: 18, sugarG: 40, sugarPct: 8, fiberMinG: 28, sugarMaxG: 50, advice: ['more_fiber'] }));
     expect(document.querySelector('.dish-fiber-sugar')?.textContent).toBe('Chất xơ 3,2 g, đường 12,5 g');
-    expect(screen.getByText(/Ít chất xơ hơn lời khuyên\./)).toBeTruthy();
+    expect(document.querySelector('[data-advice]')?.textContent).toMatch(/Ít chất xơ hơn lời khuyên\./);
   });
 
   it('adds fibre and sugar to both export files', () => {
@@ -91,7 +94,8 @@ describe('fibre and sugar (ch.98; fibre a target since ch.99)', () => {
     expect(screen.getByText(/Not all targets met: fibre too low\./)).toBeTruthy();
     // Not repeated as advice; the sugar advice says it does not count.
     expect(screen.queryByText(/Less fibre than advised/)).toBeNull();
-    const advice = screen.getByText(/More sugar than advised\./).textContent ?? '';
+    const advice = document.querySelector('[data-advice]')?.textContent ?? '';
+    expect(advice).toMatch(/^More sugar than advised\./);
     expect(advice).toContain('Sugar is advice only and does not count in the targets.');
     const text = planToText(plan(d, TARGETS));
     expect(text).toContain('Not met: fibre too low');

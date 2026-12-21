@@ -1,6 +1,6 @@
-import { Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { Controller, Get } from '@nestjs/common';
 import {
-  ApiBearerAuth, ApiConflictResponse, ApiOkResponse, ApiOperation, ApiServiceUnavailableResponse, ApiTags,
+  ApiBearerAuth, ApiOkResponse, ApiOperation, ApiServiceUnavailableResponse, ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { Access, AuthenticatedUser, CurrentUser } from '../auth/access';
@@ -29,17 +29,5 @@ export class SubscriptionsController {
   @ApiOkResponse({ type: MySubscriptionDto })
   mine(@CurrentUser() user: AuthenticatedUser): Promise<MySubscriptionDto> {
     return this.subscriptions.mine(user.id);
-  }
-
-  @Post('subscription/cancel')
-  @Access('user')
-  @ApiBearerAuth()
-  @HttpCode(HttpStatus.OK)
-  @ApiUnauthorizedResponse({ description: 'Missing or invalid access token.' })
-  @ApiOperation({ summary: 'Stop renewing Premium; it stays until the end of the period (ch.136)' })
-  @ApiOkResponse({ type: MySubscriptionDto })
-  @ApiConflictResponse({ description: 'subscription_not_active, subscription_already_cancelled' })
-  cancel(@CurrentUser() user: AuthenticatedUser): Promise<MySubscriptionDto> {
-    return this.subscriptions.cancel(user.id);
   }
 }

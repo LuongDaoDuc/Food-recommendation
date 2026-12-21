@@ -1,6 +1,6 @@
 /**
  * Chapter 138 on the real UI: sponsored products (sample data) and the administrators' side.
- * A Free account sees nothing under a plan until it turns the suggestions on in Account; then up to three
+ * Ch.157: a Free account has the suggestions on by default (turning them off in Account hides the block); up to three
  * products appear under the plan, each labelled, with reasons about the plan and details on request. The Offers
  * page is Premium only. A Premium account never sees the block under a plan and opens /offers itself. An
  * administrator sees views and clicks, adds a sponsor, a food product and a campaign (each behind a step-up),
@@ -101,27 +101,27 @@ test.afterAll(async () => {
   facts.save();
 });
 
-test('Free: tắt sẵn, dưới thực đơn không có khối, trang Ưu đãi chỉ cho Premium', async () => {
+test('Free (ch157): bật sẵn; tắt thì khối biến mất, bật lại thì hiện; trang Ưu đãi chỉ cho Premium', async () => {
   await free.goto('/account');
   const card = free.locator('#sponsored');
+  const box = card.getByLabel('Show sponsored suggestions under my meal plans');
+  await expect(card).toHaveAttribute('data-sponsored-settings', 'on');
+  await expect(box).toBeChecked();
+  // Controlled box: it changes when the Backend has stored it, so click and wait instead of check().
+  await box.click();
   await expect(card).toHaveAttribute('data-sponsored-settings', 'off');
-  await expect(card.getByLabel('Show sponsored suggestions under my meal plans')).not.toBeChecked();
+  await expect(card).toContainText('Turned off');
   await free.goto(`/meal-plans/${freePlan}`);
   await expect(free.locator('[data-plan-feedback]')).toBeVisible();
   await expect(free.locator('[data-sponsored-block]')).toHaveCount(0);
+  await free.goto('/account');
+  await card.getByLabel('Show sponsored suggestions under my meal plans').click();
+  await expect(card).toHaveAttribute('data-sponsored-settings', 'on');
   await free.goto('/offers');
   await expect(free.locator('[data-offers-status="free"]')).toBeVisible();
 });
 
-test('Free bật gợi ý: tối đa 3 sản phẩm có nhãn, lý do theo thực đơn, chi tiết khi bấm', async () => {
-  await free.goto('/account');
-  const card = free.locator('#sponsored');
-  // Controlled box: it turns on when the Backend has stored it, so click and wait instead of check().
-  const box = card.getByLabel('Show sponsored suggestions under my meal plans');
-  await box.click();
-  await expect(card).toHaveAttribute('data-sponsored-settings', 'on');
-  await expect(box).toBeChecked();
-  await expect(card).toContainText('Turned on');
+test('Free (bật sẵn): tối đa 3 sản phẩm có nhãn, lý do theo thực đơn, chi tiết khi bấm', async () => {
   await free.goto(`/meal-plans/${freePlan}`);
   const block = free.locator('[data-sponsored-block]');
   await expect(block.getByRole('heading', { name: 'Sponsored products that may suit this plan' })).toBeVisible();

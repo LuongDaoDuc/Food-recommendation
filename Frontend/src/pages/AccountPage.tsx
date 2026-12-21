@@ -7,9 +7,9 @@ import { authApi, profileApi } from '../api/endpoints';
 import { PageTitle } from '../pageTitle';
 import { t } from '../i18n';
 import { passwordHint, PasswordField } from '../passwordField';
-import { dateTime, ErrorBox, label } from '../ui';
+import { dateTime, dayOfTime, ErrorBox, label } from '../ui';
 import { HealthSharing, MyData } from './PrivacySettings';
-import { ServicePlanCard } from '../premium';
+import { premiumUntil, ServicePlanCard, useSubscription } from '../premium';
 import { initialOf } from '../accountMenu';
 import { SponsoredSettingsCard } from '../sponsored';
 import { PlanReminderCard } from '../planReminder';
@@ -233,6 +233,9 @@ function DeleteAccount() {
   const queryClient = useQueryClient();
   const [password, setPassword] = useState('');
   const [confirmed, setConfirmed] = useState(false);
+  // Ch.158: Premium that is paid for ends with the account and is not refunded, so it is said here.
+  const subscription = useSubscription();
+  const until = subscription.data?.tier === 'premium' ? premiumUntil(subscription.data) : null;
   const remove = useMutation({
     mutationFn: () => authApi.deleteAccount(password),
     onSuccess: () => {
@@ -253,6 +256,12 @@ function DeleteAccount() {
       <p>
         {t('Permanently deletes your account, health profile, preferences, meal plans, ratings, saved recipes and notes. This cannot be undone. All devices will be signed out. Security logs are kept but no longer linked to the account.')}
       </p>
+      {until && (
+        <p className="warn" data-delete-premium>
+          {t('You have Premium until {date}. Deleting the account ends it at once and does not refund it; ask support for a refund first.', { date: dayOfTime(until) })}{' '}
+          <Link to="/support">{t('Help and support')}</Link>
+        </p>
+      )}
       <div className="account-form">
         <PasswordField label={t('Current password')} autoComplete="current-password" value={password} onChange={setPassword} />
         <label className="inline">

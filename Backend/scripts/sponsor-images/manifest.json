@@ -1,0 +1,174 @@
+[
+ {
+  "kind": "sponsor",
+  "id": "5a000000-0000-4000-8000-000000000001",
+  "name": "Sample Dairy Co.",
+  "file": "logo-sample-dairy-co.jpg",
+  "source": "drawn by scripts/sponsor-images/download.py (Pillow, Segoe UI font)",
+  "author": "project",
+  "licence": "own work, sample logo of a made-up sponsor",
+  "licenceUrl": null
+ },
+ {
+  "kind": "sponsor",
+  "id": "5a000000-0000-4000-8000-000000000002",
+  "name": "Sample Soy & Fish Co.",
+  "file": "logo-sample-soy-fish-co.jpg",
+  "source": "drawn by scripts/sponsor-images/download.py (Pillow, Segoe UI font)",
+  "author": "project",
+  "licence": "own work, sample logo of a made-up sponsor",
+  "licenceUrl": null
+ },
+ {
+  "kind": "sponsor",
+  "id": "5a000000-0000-4000-8000-000000000003",
+  "name": "Sample Supplements Co.",
+  "file": "logo-sample-supplements-co.jpg",
+  "source": "drawn by scripts/sponsor-images/download.py (Pillow, Segoe UI font)",
+  "author": "project",
+  "licence": "own work, sample logo of a made-up sponsor",
+  "licenceUrl": null
+ },
+ {
+  "kind": "product",
+  "id": "5b000000-0000-4000-8000-000000000001",
+  "name": "Calcium-added skim milk",
+  "file": "product-calcium-added-skim-milk.jpg",
+  "commonsTitle": "File:Glass of Milk (33657535532).jpg",
+  "source": "https://commons.wikimedia.org/wiki/File:Glass_of_Milk_(33657535532).jpg",
+  "author": "NIAID",
+  "licence": "CC BY 2.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by/2.0"
+ },
+ {
+  "kind": "product",
+  "id": "5b000000-0000-4000-8000-000000000002",
+  "name": "Yogurt with vitamin D",
+  "file": "product-yogurt-with-vitamin-d.jpg",
+  "commonsTitle": "File:Yogurt, fruit, granola bowl (34999358091).jpg",
+  "source": "https://commons.wikimedia.org/wiki/File:Yogurt,_fruit,_granola_bowl_(34999358091).jpg",
+  "author": "T.Tseng",
+  "licence": "CC BY 2.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by/2.0"
+ },
+ {
+  "kind": "product",
+  "id": "5b000000-0000-4000-8000-000000000003",
+  "name": "Orange juice with vitamin D",
+  "file": "product-orange-juice-with-vitamin-d.jpg",
+  "commonsTitle": "File:Orange juice 1.jpg",
+  "source": "https://commons.wikimedia.org/wiki/File:Orange_juice_1.jpg",
+  "author": "Agricultural Research Service",
+  "licence": "Public domain",
+  "licenceUrl": null
+ },
+ {
+  "kind": "product",
+  "id": "5b000000-0000-4000-8000-000000000004",
+  "name": "Fortified soy milk",
+  "file": "product-fortified-soy-milk.jpg",
+  "commonsTitle": "File:Soy milk.jpg",
+  "source": "https://commons.wikimedia.org/wiki/File:Soy_milk.jpg",
+  "author": "LinasD",
+  "licence": "CC BY-SA 3.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0"
+ },
+ {
+  "kind": "product",
+  "id": "5b000000-0000-4000-8000-000000000005",
+  "name": "Tofu made with nigari",
+  "file": "product-tofu-made-with-nigari.jpg",
+  "commonsTitle": "File:Japanese SilkyTofu (Kinugoshi Tofu).JPG",
+  "source": "https://commons.wikimedia.org/wiki/File:Japanese_SilkyTofu_(Kinugoshi_Tofu).JPG",
+  "author": "DryPot",
+  "licence": "CC BY-SA 3.0",
+  "licenceUrl": "http://creativecommons.org/licenses/by-sa/3.0/"
+ },
+ {
+  "kind": "product",
+  "id": "5b000000-0000-4000-8000-000000000006",
+  "name": "Canned pink salmon with bones",
+  "file": "product-canned-pink-salmon-with-bones.jpg",
+  "commonsTitle": "File:Canned salmon.jpg",
+  "source": "https://commons.wikimedia.org/wiki/File:Canned_salmon.jpg",
+  "author": "Susan Slater",
+  "licence": "CC BY-SA 4.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+ },
+ {
+  "kind": "product",
+  "id": "5b000000-0000-4000-8000-000000000007",
+  "name": "UV-exposed mushrooms",
+  "file": "product-uv-exposed-mushrooms.jpg",
+  "commonsTitle": "File:Agaricus bisporus mushroom.jpg",
+  "source": "https://commons.wikimedia.org/wiki/File:Agaricus_bisporus_mushroom.jpg",
+  "author": "Мыць Денис",
+  "licence": "Public domain",
+  "licenceUrl": null
+ },
+ {
+  "kind": "product",
+  "id": "5b000000-0000-4000-8000-000000000008",
+  "name": "Calcium and vitamin D tablet",
+  "file": "product-calcium-and-vitamin-d-tablet.jpg",
+  "commonsTitle": "File:Pill 1.jpg",
+  "source": "https://commons.wikimedia.org/wiki/File:Pill_1.jpg",
+  "author": "Pixabay",
+  "licence": "CC0",
+  "licenceUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+ },
+ {
+  "kind": "product",
+  "id": "5b000000-0000-4000-8000-000000000009",
+  "name": "Iron tablet",
+  "file": "product-iron-tablet.jpg",
+  "commonsTitle": "File:HK blue pills 膳食補充品 Dietary supplement October 2026 N13P 03.jpg",
+  "source": "https://commons.wikimedia.org/wiki/File:HK_blue_pills_%E8%86%B3%E9%A3%9F%E8%A3%9C%E5%85%85%E5%93%81_Dietary_supplement_October_2026_N13P_03.jpg",
+  "author": "BUWODIEM 6008 KAUE",
+  "licence": "CC0",
+  "licenceUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+ },
+ {
+  "kind": "product",
+  "id": "5b000000-0000-4000-8000-000000000010",
+  "name": "Potassium capsule",
+  "file": "product-potassium-capsule.jpg",
+  "commonsTitle": "File:Omega deep sea three fish oil capsule pill photographed in West Bengal, India, August 5, 2024.jpg",
+  "source": "https://commons.wikimedia.org/wiki/File:Omega_deep_sea_three_fish_oil_capsule_pill_photographed_in_West_Bengal,_India,_August_5,_2024.jpg",
+  "author": "Billjones94",
+  "licence": "CC0",
+  "licenceUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+ },
+ {
+  "kind": "campaign",
+  "id": "5c000000-0000-4000-8000-000000000001",
+  "name": "Dairy sample campaign",
+  "file": "campaign-dairy-sample-campaign.jpg",
+  "source": "collage of: https://commons.wikimedia.org/wiki/File:Glass_of_Milk_(33657535532).jpg ; https://commons.wikimedia.org/wiki/File:Yogurt,_fruit,_granola_bowl_(34999358091).jpg ; https://commons.wikimedia.org/wiki/File:Orange_juice_1.jpg",
+  "author": "NIAID ; T.Tseng ; Agricultural Research Service",
+  "licence": "CC BY 2.0 ; CC BY 2.0 ; Public domain",
+  "licenceUrl": null
+ },
+ {
+  "kind": "campaign",
+  "id": "5c000000-0000-4000-8000-000000000002",
+  "name": "Soy and fish sample campaign",
+  "file": "campaign-soy-and-fish-sample-campaign.jpg",
+  "commonsTitle": "File:Cooked soybeans on plate.jpg",
+  "source": "https://commons.wikimedia.org/wiki/File:Cooked_soybeans_on_plate.jpg",
+  "author": "rawpixel",
+  "licence": "CC0",
+  "licenceUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+ },
+ {
+  "kind": "campaign",
+  "id": "5c000000-0000-4000-8000-000000000003",
+  "name": "Supplements sample campaign",
+  "file": "campaign-supplements-sample-campaign.jpg",
+  "commonsTitle": "File:Pill Organizer With Vitamins And Medicines.jpg",
+  "source": "https://commons.wikimedia.org/wiki/File:Pill_Organizer_With_Vitamins_And_Medicines.jpg",
+  "author": "Stevepb",
+  "licence": "CC0",
+  "licenceUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+ }
+]

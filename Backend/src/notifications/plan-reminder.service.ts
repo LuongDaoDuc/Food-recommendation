@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { EMAIL_VERIFICATION_OUTBOX, EmailVerificationOutbox } from '../auth/email-verification-outbox';
@@ -7,11 +7,12 @@ import { withDatabase } from '../common/prisma-errors';
 import { DEFAULT_TIME_ZONE } from '../common/time-zone';
 import { PrismaService } from '../prisma/prisma.service';
 import { EmailPreferencesDto, SetEmailPreferencesDto } from './dto/email-preferences.dto';
-import { REMINDER_INTERVAL_MS, reminderDue, reminderExpiry } from './plan-reminder';
+import { REMINDER_INTERVAL_MS, localDateAndHour, nextDay, planToRemind, reminderExpiry } from './plan-reminder';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 
 /**
- * Chapter 151 (U9, user decision 2026-12-21): an e-mail on the last day of an account's newest meal
- * plan, for Free and Premium accounts that turned it on (off by default); never for Guests or Admins.
+ * Chapter 151 (U9, user decision 2026-12-21): an e-mail on the last day of an account's meal plan (ch.158: any
+ * plan ending today with no plan for tomorrow; before, only the newest), for Free and Premium accounts that turned it on (off by default); never for Guests or Admins.
  * Looks every hour; a plan's reminder is queued at most once (meal_plans.reminder_sent_at).
  */
 @Injectable()
@@ -23,6 +24,8 @@ export class PlanReminderService implements OnApplicationBootstrap, OnModuleDest
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     @Inject(EMAIL_VERIFICATION_OUTBOX) private readonly outbox: EmailVerificationOutbox,
+    /** Ch.158: optional so tests without subscriptions still run (then every account counts as able to plan). */
+    @Optional() private readonly subscriptions?: SubscriptionsService,
   ) {}
 
   private get timeZone(): string {
@@ -60,6 +63,8 @@ export class PlanReminderService implements OnApplicationBootstrap, OnModuleDest
   async runOnce(now: Date = new Date()): Promise<number> {
     try {
       const timeZone = this.timeZone;
+      const windowStart = new Date(`${localDateAndHour(timeZone, now).date}T00:00:00.000Z`);
+      windowStart.setUTCDate(windowStart.getUTCDate() - 15);
       const accounts = await this.prisma.emailPreference.findMany({
         where: { planReminder: true, user: { isActive: true, role: 'user', emailVerifiedAt: { not: null } } },
         select: {
@@ -67,8 +72,10 @@ export class PlanReminderService implements OnApplicationBootstrap, OnModuleDest
           user: {
             select: {
               id: true, emailDisplay: true, emailNormalized: true,
+              // Ch.158: every plan that could end today or cover tomorrow (14 days at most, so from 15 days back).
               mealPlans: {
-                orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1,
+                where: { startDate: { gte: windowStart } },
+                orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
                 select: { id: true, startDate: true, days: true, reminderSentAt: true },
               },
             },
@@ -77,8 +84,12 @@ export class PlanReminderService implements OnApplicationBootstrap, OnModuleDest
       });
       let queued = 0;
       for (const account of accounts) {
-        const plan = account.user.mealPlans[0];
-        if (!plan || !reminderDue(plan, timeZone, now)) continue;
+        const plan = planToRemind(account.user.mealPlans, timeZone, now);
+        if (!plan) continue;
+        // Ch.158: "make your next meal plan" is not sent to a Free account that cannot make one in tomorrow's month.
+        if (this.subscriptions && !(await this.subscriptions.canMakePlan(account.user.id, nextDay(localDateAndHour(timeZone, now).date), now))) {
+          continue;
+        }
         const sent = await this.prisma.$transaction(async (tx) => {
           // Claimed first: two servers (or two runs) never queue the same plan twice.
           const claimed = await tx.mealPlan.updateMany({ where: { id: plan.id, reminderSentAt: null }, data: { reminderSentAt: now } });

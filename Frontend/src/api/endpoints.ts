@@ -1232,6 +1232,11 @@ export const adminApi = {
     api<AdminPaymentList>('/admin/payments', { query: { page, ...(status ? { status } : {}) } }),
   refundPayment: (id: string, reason: string) =>
     api<AdminPayment>(`/admin/payments/${id}/refund`, { method: 'POST', body: { reason } }),
+  /** Ch.159: a payment left "refunding" is settled by hand after checking it in the VNPay portal. */
+  settleRefund: (id: string, outcome: 'refunded' | 'not_refunded', reason: string, refundTxnNo?: string) =>
+    api<AdminPayment>(`/admin/payments/${id}/settle-refund`, {
+      method: 'POST', body: { outcome, reason, ...(refundTxnNo ? { refundTxnNo } : {}) },
+    }),
   revenue: (days: number) => api<Revenue>('/admin/revenue', { query: { days } }),
   // ch.143: the revenue page
   revenueOverview: (days: number) => api<RevenueOverview>('/admin/revenue/overview', { query: { days } }),
@@ -1284,7 +1289,6 @@ export const MAX_DISCOUNT_DAYS = 365;
 export const subscriptionApi = {
   plans: () => api<PlansOverview>('/service-plans'),
   mine: () => api<MySubscription>('/subscription'),
-  cancel: () => api<MySubscription>('/subscription/cancel', { method: 'POST' }),
 };
 
 // ---------------------------------------------------------------------------
@@ -1341,11 +1345,11 @@ export const paymentApi = {
 };
 
 // ---------------------------------------------------------------------------
-// Chapter 138 (U10, A7): sponsored products (sample data). Free: a block under a meal plan when turned on;
+// Chapter 138 (U10, A7): sponsored products (sample data). Free: a block under a meal plan unless turned off (ch.157);
 // Premium: the Offers page only; guests: none.
 export type SponsoredTier = 'free' | 'premium';
 export type SponsoredKind = 'food' | 'supplement';
-export interface SponsoredSettings { enabled: boolean; enabledAt: string | null; tier: SponsoredTier }
+export interface SponsoredSettings { enabled: boolean; disabledAt: string | null; tier: SponsoredTier }
 export interface SponsoredReason {
   nutrient: string; amount: number; unit: 'mg' | 'µg'; percentOfNeed: number; planBelowNeed: boolean; forCondition: boolean;
 }

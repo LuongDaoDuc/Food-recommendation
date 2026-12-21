@@ -121,7 +121,7 @@ export default defineConfig({
       testMatch: /premium\.spec\.ts/,
       dependencies: ['chromium-layout'],
     },
-    // Ch.138 sponsored products: Free opt-in block under a plan, Premium Offers page, sponsor admin; needs no ML.
+    // Ch.138 sponsored products: Free block under a plan (on by default since ch.157), Premium Offers page, sponsor admin; needs no ML.
     // Another leaf after the layout audit (beside chromium-premium), so neither skips the other.
     // Alone: UI_NO_ML=1 UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-sponsored --no-deps
     // Ch.150 share link: make, open signed out (no health data), stop; another leaf after the layout audit.

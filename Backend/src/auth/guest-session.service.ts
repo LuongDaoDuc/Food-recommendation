@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -12,6 +12,11 @@ export const GUEST_TRIAL_DAYS = 3;
 export const GUEST_TRIAL_MS = GUEST_TRIAL_DAYS * 24 * 60 * 60 * 1000;
 /** Longest guest meal plan: no longer than the trial, so every day can still be opened (chapter 93). */
 export const GUEST_MAX_PLAN_DAYS = GUEST_TRIAL_DAYS;
+/**
+ * Ch.158 (logic review, user decision 2026-12-21): meal plans one guest session can make in its trial (a team choice,
+ * no source). Before there was no limit, so a guest could make more plans than a Free account (4 a month).
+ */
+export const GUEST_MAX_PLANS = 2;
 /** Days an expired guest session, no longer usable, is kept before deletion (30 until chapter 82; user decision). */
 export const DEFAULT_GUEST_RETENTION_DAYS = 7;
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -52,6 +57,30 @@ export class GuestSessionService {
     // Ch.135 (A6): counted per day without the session id, so the count outlives the session.
     await addDailyCount(this.prisma, 'guest_sessions', this.config?.get<string>('APP_TIME_ZONE') ?? DEFAULT_TIME_ZONE, now);
     return { token, id, expiresAt };
+  }
+
+  /**
+   * Ch.158: takes one of the session's GUEST_MAX_PLANS plans before the plan is made, in one conditional statement
+   * so two requests at once cannot both take the last one. Returns the function that gives it back when making
+   * the plan failed.
+   */
+  async reservePlan(id: string): Promise<() => Promise<void>> {
+    const rows = await withDatabase(() => this.prisma.$queryRaw<{ plans_made: number }[]>`
+      UPDATE "app"."guest_sessions" SET "plans_made" = "plans_made" + 1
+      WHERE "id" = ${id}::uuid AND "plans_made" < ${GUEST_MAX_PLANS}
+      RETURNING "plans_made"`);
+    if (rows.length === 0) {
+      throw new ForbiddenException({
+        code: 'guest_plan_limit_reached',
+        message: `A guest can make ${GUEST_MAX_PLANS} meal plans; create a free account to make more.`,
+        details: { limit: GUEST_MAX_PLANS },
+      });
+    }
+    return async () => {
+      await withDatabase(() => this.prisma.$executeRaw`
+        UPDATE "app"."guest_sessions" SET "plans_made" = "plans_made" - 1
+        WHERE "id" = ${id}::uuid AND "plans_made" > 0`);
+    };
   }
 
   async validate(token: unknown, now: Date = new Date()): Promise<GuestValidation> {

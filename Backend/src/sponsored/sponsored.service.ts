@@ -10,6 +10,7 @@ import {
   MICRONUTRIENT_INTAKES, MICRONUTRIENT_UPPER_LIMITS, micronutrientAgeGroup,
 } from '../nutrition/micronutrients';
 import { parsePlanPreferences } from '../profiles/preference-filters';
+import { SharedRateLimiter } from '../common/rate-limit';
 import { PrismaService } from '../prisma/prisma.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import {
@@ -24,6 +25,8 @@ const UNITS: Record<EstimatedMicronutrient, 'mg' | 'µg'> = {
   vitaminA: 'µg', vitaminC: 'mg', vitaminD: 'µg', vitaminE: 'mg', vitaminB6: 'mg', folate: 'µg',
   vitaminB12: 'µg', calcium: 'mg', iron: 'mg', magnesium: 'mg', zinc: 'mg', potassium: 'mg',
 };
+
+const DAY_MS = 24 * 60 * 60_000;
 
 interface Offer extends ProductRow {
   campaignId: string;
@@ -61,6 +64,8 @@ export class SponsoredService {
     private readonly subscriptions: SubscriptionsService,
     private readonly mealPlans: MealPlansService,
     @Optional() private readonly config?: ConfigService,
+    /** Ch.158: remembers (hashed, for one day) that an account's view or click was counted. */
+    @Optional() private readonly once?: SharedRateLimiter,
   ) {}
 
   private get timeZone(): string {
@@ -69,18 +74,19 @@ export class SponsoredService {
 
   async settings(userId: string, now = new Date()): Promise<SponsoredSettingsDto> {
     const [row, premium] = await Promise.all([
-      withDatabase(() => this.prisma.sponsoredOptIn.findUnique({ where: { userId } })),
+      withDatabase(() => this.prisma.sponsoredOptOut.findUnique({ where: { userId } })),
       this.subscriptions.isPremium(userId, now),
     ]);
-    return { enabled: row !== null, enabledAt: row?.enabledAt.toISOString() ?? null, tier: premium ? 'premium' : 'free' };
+    // Ch.157: on by default; a row means the account turned the suggestions off.
+    return { enabled: row === null, disabledAt: row?.disabledAt.toISOString() ?? null, tier: premium ? 'premium' : 'free' };
   }
 
   async updateSettings(userId: string, enabled: boolean, now = new Date()): Promise<SponsoredSettingsDto> {
     await withDatabase(() => this.prisma.$transaction(async (tx) => {
-      const row = await tx.sponsoredOptIn.findUnique({ where: { userId } });
-      if (enabled === (row !== null)) return;
-      if (enabled) await tx.sponsoredOptIn.create({ data: { userId, enabledAt: now } });
-      else await tx.sponsoredOptIn.delete({ where: { userId } });
+      const row = await tx.sponsoredOptOut.findUnique({ where: { userId } });
+      if (enabled === (row === null)) return;
+      if (enabled) await tx.sponsoredOptOut.delete({ where: { userId } });
+      else await tx.sponsoredOptOut.create({ data: { userId, disabledAt: now } });
       await tx.auditEvent.create({
         data: {
           id: randomUUID(), actorUserId: userId, targetUserId: userId, occurredAt: now,
@@ -91,7 +97,7 @@ export class SponsoredService {
     return this.settings(userId, now);
   }
 
-  /** The block under a meal plan: Free accounts that turned it on. */
+  /** The block under a meal plan: Free accounts, unless they turned it off (Ch.157: on by default). */
   async forPlan(userId: string, planId: string, now = new Date()): Promise<SponsoredPlanDto> {
     const plan = await withDatabase(() => this.prisma.mealPlan.findFirst({
       where: { id: planId, userId }, select: { preferenceFilters: true },
@@ -133,22 +139,41 @@ export class SponsoredService {
     return { status: 'shown', items: result.shown.map((match) => itemDto(match, offers)), leftOut: result.excluded.length };
   }
 
-  /** Counts a view or a click; nothing about the person is stored. */
-  async record(userId: string, input: SponsoredEventDto, now = new Date()): Promise<void> {
+  /**
+   * Counts a view or a click; nothing about the person is stored in the counts.
+   * Ch.158: the commission is clicks x the campaign rate, so a count must mean one person who was shown the product:
+   *   - the product has to be one the account's current profile is shown (same matching as the Offers page; a plan
+   *     block only shows products that also pass it), otherwise the event is not counted;
+   *   - each account counts at most one view and one click per product, placement and day (APP_TIME_ZONE). Only a
+   *     hash of account, product and day is kept, in the rate-limit table, and it expires after a day.
+   * An event that is not counted still answers 204: the page has nothing to do about it.
+   */
+  async record(userId: string, input: SponsoredEventDto, now = new Date()): Promise<boolean> {
     const premium = await this.subscriptions.isPremium(userId, now);
     const audience: Audience = premium ? 'premium' : 'free';
     if ((input.placement === 'plan') !== (audience === 'free')) {
       throw new ForbiddenException({ code: 'sponsored_placement_not_allowed', message: 'This placement is not shown on your plan.' });
     }
     if (input.placement === 'plan') {
-      const optIn = await withDatabase(() => this.prisma.sponsoredOptIn.findUnique({ where: { userId } }));
-      if (!optIn) throw new ForbiddenException({ code: 'sponsored_not_enabled', message: 'Sponsored suggestions are turned off.' });
+      const optOut = await withDatabase(() => this.prisma.sponsoredOptOut.findUnique({ where: { userId } }));
+      if (optOut) throw new ForbiddenException({ code: 'sponsored_not_enabled', message: 'Sponsored suggestions are turned off.' });
     }
     const offers = await this.offers(now);
-    if (!offers.some((offer) => offer.id === input.productId && offer.campaignId === input.campaignId)) {
+    const offer = offers.find((row) => row.id === input.productId && row.campaignId === input.campaignId);
+    if (!offer) {
       throw new ConflictException({ code: 'sponsored_offer_not_running', message: 'This product is not in a running campaign.' });
     }
+    const person = await this.person(userId);
+    if (!person || !matchProducts([offer], { ...person, days: null }).shown.some((match) => match.product.id === offer.id)) {
+      return false;
+    }
     const day = todayInTimeZone(this.timeZone, now);
+    if (this.once) {
+      const first = await this.once.hit(
+        'sponsored.counted', `${userId}:${input.productId}:${input.placement}:${input.kind}:${day}`, 1, DAY_MS,
+      );
+      if (!first.allowed) return false;
+    }
     const views = input.kind === 'view' ? 1 : 0;
     const clicks = input.kind === 'click' ? 1 : 0;
     await withDatabase(() => this.prisma.$executeRaw`
@@ -157,6 +182,7 @@ export class SponsoredService {
       ON CONFLICT ("campaign_id", "product_id", "day", "audience", "placement") DO UPDATE SET
         "views" = "app"."sponsor_daily_stats"."views" + EXCLUDED."views",
         "clicks" = "app"."sponsor_daily_stats"."clicks" + EXCLUDED."clicks"`);
+    return true;
   }
 
   /** Ch.142: one stored picture (bytes and type). */

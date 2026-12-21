@@ -448,12 +448,15 @@ export class MealPlansService {
   ) {}
 
   /**
-   * Ch.136 (U11): an account's new, rebuilt or reused plan counts towards its month (8 on Free). Counted before the
-   * work so the ninth is refused at once; given back when making the plan fails. Guests are not counted.
+   * Ch.136 (U11): an account's new, rebuilt or reused plan counts towards its month (4 on Free, ch.145; Premium
+   * not counted, ch.158). Counted before the work so the next one is refused at once; given back when making it fails.
    */
   private async counted<T>(principal: Principal, work: () => Promise<T>): Promise<T> {
-    if (principal.kind !== 'user' || !this.subscriptions) return work();
-    const release = await this.subscriptions.reservePlan(principal.userId);
+    // Ch.158: a guest session makes at most GUEST_MAX_PLANS plans, counted the same way.
+    const release = principal.kind === 'guest'
+      ? await this.guestSessions.reservePlan(principal.guestSessionId)
+      : this.subscriptions ? await this.subscriptions.reservePlan(principal.userId) : null;
+    if (!release) return work();
     try {
       return await work();
     } catch (error) {
@@ -743,7 +746,12 @@ export class MealPlansService {
    */
   async sharedPlan(planId: string): Promise<MealPlanDto> {
     const dto = await this.toDto(await this.findById(planId));
-    return { ...dto, note: null, healthConditions: [], potassiumLimitMg: null, swapAvailable: false };
+    // Ch.158: nor the goal or the nutrient targets: the protein range is g per kg of body weight (the weight can be
+    // worked back from it) and the sodium, potassium and other limits follow the health conditions. The calorie
+    // target stays (the page says each day is within ±5 % of it, ch.155).
+    return {
+      ...dto, note: null, healthConditions: [], potassiumLimitMg: null, swapAvailable: false, goal: '', nutritionTargets: null,
+    };
   }
 
   /** Ch.150: photos and vitamins for a share link, without blood type or condition foods. */
@@ -1311,6 +1319,17 @@ export class MealPlansService {
 
   private async reusePlan(principal: Principal, planId: string, input: ReuseMealPlanDto): Promise<ReusedMealPlanDto> {
     const old = await this.findOwned(principal, planId);
+    // Ch.158: a plan made again is a new plan, so it keeps to the length of the tier now (a 14-day plan from a
+    // Premium period cannot be made again on Free). Refused before anything is made; the plan is given back.
+    const premium = await this.isPremium(principal);
+    const maxDays = premium ? PREMIUM_MAX_PLAN_DAYS : FREE_MAX_PLAN_DAYS;
+    if (old.days > maxDays) {
+      throw new ForbiddenException({
+        code: 'plan_too_long',
+        message: `Free meal plans have at most ${maxDays} days; Premium plans up to ${PREMIUM_MAX_PLAN_DAYS}.`,
+        details: { maxDays, premiumMaxDays: PREMIUM_MAX_PLAN_DAYS },
+      });
+    }
     const { filters, bloodType, conditions, history, metrics, goal } = await this.planContext(principal, {});
     const [known, preferred] = await Promise.all([this.knownDishes(old), this.preferredRecipes(history)]);
     const allowed = new Set(await this.passingRestrictions([...known.keys()], filters));

@@ -127,7 +127,14 @@ export class VnpayClient {
       this.logger.warn(`VNPay ${body.vnp_Command} failed: ${(error as Error).message}`);
       throw new VnpayError('network', null, 'VNPay did not answer');
     }
-    const text = await response.text();
+    let text: string;
+    try {
+      text = await response.text();
+    } catch (error) {
+      // Ch.159: the answer was cut off (for example by the timeout while it was read).
+      this.logger.warn(`VNPay ${body.vnp_Command}: answer could not be read: ${(error as Error).message}`);
+      throw new VnpayError('network', null, 'VNPay answer could not be read');
+    }
     try {
       const json = JSON.parse(text) as unknown;
       if (json && typeof json === 'object' && !Array.isArray(json)) return json as Record<string, unknown>;

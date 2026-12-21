@@ -42,19 +42,20 @@ const TABLET: SponsoredItem = {
 };
 
 describe('chapter 138: sponsored suggestions setting (U10)', () => {
-  it('Free: off by default, separate switch; turning it on calls the API', async () => {
-    sponsored.settings.mockResolvedValue({ enabled: false, enabledAt: null, tier: 'free' });
-    sponsored.update.mockResolvedValue({ enabled: true, enabledAt: '2026-12-20T10:00:00.000Z', tier: 'free' });
+  it('ch.157 Free: on by default, a switch to turn it off calls the API', async () => {
+    sponsored.settings.mockResolvedValue({ enabled: true, disabledAt: null, tier: 'free' });
+    sponsored.update.mockResolvedValue({ enabled: false, disabledAt: '2026-12-21T10:00:00.000Z', tier: 'free' });
     renderWith(<SponsoredSettingsCard />);
     const box = await screen.findByRole('checkbox', { name: 'Show sponsored suggestions under my meal plans' });
-    expect((box as HTMLInputElement).checked).toBe(false);
+    expect((box as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText(/On by default; you can turn them off/)).toBeTruthy();
     fireEvent.click(box);
-    await waitFor(() => expect(sponsored.update).toHaveBeenCalledWith(true));
-    expect(await screen.findByText(/Turned on/)).toBeTruthy();
+    await waitFor(() => expect(sponsored.update).toHaveBeenCalledWith(false));
+    expect(await screen.findByText(/Turned off/)).toBeTruthy();
   });
 
   it('Premium: no switch, a link to the Offers page instead', async () => {
-    sponsored.settings.mockResolvedValue({ enabled: false, enabledAt: null, tier: 'premium' });
+    sponsored.settings.mockResolvedValue({ enabled: true, disabledAt: null, tier: 'premium' });
     renderWith(<SponsoredSettingsCard />);
     expect(await screen.findByText(/Premium: meal plans never show sponsored products\./)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open offers from sponsors' }).getAttribute('href')).toBe('/offers');
@@ -80,7 +81,7 @@ describe('chapter 138: block under a meal plan', () => {
     renderWith(<SponsoredPlanBlock planId="plan-1" />);
     expect(await screen.findByText('Calcium-added skim milk')).toBeTruthy();
     expect(screen.getAllByText('Sponsored')).toHaveLength(2);
-    expect(screen.getByText(/Calcium: 502 mg in 1 cup, 50 % of the daily need\. The plan's estimate is below this need on at least one day\./)).toBeTruthy();
+    expect(screen.getByText(/Calcium: 502 mg in 1 cup, 50% of the daily need\. The plan's estimate is below this need on at least one day\./)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/you lack|deficien/i);
     expect(document.querySelectorAll('[data-supplement-note]')).toHaveLength(1);
     expect(document.querySelectorAll('[data-sample]')).toHaveLength(2);

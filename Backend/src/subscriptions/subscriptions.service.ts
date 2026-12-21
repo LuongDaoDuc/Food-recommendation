@@ -1,7 +1,6 @@
-import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Subscription } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
 import { withDatabase } from '../common/prisma-errors';
 import { DEFAULT_TIME_ZONE, todayInTimeZone } from '../common/time-zone';
 import { PrismaService } from '../prisma/prisma.service';
@@ -9,7 +8,7 @@ import { VnpayClient } from '../payments/vnpay-client.service';
 import { MySubscriptionDto, PlansOverviewDto, SubscriptionDto } from './dto/subscription.dto';
 import {
   FREE_MAX_PLAN_DAYS, FREE_MONTHLY_PLANS, FREE_PLANS_AVOIDED, PREMIUM_MAX_PLAN_DAYS, PREMIUM_PLANS_AVOIDED,
-  SUBSCRIPTION_CANCELLED_EVENT, ServicePlanCode, activeSubscription, monthOf,
+  ServicePlanCode, activeSubscription, monthOf,
 } from './subscriptions';
 
 /** Gives back a reserved meal plan when making it failed. */
@@ -67,19 +66,30 @@ export class SubscriptionsService {
     return count > 0;
   }
 
+  /** Ch.158: whether the account can make a plan in the month of `day` ("YYYY-MM-DD"), counted as reservePlan does. */
+  async canMakePlan(userId: string, day: string, now = new Date()): Promise<boolean> {
+    if (await this.isPremium(userId, now)) return true;
+    const { month } = monthOf(day);
+    const usage = await withDatabase(() => this.prisma.planUsage.findUnique({
+      where: { userId_month: { userId, month: new Date(`${month}T00:00:00.000Z`) } }, select: { used: true },
+    }));
+    return (usage?.used ?? 0) < FREE_MONTHLY_PLANS;
+  }
+
   /**
    * Counts one meal plan for this month before it is made. On Free, refuses the fifth (ch.145; the ninth before) (plan_limit_reached): one
-   * conditional statement, so two requests at once cannot both take the last plan. Premium is counted with no limit.
-   * The caller gives the plan back with the returned function when making it failed.
+   * conditional statement, so two requests at once cannot both take the last plan. The caller gives the plan back with
+   * the returned function when making it failed.
+   * Ch.158: a plan made while Premium is in force is not counted, so a Premium period that ends in the middle of a
+   * month leaves the Free plans of that month as they were (before, 12 plans on Premium left 0 on Free).
    */
   async reservePlan(userId: string, now = new Date()): Promise<ReleasePlan> {
+    if (await this.isPremium(userId, now)) return async () => undefined;
     const { month, next } = this.month(now);
-    const premium = await this.isPremium(userId, now);
-    const limit = premium ? 2_147_483_647 : FREE_MONTHLY_PLANS;
     const rows = await withDatabase(() => this.prisma.$queryRaw<{ used: number }[]>`
       INSERT INTO "app"."plan_usage" ("user_id", "month", "used") VALUES (${userId}::uuid, ${month}::date, 1)
       ON CONFLICT ("user_id", "month") DO UPDATE SET "used" = "app"."plan_usage"."used" + 1
-      WHERE "app"."plan_usage"."used" < ${limit}
+      WHERE "app"."plan_usage"."used" < ${FREE_MONTHLY_PLANS}
       RETURNING "used"`);
     if (rows.length === 0) {
       throw new ForbiddenException({
@@ -93,29 +103,6 @@ export class SubscriptionsService {
         UPDATE "app"."plan_usage" SET "used" = "used" - 1
         WHERE "user_id" = ${userId}::uuid AND "month" = ${month}::date AND "used" > 0`);
     };
-  }
-
-  /** Stops renewal; Premium stays until the end of the period. */
-  async cancel(userId: string, now = new Date()): Promise<MySubscriptionDto> {
-    await withDatabase(() => this.prisma.$transaction(async (tx) => {
-      const current = await tx.subscription.findFirst({
-        where: { userId, ...activeSubscription(now) }, orderBy: { endsAt: 'desc' }, select: { id: true, cancelledAt: true },
-      });
-      if (!current) {
-        throw new ConflictException({ code: 'subscription_not_active', message: 'You have no Premium period in force.' });
-      }
-      if (current.cancelledAt) {
-        throw new ConflictException({ code: 'subscription_already_cancelled', message: 'Renewal is already stopped.' });
-      }
-      await tx.subscription.update({ where: { id: current.id }, data: { cancelledAt: now } });
-      await tx.auditEvent.create({
-        data: {
-          id: randomUUID(), actorUserId: userId, targetUserId: userId, occurredAt: now,
-          eventType: SUBSCRIPTION_CANCELLED_EVENT, outcome: 'success', metadata: { subscriptionId: current.id },
-        },
-      });
-    }));
-    return this.mine(userId, now);
   }
 
   private month(now: Date) {

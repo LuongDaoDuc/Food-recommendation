@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { HttpException } from '@nestjs/common';
 import { createHmac } from 'node:crypto';
 import { AdminPaymentsService } from './admin-payments.service';
@@ -27,6 +28,7 @@ function matches(row: Row, where: Row = {}): boolean {
       if ('gte' in cond && !(value >= cond.gte)) return false;
       if ('in' in cond && !cond.in.includes(value)) return false;
       if ('not' in cond && cond.not === null && value === null) return false;
+      if ('not' in cond && cond.not !== null && value === cond.not) return false;
       return true;
     }
     return value === cond;
@@ -68,6 +70,9 @@ function fakeDb() {
     servicePlan: { findUnique: jest.fn(async ({ where }: Row) => db.plans.find((p) => p.code === where.code) ?? null) },
     subscription: {
       findFirst: jest.fn(async ({ where }: Row) => db.subs.filter((s) => matches(s, where)).sort((a, b) => b.endsAt - a.endsAt)[0] ?? null),
+      findUnique: jest.fn(async ({ where }: Row) => db.subs.find((s) => s.id === where.id) ?? null),
+      findMany: jest.fn(async ({ where }: Row) => db.subs.filter((s) => matches(s, where))),
+      update: jest.fn(async ({ where, data }: Row) => Object.assign(db.subs.find((s) => s.id === where.id)!, data)),
       create: jest.fn(async ({ data }: Row) => { db.subs.push({ refundedAt: null, ...data }); return data; }),
       updateMany: jest.fn(async ({ where, data }: Row) => {
         const rows = db.subs.filter((s) => matches(s, where));
@@ -274,12 +279,107 @@ describe('chapter 137: refunds and revenue (administrators)', () => {
     expect(await code(admin.refund(ADMIN, id, 'again', later))).toBe('payment_not_refundable');
   });
 
+  it('ch.158: refunding the first of two periods moves the second up, so Premium stays without a gap', async () => {
+    const amounts = new Map<string, number>();
+    const ctx = setup({ query: (txnRef) => paid(txnRef, amounts.get(txnRef) ?? 49000) });
+    const track = ctx.prisma.payment.create.getMockImplementation()!;
+    ctx.prisma.payment.create.mockImplementation(async (arg: Row) => { amounts.set(arg.data.txnRef, arg.data.amountVnd); return track(arg); });
+    const first = await ctx.service.create(USER, { planCode: 'premium_month' }, undefined, NOW);
+    await ctx.service.confirmReturn(USER, signedReturn(first.txnRef, 49000), NOW);
+    const second = await ctx.service.create(USER, { planCode: 'premium_month' }, undefined, NOW);
+    await ctx.service.confirmReturn(USER, signedReturn(second.txnRef, 49000), NOW);
+    const [a, b] = ctx.db.subs;
+    expect(b.startsAt).toEqual(a.endsAt);
+    const length = b.endsAt.getTime() - b.startsAt.getTime();
+    const tenDays = new Date(NOW.getTime() + 10 * 86_400_000);
+    await ctx.admin.refund(ADMIN, first.id, 'customer asked', tenDays);
+    expect(a.refundedAt).toEqual(tenDays);
+    expect(b.startsAt).toEqual(tenDays);
+    expect(b.endsAt.getTime() - b.startsAt.getTime()).toBe(length);
+    expect(ctx.db.audits.at(-1)).toMatchObject({ metadata: expect.objectContaining({ laterPeriodsMoved: 1 }) });
+  });
+
+  it('ch.158: a write conflict after VNPay refunded is retried, so the refund is recorded', async () => {
+    const { admin, db, id, prisma } = await paidPayment();
+    const real = prisma.$transaction.getMockImplementation()!;
+    prisma.$transaction.mockImplementationOnce(async () => {
+      throw new Prisma.PrismaClientKnownRequestError('conflict', { code: 'P2034', clientVersion: 'test' });
+    });
+    prisma.$transaction.mockImplementation(real);
+    const result = await admin.refund(ADMIN, id, 'customer asked', NOW);
+    expect(result.status).toBe('refunded');
+    expect(db.subs[0].refundedAt).toEqual(NOW);
+  });
+
+  it('ch.158: refunding a period that is already over moves nothing', async () => {
+    const { admin, db, id } = await paidPayment();
+    db.subs.push({ id: 'next', userId: USER, startsAt: db.subs[0].endsAt, endsAt: new Date(db.subs[0].endsAt.getTime() + 86_400_000), refundedAt: null });
+    const after = new Date(db.subs[0].endsAt.getTime() + 3_600_000);
+    const start = db.subs[1].startsAt;
+    await admin.refund(ADMIN, id, 'customer asked', after);
+    expect(db.subs[1].startsAt).toEqual(start);
+  });
+
   it('puts the payment back to paid and reports the gateway code when VNPay refuses', async () => {
     const { admin, db, id } = await paidPayment({ refund: () => new VnpayError('gateway', '95', 'refused') });
     expect(await code(admin.refund(ADMIN, id, 'customer asked', NOW))).toBe('payment_refund_failed');
     expect(db.payments[0].status).toBe('paid');
     expect(db.subs[0].refundedAt).toBeNull();
     expect(db.audits.at(-1)).toMatchObject({ eventType: 'admin.payment_refund_failed', outcome: 'failure' });
+  });
+
+  it.each([
+    ['no answer', () => new VnpayError('network', null, 'VNPay did not answer')],
+    ['an unsigned answer', () => new VnpayError('checksum', '00', 'bad checksum')],
+    ['an unexpected error', () => { throw new Error('socket hang up'); }],
+  ])('ch.159: after %s the payment stays "refunding" (VNPay may have refunded) and is not refunded twice', async (_label, fail) => {
+    const { admin, db, id } = await paidPayment({ refund: fail as () => VnpayError });
+    expect(await code(admin.refund(ADMIN, id, 'customer asked', NOW))).toBe('payment_refund_unknown');
+    expect(db.payments[0].status).toBe('refunding');
+    expect(db.subs[0].refundedAt).toBeNull();
+    expect(db.audits.at(-1)).toMatchObject({ eventType: 'admin.payment_refund_unknown', outcome: 'failure' });
+    expect(await code(admin.refund(ADMIN, id, 'again', NOW))).toBe('payment_not_refundable');
+  });
+
+  it('ch.159: a payment left "refunding" is settled by hand as refunded: the period ends, later ones move up', async () => {
+    const { admin, db, id } = await paidPayment({ refund: () => new VnpayError('network', null, 'timeout') });
+    await code(admin.refund(ADMIN, id, 'customer asked', NOW));
+    const later = new Date(NOW.getTime() + 3_600_000);
+    const result = await admin.settleRefund(ADMIN, id, 'refunded', 'seen in the VNPay portal', 'R123', later);
+    expect(result).toMatchObject({ status: 'refunded', refundedAt: later.toISOString() });
+    expect(db.payments[0]).toMatchObject({ refundTxnNo: 'R123', refundedBy: ADMIN });
+    expect(db.subs[0].refundedAt).toEqual(later);
+    expect(db.audits.at(-1)).toMatchObject({
+      eventType: 'admin.payment_refund_settled', actorUserId: ADMIN,
+      metadata: expect.objectContaining({ outcome: 'refunded', reason: 'seen in the VNPay portal' }),
+    });
+    expect(await code(admin.settleRefund(ADMIN, id, 'not_refunded', 'again', undefined, later))).toBe('payment_not_refunding');
+  });
+
+  it('ch.159: settled as not refunded, the payment is paid again and can be refunded once more', async () => {
+    let answer: () => object | VnpayError = () => new VnpayError('network', null, 'timeout');
+    const { admin, db, id } = await paidPayment({ refund: () => answer() });
+    await code(admin.refund(ADMIN, id, 'customer asked', NOW));
+    const result = await admin.settleRefund(ADMIN, id, 'not_refunded', 'not in the VNPay portal', undefined, NOW);
+    expect(result.status).toBe('paid');
+    expect(db.subs[0].refundedAt).toBeNull();
+    answer = () => ({ responseCode: '00', transactionNo: '77', transactionStatus: '05' });
+    expect((await admin.refund(ADMIN, id, 'customer asked', NOW)).status).toBe('refunded');
+  });
+
+  it('ch.159: only a "refunding" payment can be settled, and not while VNPay is still being asked', async () => {
+    let release!: () => void;
+    const { admin, id, vnpay } = await paidPayment();
+    expect(await code(admin.settleRefund(ADMIN, id, 'refunded', 'too early'))).toBe('payment_not_refunding');
+    expect(await code(admin.settleRefund(ADMIN, '00000000-0000-4000-8000-000000000000', 'refunded', 'unknown'))).toBe('payment_not_found');
+    vnpay.refund.mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve({ responseCode: '00', transactionNo: '99', transactionStatus: '05' });
+    }));
+    const running = admin.refund(ADMIN, id, 'customer asked', NOW);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(await code(admin.settleRefund(ADMIN, id, 'not_refunded', 'meanwhile'))).toBe('payment_refund_in_progress');
+    release();
+    expect((await running).status).toBe('refunded');
   });
 
   it('adds up paid, refunded, net and discounts by day and plan', async () => {

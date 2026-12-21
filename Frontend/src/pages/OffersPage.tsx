@@ -21,7 +21,7 @@ export function OffersPage() {
       {offers.isLoading && <p className="muted" role="status">{t('Loading…')}</p>}
       {data?.status === 'free' && (
         <p data-offers-status="free">
-          {t('This page is part of Premium. On Free, sponsored suggestions can be turned on under meal plans.')}{' '}
+          {t('This page is part of Premium. On Free, sponsored suggestions are shown under meal plans and can be turned off.')}{' '}
           <Link to="/account#sponsored">{t('Sponsored suggestions')}</Link>
         </p>
       )}

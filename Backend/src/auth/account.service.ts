@@ -170,6 +170,19 @@ export class AccountService {
           throw new ConflictException({ code: 'last_admin', message: 'This is the last admin who can sign in.' });
         }
       }
+      // Ch.158: a payment still open at VNPay could be paid after the account is gone, and then the money is taken
+      // with nobody to give Premium to. It is open for PAYMENT_TTL_MINUTES at most, so the person waits that long.
+      const waiting = await tx.payment.findFirst({
+        where: { userId: principal.id, status: 'pending', expiresAt: { gt: new Date() } },
+        orderBy: { expiresAt: 'desc' }, select: { expiresAt: true },
+      });
+      if (waiting) {
+        throw new ConflictException({
+          code: 'account_delete_payment_pending',
+          message: 'A payment of this account is still open; finish it or wait until it expires, then delete the account.',
+          details: { expiresAt: waiting.expiresAt.toISOString() },
+        });
+      }
       const mealPlans = await tx.mealPlan.count({ where: { userId: principal.id } });
       const ratings = await tx.recipeRating.count({ where: { userId: principal.id } });
       const sessions = await tx.session.count({ where: { userId: principal.id } });

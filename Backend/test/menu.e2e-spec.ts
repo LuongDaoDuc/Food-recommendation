@@ -171,6 +171,14 @@ const premiumUsers = new Set<string>();
 const prismaMock = {
   /** Stands in for the conditional upsert of SubscriptionsService.reservePlan (one statement, so atomic here too). */
   $queryRaw: jest.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {
+    // Ch.158: GuestSessionService.reservePlan, the conditional update of guest_sessions.plans_made.
+    if (sql.join('?').includes('guest_sessions')) {
+      const [id, limit] = values as [string, number];
+      const row = guestRows.get(id);
+      if (!row || (row.plansMade ?? 0) >= limit) return [];
+      row.plansMade = (row.plansMade ?? 0) + 1;
+      return [{ plans_made: row.plansMade }];
+    }
     if (!sql.join('?').includes('plan_usage')) return [];
     const [userId, month, limit] = values as [string, string, number];
     const used = planUsage.get(`${userId}:${month}`) ?? 0;
@@ -179,6 +187,12 @@ const prismaMock = {
     return [{ used: used + 1 }];
   }),
   $executeRaw: jest.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {
+    if (sql.join('?').includes('guest_sessions')) {
+      const row = guestRows.get(values[0] as string);
+      if (!row || !(row.plansMade > 0)) return 0;
+      row.plansMade -= 1;
+      return 1;
+    }
     if (!sql.join('?').includes('plan_usage')) return 0;
     const [userId, month] = values as [string, string];
     const used = planUsage.get(`${userId}:${month}`) ?? 0;
@@ -1572,7 +1586,8 @@ describe('Menu recommendation API (e2e)', () => {
       const plain = await server().get(`/api/v1/meal-plans/${bones.body.id}/photos`).set(headers).expect(200);
       expect(plain.body.limitedFoods).toBeNull();
       mlMock.profileRecommendations.mockClear();
-      const stones = await server().post('/api/v1/meal-plans').set(headers)
+      // Ch.158: a guest session makes 2 plans, so the third case uses another one.
+      const stones = await server().post('/api/v1/meal-plans').set(asGuest(await newGuest()))
         .send({ days: 1, health: { ...HEALTH, conditions: ['kidney_stones', 'calcium_oxalate_stones'] }, preferences: {} }).expect(201);
       expect(stones.body.healthConditions).toEqual(['kidney_stones', 'calcium_oxalate_stones']);
       expect(JSON.stringify(mlMock.profileRecommendations.mock.calls)).toContain('"spinach","rhubarb","sorrel","swiss chard","nuts","wheat bran"');
@@ -2437,7 +2452,21 @@ describe('Menu recommendation API (e2e)', () => {
       await http().get(url).set('X-Guest-Token', guest.body.guestToken).expect(403);
     });
 
-    it('ch.136/145: Free makes 4 plans a month (new, rebuilt, reused), a failed plan is given back, Premium and guests are not limited', async () => {
+    it('ch.158: a guest session makes 2 plans; a failed one is given back, deleting one is not', async () => {
+      const headers = asGuest(await newGuest());
+      const body = { days: 1, health: HEALTH, preferences: {} };
+      // Refused before anything is made (longer than the trial): not counted.
+      await http().post('/api/v1/meal-plans').set(headers).send({ ...body, days: 4 }).expect(400);
+      const first = await http().post('/api/v1/meal-plans').set(headers).send(body).expect(201);
+      await http().post('/api/v1/meal-plans').set(headers).send(body).expect(201);
+      await http().delete(`/api/v1/meal-plans/${first.body.id}`).set(headers).expect(204);
+      const refused = await http().post('/api/v1/meal-plans').set(headers).send(body).expect(403);
+      expect(refused.body.error).toMatchObject({ code: 'guest_plan_limit_reached', details: { limit: 2 } });
+      // Another session starts again.
+      await http().post('/api/v1/meal-plans').set(asGuest(await newGuest())).send(body).expect(201);
+    });
+
+    it('ch.136/145: Free makes 4 plans a month (new, rebuilt, reused), a failed plan is given back, Premium is not limited (guests: ch.158 test)', async () => {
       const user = randomUUID();
       await saveHealth(user);
       const plans = await http().get('/api/v1/service-plans').expect(200);
@@ -2465,13 +2494,15 @@ describe('Menu recommendation API (e2e)', () => {
       await http().delete(`/api/v1/meal-plans/${first.id}`).set(auth(user)).expect(204);
       mine = (await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body;
       expect(mine).toMatchObject({ usedThisMonth: 4, remaining: 0 });
-      await http().post('/api/v1/subscription/cancel').set(auth(user)).expect(409);
+      // Ch.158: Premium never renews, so there is no renewal to stop.
+      await http().post('/api/v1/subscription/cancel').set(auth(user)).expect(404);
 
       premiumUsers.add(user);
       try {
         await makePlan(user, { days: 1 });
         mine = (await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body;
-        expect(mine).toMatchObject({ tier: 'premium', remaining: null, usedThisMonth: 5 });
+        // Ch.158: a plan made on Premium is not counted.
+        expect(mine).toMatchObject({ tier: 'premium', remaining: null, usedThisMonth: 4 });
       } finally {
         premiumUsers.delete(user);
       }
@@ -2504,9 +2535,19 @@ describe('Menu recommendation API (e2e)', () => {
         // The default stays 7 days.
         const plain = await http().post('/api/v1/meal-plans').set(auth(user)).send({}).expect(201);
         expect(plain.body.days).toBe(7);
+        // Ch.158: making the 14-day plan again on Premium works.
+        const again = await http().post(`/api/v1/meal-plans/${long.body.id}/reuse`).set(auth(user)).send({}).expect(201);
+        expect(again.body.plan.days).toBe(14);
       } finally {
         premiumUsers.delete(user);
       }
+      // Ch.158: back on Free, the 14-day plan cannot be made again, and nothing is counted.
+      const longPlan = (await http().get('/api/v1/meal-plans').set(auth(user)).expect(200)).body.items
+        .find((p: Row) => p.days === 14);
+      const usedBefore = (await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body.usedThisMonth;
+      const reuseRefused = await http().post(`/api/v1/meal-plans/${longPlan.id}/reuse`).set(auth(user)).send({}).expect(403);
+      expect(reuseRefused.body.error).toMatchObject({ code: 'plan_too_long', details: { maxDays: 7 } });
+      expect((await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body.usedThisMonth).toBe(usedBefore);
     }, 60_000);
 
     it('ch.136: a plan that fails is not counted', async () => {

@@ -1,4 +1,4 @@
-import { ConflictException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -9,17 +9,26 @@ import { SERVICE_PLAN_CODES, ServicePlanCode } from '../subscriptions/subscripti
 import {
   AdminPaymentDto, AdminPaymentListDto, AdminPaymentQueryDto, RevenueDayDto, RevenueDto,
 } from './dto/payment.dto';
-import { PAYMENT_REFUNDED_EVENT, PAYMENT_REFUND_FAILED_EVENT, orderInfo } from './payments';
+import {
+  PAYMENT_REFUNDED_EVENT, PAYMENT_REFUND_FAILED_EVENT, PAYMENT_REFUND_SETTLED_EVENT, PAYMENT_REFUND_UNKNOWN_EVENT,
+  RefundSettleOutcome, orderInfo,
+} from './payments';
 import { toPaymentDto } from './payments.service';
 import { VNPAY_SANDBOX_PAY_URL } from './vnpay';
 import { VnpayClient, VnpayError } from './vnpay-client.service';
 
 const SERIALIZABLE = { isolationLevel: Prisma.TransactionIsolationLevel.Serializable };
 const DAY_MS = 24 * 60 * 60_000;
+/** Ch.158: tries to record a refund VNPay already made (serialization conflicts only). */
+const REFUND_RECORD_ATTEMPTS = 3;
 
 /** Chapter 137 (A8 part 2): transactions, refunds and revenue for administrators. */
 @Injectable()
 export class AdminPaymentsService {
+  private readonly logger = new Logger(AdminPaymentsService.name);
+  /** Ch.159: payments whose refund is being asked of VNPay in this process (not settled by hand meanwhile). */
+  private readonly refunding = new Set<string>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly vnpay: VnpayClient,
@@ -67,43 +76,110 @@ export class AdminPaymentsService {
     if (held.count === 0) {
       throw new ConflictException({ code: 'payment_not_refundable', message: 'Only a paid payment can be refunded, once.' });
     }
+    this.refunding.add(id);
     try {
-      const result = await this.vnpay.refund({
-        txnRef: payment.txnRef, amountVnd: payment.amountVnd, gatewayTxnNo: payment.gatewayTxnNo!,
-        gatewayCreateDate: payment.gatewayCreateDate, orderInfo: orderInfo(payment),
-      }, actorId.replace(/-/g, ''), now);
-      await this.serializable(async (tx) => {
+      let result: Awaited<ReturnType<VnpayClient['refund']>>;
+      try {
+        result = await this.vnpay.refund({
+          txnRef: payment.txnRef, amountVnd: payment.amountVnd, gatewayTxnNo: payment.gatewayTxnNo!,
+          gatewayCreateDate: payment.gatewayCreateDate, orderInfo: orderInfo(payment),
+        }, actorId.replace(/-/g, ''), now);
+      } catch (error) {
+        // Ch.159: only a signed answer with an error code says VNPay did not refund. No answer, an answer cut off or
+        // not signed may come after VNPay refunded: the payment stays "refunding" until an administrator settles it.
+        const refused = error instanceof VnpayError && error.reason === 'gateway';
+        await withDatabase(() => this.prisma.$transaction([
+          ...(refused ? [this.prisma.payment.updateMany({ where: { id, status: 'refunding' }, data: { status: 'paid' } })] : []),
+          this.prisma.auditEvent.create({
+            data: {
+              id: randomUUID(), actorUserId: actorId, targetUserId: payment.userId, occurredAt: now,
+              eventType: refused ? PAYMENT_REFUND_FAILED_EVENT : PAYMENT_REFUND_UNKNOWN_EVENT, outcome: 'failure',
+              metadata: {
+                reason, paymentId: id,
+                gatewayCode: error instanceof VnpayError ? error.gatewayCode : null,
+                cause: error instanceof VnpayError ? error.reason : 'error',
+              },
+            },
+          }),
+        ]));
+        if (!refused) {
+          this.logger.warn(`VNPay refund of payment ${payment.id} (txnRef ${payment.txnRef}) has no trusted answer; it stays "refunding".`);
+          throw new HttpException({
+            code: 'payment_refund_unknown',
+            message: 'The payment gateway gave no reliable answer; check the payment in the VNPay portal, then settle it here.',
+          }, HttpStatus.BAD_GATEWAY);
+        }
+        throw new HttpException({
+          code: 'payment_refund_failed', message: 'The payment gateway did not refund this payment.',
+          details: { gatewayCode: (error as VnpayError).gatewayCode },
+        }, HttpStatus.BAD_GATEWAY);
+      }
+      // Ch.158: VNPay has refunded by now, so recording it must not be lost to a write conflict: retried, and a write
+      // that still fails is logged with the VNPay numbers (the payment stays "refunding", which the Admin list shows).
+      await this.recordRefund(payment, result, async (tx) => {
         await tx.payment.update({
           where: { id }, data: { status: 'refunded', refundedAt: now, refundedBy: actorId, refundTxnNo: result.transactionNo },
         });
-        if (payment.subscriptionId) {
-          await tx.subscription.updateMany({ where: { id: payment.subscriptionId, refundedAt: null }, data: { refundedAt: now } });
-        }
+        const moved = payment.subscriptionId ? await endRefundedPeriod(tx, payment.subscriptionId, now) : { periods: 0, ms: 0 };
         await tx.auditEvent.create({
           data: {
             id: randomUUID(), actorUserId: actorId, targetUserId: payment.userId, occurredAt: now,
             eventType: PAYMENT_REFUNDED_EVENT, outcome: 'success',
-            metadata: { reason, paymentId: id, amountVnd: payment.amountVnd, transactionStatus: result.transactionStatus },
+            metadata: {
+              reason, paymentId: id, amountVnd: payment.amountVnd, transactionStatus: result.transactionStatus,
+              laterPeriodsMoved: moved.periods, laterPeriodsMovedMs: moved.ms,
+            },
           },
         });
       });
-    } catch (error) {
-      if (!(error instanceof VnpayError)) throw error;
-      await withDatabase(() => this.prisma.$transaction([
-        this.prisma.payment.updateMany({ where: { id, status: 'refunding' }, data: { status: 'paid' } }),
-        this.prisma.auditEvent.create({
-          data: {
-            id: randomUUID(), actorUserId: actorId, targetUserId: payment.userId, occurredAt: now,
-            eventType: PAYMENT_REFUND_FAILED_EVENT, outcome: 'failure',
-            metadata: { reason, paymentId: id, gatewayCode: error.gatewayCode, cause: error.reason },
-          },
-        }),
-      ]));
-      throw new HttpException({
-        code: 'payment_refund_failed', message: 'The payment gateway did not refund this payment.',
-        details: { gatewayCode: error.gatewayCode },
-      }, HttpStatus.BAD_GATEWAY);
+    } finally {
+      this.refunding.delete(id);
     }
+    return this.adminDto(id, now);
+  }
+
+  /**
+   * Ch.159: a payment left "refunding" (VNPay gave no reliable answer, or recording the refund failed) is settled by an
+   * administrator who checked it in the VNPay merchant portal: "refunded" records the refund as the API would (the
+   * Premium period ends, later ones move up); "not_refunded" makes it paid again, so it can be refunded once more.
+   * Refused while this process is still asking VNPay about it.
+   */
+  async settleRefund(
+    actorId: string, id: string, outcome: RefundSettleOutcome, reason: string, refundTxnNo?: string, now = new Date(),
+  ): Promise<AdminPaymentDto> {
+    if (this.refunding.has(id)) {
+      throw new ConflictException({ code: 'payment_refund_in_progress', message: 'This refund is still being asked of the payment gateway.' });
+    }
+    await this.serializable(async (tx) => {
+      const payment = await tx.payment.findUnique({ where: { id } });
+      if (!payment) throw new NotFoundException({ code: 'payment_not_found', message: 'Payment not found.' });
+      if (payment.status !== 'refunding') {
+        throw new ConflictException({ code: 'payment_not_refunding', message: 'Only a payment whose refund is unsettled can be settled by hand.' });
+      }
+      let moved = { periods: 0, ms: 0 };
+      if (outcome === 'refunded') {
+        await tx.payment.update({
+          where: { id }, data: { status: 'refunded', refundedAt: now, refundedBy: actorId, refundTxnNo: refundTxnNo ?? null },
+        });
+        if (payment.subscriptionId) moved = await endRefundedPeriod(tx, payment.subscriptionId, now);
+      } else {
+        await tx.payment.update({ where: { id }, data: { status: 'paid' } });
+      }
+      await tx.auditEvent.create({
+        data: {
+          id: randomUUID(), actorUserId: actorId, targetUserId: payment.userId, occurredAt: now,
+          eventType: PAYMENT_REFUND_SETTLED_EVENT, outcome: 'success',
+          metadata: {
+            reason, paymentId: id, outcome, amountVnd: payment.amountVnd, refundTxnNo: refundTxnNo ?? null,
+            laterPeriodsMoved: moved.periods, laterPeriodsMovedMs: moved.ms,
+          },
+        },
+      });
+    });
+    return this.adminDto(id, now);
+  }
+
+  private async adminDto(id: string, now: Date): Promise<AdminPaymentDto> {
     const row = await withDatabase(() => this.prisma.payment.findUniqueOrThrow({
       where: { id },
       include: {
@@ -164,6 +240,27 @@ export class AdminPaymentsService {
     };
   }
 
+  private async recordRefund(
+    payment: { id: string; txnRef: string }, result: { transactionNo: string | null },
+    fn: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<void> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await this.prisma.$transaction(fn, SERIALIZABLE);
+        return;
+      } catch (error) {
+        const conflict = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034';
+        if (conflict && attempt < REFUND_RECORD_ATTEMPTS) continue;
+        this.logger.error(
+          `VNPay refunded payment ${payment.id} (txnRef ${payment.txnRef}, refund no. ${result.transactionNo ?? '-'}) `
+          + `but recording it failed; it stays "refunding" and must be marked refunded by hand.`,
+        );
+        if (error instanceof HttpException) throw error;
+        rethrowDatabaseError(error);
+      }
+    }
+  }
+
   private async serializable(fn: (tx: Prisma.TransactionClient) => Promise<void>): Promise<void> {
     try {
       await this.prisma.$transaction(fn, SERIALIZABLE);
@@ -172,4 +269,31 @@ export class AdminPaymentsService {
       rethrowDatabaseError(error);
     }
   }
+}
+
+/**
+ * Ch.158: ends the refunded Premium period now and moves the periods bought after it earlier by the time it no longer
+ * covers. Periods follow each other (a new one starts when the latest ends), so without this a refund of the first
+ * of two periods left the account on Free until the refunded period's old end, although the second was paid for.
+ */
+export async function endRefundedPeriod(
+  tx: Prisma.TransactionClient, subscriptionId: string, now: Date,
+): Promise<{ periods: number; ms: number }> {
+  const period = await tx.subscription.findUnique({ where: { id: subscriptionId } });
+  if (!period || period.refundedAt) return { periods: 0, ms: 0 };
+  await tx.subscription.update({ where: { id: subscriptionId }, data: { refundedAt: now } });
+  const from = Math.max(period.startsAt.getTime(), now.getTime());
+  const ms = period.endsAt.getTime() - from;
+  if (ms <= 0) return { periods: 0, ms: 0 };
+  const later = await tx.subscription.findMany({
+    where: { userId: period.userId, refundedAt: null, id: { not: period.id }, startsAt: { gte: period.endsAt } },
+    select: { id: true, startsAt: true, endsAt: true },
+  });
+  for (const row of later) {
+    await tx.subscription.update({
+      where: { id: row.id },
+      data: { startsAt: new Date(row.startsAt.getTime() - ms), endsAt: new Date(row.endsAt.getTime() - ms) },
+    });
+  }
+  return { periods: later.length, ms: later.length > 0 ? ms : 0 };
 }

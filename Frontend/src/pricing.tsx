@@ -41,7 +41,7 @@ export function PriceCards({ data, compact = false, headingLevel = 2 }: { data: 
   const signedOut = role === 'anonymous' || role === 'guest';
 
   const freeAction: Action = signedOut
-    ? { to: '/register', text: t('Try it now') }
+    ? { to: '/register', text: t('Create a free account') }
     : tier === 'free' ? { note: t('Your plan') } : { note: '' };
   const premiumAction: Action = signedOut
     ? { to: '/register?next=premium', text: t('Create account'), primary: true }
@@ -63,6 +63,8 @@ export function PriceCards({ data, compact = false, headingLevel = 2 }: { data: 
           <li>{t('{n} meal plans a month, up to {days} days each', { n: num(data.freeMonthlyPlans), days: num(data.freeMaxPlanDays) })}</li>
           <li>{t('Recommendations that learn from the recipes you rate')}</li>
           <li>{t('Allergy and health-condition filters, safe upper limits, nutrient targets')}</li>
+          {/* Ch.157: Free shows sponsored suggestions under plans by default; Premium never inside plans. */}
+          <li>{t('Sponsored suggestions under plans (you can turn them off)')}</li>
         </ul>
         {action(freeAction)}
       </article>

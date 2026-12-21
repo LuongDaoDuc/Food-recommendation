@@ -118,7 +118,7 @@ describe('chapter 46: AccessGuard with @RequireStepUp()', () => {
     expect(marked).toEqual([
       'createDiscountCode', 'createSponsor', 'createSponsorCampaign', 'createSponsoredProduct', 'disableDiscountCode',
       'disableSponsorCampaign', 'hideRecipe', 'publishAnnouncement', 'refundPayment', 'resendEmail',
-      'resolveRecipeReport', 'revokeSessions', 'setRole', 'setSponsorCampaignImage', 'setSponsorLogo', 'setSponsoredProductImage', 'setStatus',
+      'resolveRecipeReport', 'revokeSessions', 'setRole', 'setSponsorCampaignImage', 'setSponsorLogo', 'setSponsoredProductImage', 'setStatus', 'settleRefund',
       'supportClose', 'supportReply', 'unhideRecipe', 'unlock',
       'updateServicePlan', 'updateSponsor', 'updateSponsorCampaign', 'updateSponsoredProduct', 'viewHealth', 'withdrawAnnouncement',
     ]);

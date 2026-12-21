@@ -27,7 +27,7 @@ export class EmailPreferencesController {
   @Put()
   @ApiOperation({
     summary: 'Turn the meal plan reminder e-mail on or off (ch.151)',
-    description: 'Sent once, from 08:00 on the last day of your newest meal plan. It names no dish or health detail.',
+    description: 'Sent once, from 08:00 on the last day of a meal plan when no plan covers the next day and a plan can be made (ch.158). It names no dish or health detail.',
   })
   @ApiOkResponse({ type: EmailPreferencesDto })
   @ApiBadRequestResponse({ description: 'planReminder must be a boolean and language en or vi.' })

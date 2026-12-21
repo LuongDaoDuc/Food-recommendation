@@ -145,6 +145,8 @@ function CreatePlanForm() {
           <LivePlanBasis live={live} />
           <PreferencesFields value={prefs} onChange={setPrefs} />
           <p className="muted small">{t('Guest: body metrics are used for this plan only and are not saved.')}</p>
+          {/* Ch.158: the trial makes 2 plans (GUEST_MAX_PLANS in the Backend). */}
+          <p className="muted small" data-guest-allowance>{t('A trial makes 2 meal plans of up to 3 days. A free account makes 4 a month.')}</p>
         </>
       ) : noProfile ? (
         <p className="warn">
@@ -225,9 +227,20 @@ export function MealPlansPage() {
   return (
     <section>
       <PageTitle>{t('Meal plans')}</PageTitle>
+      {/* Ch.156: on a phone the list is far below the form; a way straight to it. */}
+      {(list.data?.total ?? 0) > 0 && (
+        <p className="plans-jump small">
+          <a href="#your-meal-plans" onClick={(e) => {
+            e.preventDefault();
+            const h = document.getElementById('your-meal-plans');
+            h?.scrollIntoView({ block: 'start' });
+            h?.focus();
+          }}>{t('Your meal plans ({n})', { n: list.data?.total ?? 0 })}</a>
+        </p>
+      )}
       <CreatePlanForm />
       {/* Ch.148: no empty heading under the form while the first plan is being made. */}
-      {!(creating && list.data?.total === 0) && <h2>{t('Your meal plans')}</h2>}
+      {!(creating && list.data?.total === 0) && <h2 id="your-meal-plans" tabIndex={-1}>{t('Your meal plans')}</h2>}
       <ErrorBox error={list.error ?? remove.error} />
       {list.data?.total === 0 && !creating && <p className="muted">{t('No meal plans yet. Create one with the form above.')}</p>}
       <table className="table plans">
@@ -253,15 +266,31 @@ export function MealPlansPage() {
 }
 
 /** "2 of 3 days meet every target", shown first so the result of the plan leads the page. */
-function PlanSummary({ plan }: { plan: MealPlan }) {
-  const checked = plan.dayPlans.filter((day) => day.nutrition && day.nutrition.withinTargets !== null);
-  if (checked.length === 0) return null;
-  const met = checked.filter((day) => missedTargets(day).length === 0).length;
+function PlanSummary({ plan, onJump }: { plan: MealPlan; onJump?: (index: number) => void }) {
   const all = plan.dayPlans.length;
+  const checked = plan.dayPlans.filter((day) => day.nutrition && day.nutrition.withinTargets !== null);
+  if (checked.length === 0) {
+    // Ch.155: no day could be checked against the nutrient targets; still say how the calories came out, so
+    // "within ±5%" in the heading is not read as a result.
+    const onCalories = plan.dayPlans.filter((day) => day.withinTolerance).length;
+    return (
+      <p className={onCalories === all ? 'plan-summary met' : 'plan-summary'} data-plan-summary>
+        {t(all === 1 ? '{n} of {all} day within ±5% of the calorie target' : '{n} of {all} days within ±5% of the calorie target', { n: onCalories, all })}
+      </p>
+    );
+  }
+  const met = checked.filter((day) => missedTargets(day).length === 0).length;
+  // Ch.155: a shortcut to the first day that misses a target (with day tabs only).
+  const firstMissed = plan.dayPlans.findIndex((day) => day.nutrition && day.nutrition.withinTargets !== null && missedTargets(day).length > 0);
   return (
     <p className={met === all ? 'plan-summary met' : 'plan-summary'} data-plan-summary>
-      {t('{met} of {all} days meet all targets', { met, all })}
+      {t(all === 1 ? '{met} of {all} day meets all targets' : '{met} of {all} days meet all targets', { met, all })}
       {checked.length < all && ` ${t('({n} could not be checked)', { n: all - checked.length })}`}
+      {onJump && firstMissed >= 0 && (
+        <>{' '}<button type="button" className="link" data-jump-missed onClick={() => onJump(firstMissed)}>
+          {t('Go to day {n}, which misses a target', { n: plan.dayPlans[firstMissed].dayIndex + 1 })}
+        </button></>
+      )}
     </p>
   );
 }
@@ -482,6 +511,10 @@ export function DayCard({
             {readOnly ? null : plan.swapAvailable ? t('Swap a dish or change servings.') : t('Change servings.')}
           </p>
         ))}
+        {/* Ch.156: on a phone the fibre/sugar advice sits under the verdict, not only in the folded label. */}
+        {day.fiberSugar && shownAdvice(day.fiberSugar, tg?.fiberMinG !== undefined).length > 0 && (
+          <p className="small muted day-advice" data-day-advice>{adviceText(day.fiberSugar, tg?.fiberMinG !== undefined)}</p>
+        )}
         {/* Ch.152: on a phone the nutrition label comes after every dish; the day's amounts in one line here, with a way down. */}
         {n && (
           <div className="day-strip small" data-day-strip>
@@ -534,12 +567,13 @@ export function DayCard({
                       onClick={() => toggle(item.id)}>
                       {open.includes(item.id) ? t('Hide ingredients') : t('Show ingredients')}
                     </button>
-                    {/* About the dish itself, not its place in the plan, so it sits under the name. */}
+                    {/* About the dish itself, not its place in the plan, so it sits under the name. Ch.155: "More options"
+                        (save, do not suggest; on a phone also "Choose own dish"), each named in full once opened. */}
                     {marks && !keep && plan.swapAvailable && (
                       <button type="button" className="link small show-ingredients" aria-expanded={marking === choiceKey(item)}
-                        aria-label={t(marking === choiceKey(item) ? 'Close: {name}' : 'Save or stop suggesting: {name}', { name })}
+                        aria-label={t(marking === choiceKey(item) ? 'Close: {name}' : 'More options: {name}', { name })}
                         onClick={() => setMarking((key) => (key === choiceKey(item) ? null : choiceKey(item)))}>
-                        {marking === choiceKey(item) ? t('Close') : t('Save or stop suggesting')}
+                        {marking === choiceKey(item) ? t('Close') : t('More options')}
                       </button>
                     )}
                     </span>
@@ -579,7 +613,8 @@ export function DayCard({
                       aria-label={replacing === item.id ? undefined : t('Swap dish: {name}', { name })}>
                       {replacing === item.id ? t('Swapping…') : t('Swap dish')}
                     </button>
-                    {onChoose && (
+                    {/* Ch.156: with "More options" the choice opens from there at every width; this button only closes the list. */}
+                    {onChoose && (!marks || choosingKey === choiceKey(item)) && (
                       <button type="button" className="link choose-dish" disabled={replacing !== null}
                         aria-expanded={choosingKey === choiceKey(item)}
                         aria-label={t(choosingKey === choiceKey(item) ? 'Close the list of dishes: {name}' : 'Choose own dish: {name}', { name })}
@@ -594,7 +629,17 @@ export function DayCard({
             </tr>
             {marks && !keep && marking === choiceKey(item) && (
               <tr className="dish-marks-row">
-                <td colSpan={3}><RecipeMarkButtons recipeId={item.recipeId} /></td>
+                <td colSpan={3}>
+                  {/* Ch.155/156: "Choose own dish" lives here for accounts, at every width. */}
+                  {onChoose && plan.swapAvailable && (
+                    <button type="button" className="link more-choose" disabled={replacing !== null}
+                      aria-label={t('Choose own dish: {name}', { name })}
+                      onClick={() => { setMarking(null); setChoosingKey(choiceKey(item)); }}>
+                      {t('Choose own dish')}
+                    </button>
+                  )}
+                  <RecipeMarkButtons recipeId={item.recipeId} />
+                </td>
               </tr>
             )}
             {onChoose && !keep && plan.swapAvailable && choosingKey === choiceKey(item) && (
@@ -1020,6 +1065,16 @@ export function dayState(day: MealPlanDay): { text: string; ok: boolean | null }
  * Ch.119 (D+): one tab per day with its calories and result, so a long plan
  * shows one day at a time. Arrow keys move between tabs (WAI-ARIA tabs pattern).
  */
+/** Ch.154-155: show one day from its tab: select it, bring the tabs into view and focus the tab. */
+function showDay(days: MealPlanDay[], index: number, onSelect: (index: number) => void) {
+  onSelect(index);
+  requestAnimationFrame(() => {
+    const tab = document.getElementById(`day-tab-${days[index].dayIndex}`);
+    tab?.closest('.day-tabs')?.scrollIntoView({ block: 'start' });
+    tab?.focus({ preventScroll: true });
+  });
+}
+
 /**
  * Ch.154: the day before and the day after at the end of a day, so a long plan read on a phone needs no
  * scrolling back up to the tabs. Moving shows the new day from its tab, which gets the focus.
@@ -1027,14 +1082,7 @@ export function dayState(day: MealPlanDay): { text: string; ok: boolean | null }
 export function DayPager({ days, index, onSelect }: {
   days: MealPlanDay[]; index: number; onSelect: (index: number) => void;
 }) {
-  const go = (next: number) => {
-    onSelect(next);
-    requestAnimationFrame(() => {
-      const tab = document.getElementById(`day-tab-${days[next].dayIndex}`);
-      tab?.closest('.day-tabs')?.scrollIntoView({ block: 'start' });
-      tab?.focus({ preventScroll: true });
-    });
-  };
+  const go = (next: number) => showDay(days, next, onSelect);
   return (
     <nav className="day-pager" aria-label={t('Other days')} data-day-pager>
       {index > 0 && (
@@ -1072,6 +1120,25 @@ export function DayTabs({ days, selected, onSelect }: {
       strip.scrollLeft += own.left - box.left - (box.width - own.width) / 2;
     }
   }, [selectedIndex]);
+  // Ch.155: N and P move to the next and previous day (not while typing, not in a dialog).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'n' && key !== 'p') return;
+      const target = e.target instanceof Element ? e.target : null;
+      // Ch.156 (WCAG 2.1.4): only while focus is on a day tab or in a day, so a single key never acts elsewhere.
+      if (!target?.closest('[role="tablist"], .day-panel')) return;
+      if (target.closest('input, select, textarea, [contenteditable="true"], [role="dialog"]')) return;
+      if (document.body.classList.contains('cooking-open')) return;
+      const next = key === 'n' ? selected + 1 : selected - 1;
+      if (next < 0 || next >= days.length) return;
+      e.preventDefault();
+      showDay(days, next, onSelect);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [days, selected, onSelect]);
   // Ch.148 (round 2): whether the strip scrolls and is at its end, for the fade at its edge.
   const stripRef = useRef<HTMLDivElement>(null);
   const [edge, setEdge] = useState({ scrolls: false, atEnd: false });
@@ -1118,6 +1185,8 @@ export function DayTabs({ days, selected, onSelect }: {
         );
       })}
     </div>
+    {/* Ch.155: the keys, for a keyboard; not shown on touch screens (CSS). */}
+    <p className="day-keys small muted" data-day-keys>{t('Keys on a day or its tab: N next day, P previous day.')}</p>
     </>
   );
 }
@@ -1336,7 +1405,7 @@ function PlanDetail({ id }: { id: string }) {
             <span>{plural(p.days, '{n} day', '{n} days')} × {plural(p.mealsPerDay, '{n} meal', '{n} meals')}</span>{' '}
             <span>{label(p.goal)}</span>
           </p>
-          <PlanSummary plan={p} />
+          <PlanSummary plan={p} onJump={tabs ? (i) => showDay(p.dayPlans, i, setSelectedDay) : undefined} />
           {p.note && <p className="plan-note" data-plan-note>{p.note}</p>}
         </div>
         <div className="plan-head-side">
@@ -1467,7 +1536,7 @@ export function SharedPlanPage() {
             {p.name && <><span>{t('From {date}', { date: dateText(p.startDate) })}</span>{' '}</>}
             <span>{plural(p.days, '{n} day', '{n} days')} × {plural(p.mealsPerDay, '{n} meal', '{n} meals')}</span>
           </p>
-          <PlanSummary plan={p} />
+          <PlanSummary plan={p} onJump={tabs ? (i) => showDay(p.dayPlans, i, setSelectedDay) : undefined} />
         </div>
         <div className="plan-head-side">
           <p className="plan-kcal">

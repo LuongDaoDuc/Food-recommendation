@@ -888,6 +888,36 @@ describe('Meal plan page D+ (ch.119)', () => {
   }
   const panel = (i: number) => document.getElementById(`day-panel-${i}`)!;
 
+  it('ch155: jumps to the first day that misses a target, and N / P move between days', async () => {
+    open(twoDays());
+    const tabs = await screen.findAllByRole('tab');
+    fireEvent.click(screen.getByRole('button', { name: 'Go to day 2, which misses a target' }));
+    await waitFor(() => expect(tabs[1].getAttribute('aria-selected')).toBe('true'));
+    // Ch.156: a single key acts only on a day tab or inside a day (WCAG 2.1.4), not elsewhere on the page.
+    fireEvent.keyDown(document.body, { key: 'p' });
+    expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(tabs[1], { key: 'p' });
+    await waitFor(() => expect(tabs[0].getAttribute('aria-selected')).toBe('true'));
+    fireEvent.keyDown(panel(0), { key: 'N' });
+    await waitFor(() => expect(tabs[1].getAttribute('aria-selected')).toBe('true'));
+    // Not while typing in a field.
+    fireEvent.keyDown(screen.getAllByLabelText(/^Servings:/)[0], { key: 'p' });
+    expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelector('[data-day-keys]')!.textContent).toBe('Keys on a day or its tab: N next day, P previous day.');
+  });
+
+  it('ch155: "More options" holds Choose own dish, Save and Do not suggest', async () => {
+    api.itemChoices.mockReset().mockResolvedValue({ itemId: 'a', recipeId: 1, dayOnTarget: true, choices: [] });
+    open(twoDays());
+    await screen.findAllByRole('tab');
+    expect(screen.queryByRole('button', { name: /^Save or stop suggesting/ })).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'More options: Oats' })[0]);
+    const row = document.querySelector('.dish-marks-row')!;
+    fireEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Choose own dish: Oats' }));
+    await waitFor(() => expect(api.itemChoices).toHaveBeenCalledWith('p1', 'a', 1));
+    expect(document.querySelector('.dish-marks-row')).toBeNull();
+  });
+
   it('shows one day at a time, with each tab giving the day’s result', async () => {
     open(twoDays());
     const tabs = await screen.findAllByRole('tab');
@@ -1003,7 +1033,8 @@ describe('Choose own dish (ch.121)', () => {
       itemId: 'b', recipeId: 2, dayOnTarget: true, choices: Array.from({ length: 7 }, (_, i) => choice(i + 1)),
     });
     open();
-    fireEvent.click(await screen.findByRole('button', { name: 'Choose own dish: Stew' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More options: Stew' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose own dish: Stew' }));
     await screen.findByText('Dish 1');
     expect(api.itemChoices).toHaveBeenCalledWith('p1', 'b', 2);
     expect(document.querySelectorAll('[data-dish-choice]')).toHaveLength(5);
@@ -1043,14 +1074,16 @@ describe('Choose own dish (ch.121)', () => {
   it('says so when no dish keeps the day on target', async () => {
     api.itemChoices.mockReset().mockResolvedValue({ itemId: 'b', recipeId: 2, dayOnTarget: true, choices: [] });
     open();
-    fireEvent.click(await screen.findByRole('button', { name: 'Choose own dish: Stew' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More options: Stew' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose own dish: Stew' }));
     expect(await screen.findByText('No other dish keeps this day on every target. Keep Stew, or change servings.')).toBeTruthy();
   });
 
   it('asks for the list again when the picked dish no longer fits', async () => {
     api.itemChoices.mockReset().mockResolvedValue({ itemId: 'b', recipeId: 2, dayOnTarget: false, choices: [choice(1)] });
     open();
-    fireEvent.click(await screen.findByRole('button', { name: 'Choose own dish: Stew' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More options: Stew' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose own dish: Stew' }));
     expect(await screen.findByText(/takes it further off/)).toBeTruthy();
     api.replaceItem.mockRejectedValue(new ApiError(409, 'dish_choice_unavailable', 'x'));
     fireEvent.click(screen.getByRole('button', { name: 'Choose Dish 1' }));

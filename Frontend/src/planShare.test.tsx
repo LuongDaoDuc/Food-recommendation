@@ -107,6 +107,8 @@ describe('chapter 150: the shared plan page (U20)', () => {
     expect(screen.queryByRole('button', { name: /Swap dish/ })).toBeNull();
     expect(document.querySelector('[data-plan-share]')).toBeNull();
     expect(document.querySelector('[data-plan-feedback]')).toBeNull();
+    // Ch.155: no day could be checked against nutrient targets, so the heading says how the calories came out.
+    expect(document.querySelector('[data-plan-summary]')!.textContent).toMatch(/^[01] of 1 day within ±5% of the calorie target$/);
   });
 
   it('says when a link no longer works', async () => {

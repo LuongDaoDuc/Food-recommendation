@@ -60,11 +60,6 @@ describe('chapter 136: SubscriptionsService', () => {
     });
   });
 
-  it('counts Premium plans with no limit', async () => {
-    const { prisma, service } = setup({ premium: true });
-    await service.reservePlan(USER, NOW);
-    expect(prisma.$queryRaw.mock.calls[0]).not.toContain(FREE_MONTHLY_PLANS);
-  });
 
   it('shows Free with plans left, and Premium with no limit', async () => {
     const free = await setup({ used: 3 }).service.mine(USER, NOW);
@@ -76,25 +71,22 @@ describe('chapter 136: SubscriptionsService', () => {
     expect(premium.current?.planCode).toBe('premium_month');
   });
 
-  it('cancel stops renewal once, with an audit event, and refuses without Premium', async () => {
-    const tx = {
-      subscription: {
-        findFirst: jest.fn(async (): Promise<{ id: string; cancelledAt: Date | null } | null> => ({ id: 'sub', cancelledAt: null })),
-        update: jest.fn(async (_args: unknown) => ({})),
-      },
-      auditEvent: { create: jest.fn(async (_args: unknown) => ({})) },
-    };
-    const { prisma, service } = setup({ history: [period({ cancelledAt: NOW })] });
-    prisma.$transaction.mockImplementation(async (fn: (t: typeof tx) => Promise<void>) => fn(tx));
-    const result = await service.cancel(USER, NOW);
-    expect(tx.subscription.update).toHaveBeenCalledWith({ where: { id: 'sub' }, data: { cancelledAt: NOW } });
-    expect(tx.auditEvent.create.mock.calls[0][0]).toMatchObject({ data: { eventType: 'subscription.cancelled' } });
-    expect(result.current?.cancelledAt).toBe(NOW.toISOString());
+  it('ch.158: canMakePlan reads the month of the given day; Premium always can', async () => {
+    const full = setup({ used: 4 });
+    expect(await full.service.canMakePlan(USER, '2026-12-22', NOW)).toBe(false);
+    expect(full.prisma.planUsage.findUnique.mock.calls[0]).toEqual([expect.objectContaining({
+      where: { userId_month: { userId: USER, month: new Date('2026-12-01T00:00:00.000Z') } },
+    })]);
+    expect(await setup({ used: 3 }).service.canMakePlan(USER, '2026-12-22', NOW)).toBe(true);
+    expect(await setup({ used: 4, premium: true }).service.canMakePlan(USER, '2026-12-22', NOW)).toBe(true);
+  });
 
-    tx.subscription.findFirst.mockResolvedValueOnce({ id: 'sub', cancelledAt: NOW });
-    await expect(service.cancel(USER, NOW)).rejects.toMatchObject({ response: { code: 'subscription_already_cancelled' } });
-    tx.subscription.findFirst.mockResolvedValueOnce(null);
-    await expect(service.cancel(USER, NOW)).rejects.toMatchObject({ response: { code: 'subscription_not_active' } });
+  it('ch.158: a Premium plan is not counted, so the Free plans of the month stay as they were', async () => {
+    const { prisma, service } = setup({ premium: true });
+    const release = await service.reservePlan(USER, NOW);
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    await release();
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
   });
 });
 

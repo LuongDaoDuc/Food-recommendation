@@ -4,7 +4,8 @@ import { MealPlansService } from './meal-plans.service';
 const PLAN = '22222222-2222-4222-8222-222222222222';
 const row = {
   id: PLAN, userId: 'u', guestSessionId: null, startDate: new Date('2026-12-21'), days: 1, mealsPerDay: 1,
-  targetDailyCalories: 2000, goal: 'maintain', strategy: 'hybrid', nutritionTargets: null, sideFoods: null,
+  targetDailyCalories: 2000, goal: 'lose_weight', strategy: 'hybrid', sideFoods: null,
+  nutritionTargets: { proteinMinG: 96, proteinMaxG: 128, sodiumMaxMg: 1500 },
   name: 'Week one', note: 'after my check-up', createdAt: new Date('2026-12-21T00:00:00Z'), updatedAt: new Date(),
   preferenceFilters: {
     cuisines: [], dietary: [], bloodType: 'A', conditions: ['hypertension'], potassiumLimitMg: 2000,
@@ -34,6 +35,14 @@ describe('shared plan view (ch.150)', () => {
     expect(shared.swapAvailable).toBe(false);
     expect(shared.dayPlans[0].items[0].recipeName).toBe('Bean soup');
     expect(JSON.stringify(shared)).not.toMatch(/hypertension|check-up/);
+  });
+
+  it('ch.158: leaves out the goal and the nutrient targets (body weight and conditions can be worked back from them)', async () => {
+    const shared = await service().sharedPlan(PLAN);
+    expect(shared.goal).toBe('');
+    expect(shared.nutritionTargets).toBeNull();
+    expect(JSON.stringify(shared)).not.toMatch(/lose_weight|proteinMinG|sodiumMaxMg/);
+    expect(shared.targetDailyCalories).toBe(2000);
   });
 
   it('photos part has no blood type or condition foods; the owner still sees them', async () => {

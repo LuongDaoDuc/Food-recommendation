@@ -157,14 +157,14 @@ const PRODUCT = '5b000000-0000-4000-8000-000000000001';
 const NOW = new Date('2026-12-20T10:00:00.000Z');
 const config = { get: (_key: string, fallback?: string) => fallback } as unknown as ConfigService;
 
-function userSetup(opts: { premium?: boolean; optIn?: boolean; photosFail?: boolean; health?: boolean } = {}) {
+function userSetup(opts: { premium?: boolean; optOut?: boolean; photosFail?: boolean; health?: boolean; dietary?: string[] } = {}) {
   const prisma: Record<string, unknown> = {
-    sponsoredOptIn: {
-      findUnique: jest.fn(async () => (opts.optIn ? { userId: USER, enabledAt: NOW } : null)),
+    sponsoredOptOut: {
+      findUnique: jest.fn(async () => (opts.optOut ? { userId: USER, disabledAt: NOW } : null)),
       create: jest.fn(), delete: jest.fn(),
     },
     mealPlan: { findFirst: jest.fn(async () => ({ preferenceFilters: { dietary: [], excludedIngredients: [], conditions: [] } })) },
-    userProfile: { findUnique: jest.fn(async () => ({ dietaryFlags: [], excludedIngredients: [] })) },
+    userProfile: { findUnique: jest.fn(async () => ({ dietaryFlags: opts.dietary ?? [], excludedIngredients: [] })) },
     healthProfile: { findUnique: jest.fn(async () => (opts.health === false ? null : { gender: 'female', age: 40, conditions: [] })) },
     sponsorCampaign: {
       findMany: jest.fn(async () => [{
@@ -189,31 +189,48 @@ function userSetup(opts: { premium?: boolean; optIn?: boolean; photosFail?: bool
       return { micronutrients: [{ estimatedFromDishesWithEstimate: { calcium: 300 } }] };
     }),
   };
-  return { prisma: prisma as any, mealPlans, service: new SponsoredService(prisma as never, subscriptions as never, mealPlans as never, config) };
+  // Ch.158: a one-day memory of counted events, like the shared rate-limit table.
+  const seen = new Set<string>();
+  const once = { hit: jest.fn(async (name: string, key: string) => {
+    const fresh = !seen.has(`${name}:${key}`);
+    seen.add(`${name}:${key}`);
+    return { allowed: fresh, retryAfterSeconds: 1 };
+  }) };
+  return {
+    prisma: prisma as any, mealPlans, once,
+    service: new SponsoredService(prisma as never, subscriptions as never, mealPlans as never, config, once as never),
+  };
 }
 
 describe('chapter 138: SponsoredService', () => {
-  it('off by default; turning it on and off is audited once each', async () => {
+  it('ch.157: on by default; turning it off and on again is audited once each', async () => {
     const { service, prisma } = userSetup();
-    expect(await service.settings(USER, NOW)).toEqual({ enabled: false, enabledAt: null, tier: 'free' });
+    expect(await service.settings(USER, NOW)).toEqual({ enabled: true, disabledAt: null, tier: 'free' });
     await service.updateSettings(USER, true, NOW);
-    expect(prisma.sponsoredOptIn.create).toHaveBeenCalledTimes(1);
-    expect(prisma.auditEvent.create.mock.calls[0][0]).toMatchObject({ data: { eventType: 'sponsored.opt_in' } });
+    expect(prisma.auditEvent.create).not.toHaveBeenCalled();
+    await service.updateSettings(USER, false, NOW);
+    expect(prisma.sponsoredOptOut.create).toHaveBeenCalledWith({ data: { userId: USER, disabledAt: NOW } });
+    expect(prisma.auditEvent.create.mock.calls[0][0]).toMatchObject({ data: { eventType: 'sponsored.opt_out' } });
+    const off = userSetup({ optOut: true });
+    expect(await off.service.settings(USER, NOW)).toEqual({ enabled: false, disabledAt: NOW.toISOString(), tier: 'free' });
+    await off.service.updateSettings(USER, true, NOW);
+    expect(off.prisma.sponsoredOptOut.delete).toHaveBeenCalledWith({ where: { userId: USER } });
+    expect(off.prisma.auditEvent.create.mock.calls[0][0]).toMatchObject({ data: { eventType: 'sponsored.opt_in' } });
   });
 
-  it('the plan block: never for Premium, nothing while off, products for Free when on', async () => {
-    expect((await userSetup({ premium: true, optIn: true }).service.forPlan(USER, PLAN, NOW)).status).toBe('premium');
-    const off = userSetup();
+  it('the plan block: never for Premium, nothing when turned off, products for Free by default', async () => {
+    expect((await userSetup({ premium: true }).service.forPlan(USER, PLAN, NOW)).status).toBe('premium');
+    const off = userSetup({ optOut: true });
     expect((await off.service.forPlan(USER, PLAN, NOW)).status).toBe('off');
     expect(off.mealPlans.photos).not.toHaveBeenCalled();
-    const on = await userSetup({ optIn: true }).service.forPlan(USER, PLAN, NOW);
+    const on = await userSetup().service.forPlan(USER, PLAN, NOW);
     expect(on.status).toBe('shown');
     expect(on.items[0]).toMatchObject({ productId: PRODUCT, campaignId: CAMPAIGN, sample: true, kind: 'food' });
     expect(on.items[0].reasons[0]).toMatchObject({ nutrient: 'calcium', unit: 'mg', planBelowNeed: true });
   });
 
   it('shows nothing when the plan estimates cannot be read (no upper limit check possible)', async () => {
-    expect(await userSetup({ optIn: true, photosFail: true }).service.forPlan(USER, PLAN, NOW)).toEqual({ status: 'unavailable', items: [] });
+    expect(await userSetup({ photosFail: true }).service.forPlan(USER, PLAN, NOW)).toEqual({ status: 'unavailable', items: [] });
   });
 
   it('the Offers page is for Premium and needs a health profile', async () => {
@@ -224,18 +241,46 @@ describe('chapter 138: SponsoredService', () => {
     expect(page.items.map((i) => i.productId)).toEqual([PRODUCT]);
   });
 
-  it('counts views and clicks without the person; placements must match the tier and the opt-in', async () => {
-    const free = userSetup({ optIn: true });
+  it('counts views and clicks without the person; placements must match the tier and the setting', async () => {
+    const free = userSetup();
     await free.service.record(USER, { productId: PRODUCT, campaignId: CAMPAIGN, placement: 'plan', kind: 'click' }, NOW);
     const sql = (free.prisma.$executeRaw.mock.calls[0] as unknown[]).slice(1);
     expect(sql).toEqual([CAMPAIGN, PRODUCT, '2026-12-20', 'free', 'plan', 0, 1]);
     expect(sql).not.toContain(USER);
-    await expect(userSetup().service.record(USER, { productId: PRODUCT, campaignId: CAMPAIGN, placement: 'plan', kind: 'view' }, NOW))
+    await expect(userSetup({ optOut: true }).service.record(USER, { productId: PRODUCT, campaignId: CAMPAIGN, placement: 'plan', kind: 'view' }, NOW))
       .rejects.toMatchObject({ response: { code: 'sponsored_not_enabled' } });
     await expect(userSetup({ premium: true }).service.record(USER, { productId: PRODUCT, campaignId: CAMPAIGN, placement: 'plan', kind: 'view' }, NOW))
       .rejects.toMatchObject({ response: { code: 'sponsored_placement_not_allowed' } });
-    await expect(userSetup({ optIn: true }).service.record(USER, { productId: PRODUCT, campaignId: PLAN, placement: 'plan', kind: 'view' }, NOW))
+    await expect(userSetup().service.record(USER, { productId: PRODUCT, campaignId: PLAN, placement: 'plan', kind: 'view' }, NOW))
       .rejects.toMatchObject({ response: { code: 'sponsored_offer_not_running' } });
+  });
+});
+
+describe('chapter 158: sponsored counts cannot be inflated', () => {
+  const click = { productId: PRODUCT, campaignId: CAMPAIGN, placement: 'plan' as const, kind: 'click' as const };
+
+  it('counts one click per account, product and day; the next day counts again', async () => {
+    const { service, prisma, once } = userSetup();
+    expect(await service.record(USER, click, NOW)).toBe(true);
+    expect(await service.record(USER, click, NOW)).toBe(false);
+    expect(await service.record(USER, { ...click, kind: 'view' }, NOW)).toBe(true);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+    expect(await service.record(USER, click, new Date(NOW.getTime() + 86_400_000))).toBe(true);
+    // The memory holds a key, not the counts: the counts table never names the person.
+    expect(once.hit.mock.calls[0][1]).toContain(USER);
+    expect((prisma.$executeRaw.mock.calls[0] as unknown[]).slice(1)).not.toContain(USER);
+  });
+
+  it('does not count a product the account is not shown (here: milk for a vegan profile)', async () => {
+    const { service, prisma } = userSetup({ dietary: ['vegan'] });
+    expect(await service.record(USER, click, NOW)).toBe(false);
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('does not count without a health profile (nothing is shown then)', async () => {
+    const { service, prisma } = userSetup({ health: false });
+    expect(await service.record(USER, click, NOW)).toBe(false);
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
   });
 });
 

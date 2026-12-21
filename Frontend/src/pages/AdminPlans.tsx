@@ -90,10 +90,10 @@ function RevenuePanel() {
   );
 }
 
-const PAYMENT_FILTERS = ['', 'paid', 'pending', 'failed', 'refunded'] as const;
+const PAYMENT_FILTERS = ['', 'paid', 'pending', 'failed', 'refunding', 'refunded'] as const;
 const FILTER_TEXT: Record<(typeof PAYMENT_FILTERS)[number], string> = {
   '': 'All', paid: PAYMENT_STATUS_TEXT.paid, pending: PAYMENT_STATUS_TEXT.pending, failed: PAYMENT_STATUS_TEXT.failed,
-  refunded: PAYMENT_STATUS_TEXT.refunded,
+  refunding: PAYMENT_STATUS_TEXT.refunding, refunded: PAYMENT_STATUS_TEXT.refunded,
 };
 
 function PaymentList() {
@@ -131,14 +131,16 @@ function PaymentRow({ payment }: { payment: AdminPayment }) {
   const queryClient = useQueryClient();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState('');
+  const reload = () => {
+    void queryClient.invalidateQueries({ queryKey: ['admin', 'payments'] });
+    void queryClient.invalidateQueries({ queryKey: ['admin', 'revenue'] });
+    void queryClient.invalidateQueries({ queryKey: ['admin', 'service-plans'] });
+  };
   const refund = useMutation({
     mutationFn: () => stepUp.run(() => adminApi.refundPayment(payment.id, reason.trim())),
-    onSuccess: () => {
-      setAsking(false);
-      void queryClient.invalidateQueries({ queryKey: ['admin', 'payments'] });
-      void queryClient.invalidateQueries({ queryKey: ['admin', 'revenue'] });
-      void queryClient.invalidateQueries({ queryKey: ['admin', 'service-plans'] });
-    },
+    onSuccess: () => setAsking(false),
+    // Ch.159: also after an error: with no reliable VNPay answer the payment is now "refunding".
+    onSettled: reload,
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -168,9 +170,67 @@ function PaymentRow({ payment }: { payment: AdminPayment }) {
       {payment.status === 'paid' && asking && (
         <p className="muted small">{t('The whole amount goes back through VNPay and the Premium period this payment bought ends now.')}</p>
       )}
+      {payment.status === 'refunding' && <SettleRefund payment={payment} onDone={reload} />}
       {stepUp.prompt}
       <ErrorBox error={refund.error} />
     </li>
+  );
+}
+
+/**
+ * Ch.159: VNPay gave no reliable answer to a refund (or recording it failed), so the payment stays "refunding". The
+ * administrator checks it in the VNPay merchant portal and records what happened.
+ */
+function SettleRefund({ payment, onDone }: { payment: AdminPayment; onDone: () => void }) {
+  const stepUp = useStepUp();
+  const [outcome, setOutcome] = useState<'refunded' | 'not_refunded' | null>(null);
+  const [reason, setReason] = useState('');
+  const [refundNo, setRefundNo] = useState('');
+  const settle = useMutation({
+    mutationFn: (chosen: 'refunded' | 'not_refunded') => stepUp.run(
+      () => adminApi.settleRefund(payment.id, chosen, reason.trim(), chosen === 'refunded' ? refundNo.trim() || undefined : undefined),
+    ),
+    onSuccess: () => setOutcome(null),
+    onSettled: onDone,
+  });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (outcome) settle.mutate(outcome);
+  };
+  return (
+    <div data-settle-refund>
+      <p className="small warn">
+        {t('VNPay gave no reliable answer to this refund. Check order {ref} in the VNPay merchant portal, then record what happened.', { ref: payment.txnRef })}
+      </p>
+      {outcome === null ? (
+        <div className="row">
+          <button type="button" onClick={() => setOutcome('refunded')}>{t('VNPay refunded it')}</button>
+          <button type="button" onClick={() => setOutcome('not_refunded')}>{t('VNPay did not refund it')}</button>
+        </div>
+      ) : (
+        <form className="row support-close" onSubmit={submit}>
+          <input required minLength={3} maxLength={200} aria-label={t('Reason for the audit log')}
+            placeholder={t('Reason (3–200 characters)')} value={reason} onChange={(e) => setReason(e.target.value)} />
+          {outcome === 'refunded' && (
+            <input maxLength={32} pattern="[A-Za-z0-9_\-]{1,32}" aria-label={t('VNPay refund number (optional)')}
+              placeholder={t('VNPay refund number (optional)')} value={refundNo} onChange={(e) => setRefundNo(e.target.value)} />
+          )}
+          <button type="submit" disabled={settle.isPending}>
+            {outcome === 'refunded' ? t('Record as refunded') : t('Record as not refunded')}
+          </button>
+          <button type="button" className="link" onClick={() => setOutcome(null)}>{t('Cancel')}</button>
+        </form>
+      )}
+      {outcome !== null && (
+        <p className="muted small">
+          {outcome === 'refunded'
+            ? t('The Premium period this payment bought ends now, as with a refund through VNPay.')
+            : t('The payment counts as paid again and can be refunded once more.')}
+        </p>
+      )}
+      {stepUp.prompt}
+      <ErrorBox error={settle.error} />
+    </div>
   );
 }
 

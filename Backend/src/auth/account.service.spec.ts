@@ -28,6 +28,7 @@ describe('AccountService (devices + account deletion)', () => {
         delete: track('user.delete', {}),
       },
       mealPlan: { count: jest.fn().mockResolvedValue(2) },
+      payment: { findFirst: jest.fn().mockResolvedValue(null) },
       recipeRating: { count: jest.fn().mockResolvedValue(5) },
       healthProfile: { count: jest.fn().mockResolvedValue(1) },
       emailVerificationToken: { deleteMany: track('emailVerificationToken.deleteMany', { count: 1 }) },
@@ -176,5 +177,16 @@ describe('AccountService (devices + account deletion)', () => {
     await expect(service.deleteAccount(principal, 'pw')).rejects.toMatchObject({
       response: { code: 'concurrent_change' },
     });
+  });
+
+  it('ch.158: refuses while a payment is still open at VNPay, so it cannot be paid with nobody to get Premium', async () => {
+    const expiresAt = new Date(Date.now() + 10 * 60_000);
+    (tx.payment as { findFirst: jest.Mock }).findFirst.mockResolvedValueOnce({ expiresAt });
+    await expect(service.deleteAccount(principal, 'pw')).rejects.toMatchObject({
+      response: { code: 'account_delete_payment_pending', details: { expiresAt: expiresAt.toISOString() } },
+    });
+    expect(tx.user.delete).not.toHaveBeenCalled();
+    const query = (tx.payment as { findFirst: jest.Mock }).findFirst.mock.calls[0][0];
+    expect(query.where).toMatchObject({ userId: UID, status: 'pending' });
   });
 });

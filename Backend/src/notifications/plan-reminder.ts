@@ -20,15 +20,30 @@ export function localDateAndHour(timeZone: string, now: Date): { date: string; h
   return { date: `${get('year')}-${get('month')}-${get('day')}`, hour: Number(get('hour')) };
 }
 
-/** Whether a plan's reminder is due now: its last day is today (local) and it is past REMINDER_FROM_HOUR. */
-export function reminderDue(plan: { startDate: Date; days: number; reminderSentAt: Date | null }, timeZone: string, now: Date): boolean {
-  if (plan.reminderSentAt) return false;
-  const local = localDateAndHour(timeZone, now);
-  return local.hour >= REMINDER_FROM_HOUR && planLastDay(plan.startDate, plan.days) === local.date;
-}
-
 /** An unsent reminder is dropped at the end of the local day (to the hour). */
 export function reminderExpiry(timeZone: string, now: Date): Date {
   const { hour } = localDateAndHour(timeZone, now);
   return new Date(now.getTime() + (24 - hour) * 60 * 60 * 1000);
+}
+
+/** "YYYY-MM-DD" one calendar day after `date` ("YYYY-MM-DD"). */
+export function nextDay(date: string): string {
+  return new Date(new Date(`${date}T00:00:00.000Z`).getTime() + DAY_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * Ch.158: which plan to remind about now, or null. Before, only the newest plan (by creation) was looked at, so a plan
+ * made ahead for next week hid the one ending today. Now: an unsent plan whose last day is today (local, from
+ * REMINDER_FROM_HOUR), unless another plan already covers tomorrow (the next plan is made: nothing to remind).
+ */
+export function planToRemind<T extends { startDate: Date; days: number; reminderSentAt: Date | null }>(
+  plans: readonly T[], timeZone: string, now: Date,
+): T | null {
+  const local = localDateAndHour(timeZone, now);
+  if (local.hour < REMINDER_FROM_HOUR) return null;
+  const tomorrow = nextDay(local.date);
+  const covers = (plan: T, day: string) =>
+    plan.startDate.toISOString().slice(0, 10) <= day && planLastDay(plan.startDate, plan.days) >= day;
+  if (plans.some((plan) => covers(plan, tomorrow))) return null;
+  return plans.find((plan) => !plan.reminderSentAt && planLastDay(plan.startDate, plan.days) === local.date) ?? null;
 }

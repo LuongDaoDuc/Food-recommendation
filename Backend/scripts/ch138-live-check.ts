@@ -228,7 +228,8 @@ async function main() {
     const offAgain = (await must(200, 'GET', `/sponsored/meal-plans/${planId}`, F)).json;
     check('turning it off hides the block again', offAgain.status === 'off', offAgain.status);
     await must(204, 'POST', '/auth/delete-account', P, { currentPassword: PASSWORD });
-    const left = await prisma.sponsoredOptIn.count({ where: { userId: premium.id } });
+    // Ch.159: since ch.157 an account keeps a row only when it turned the block off (sponsoredOptOut).
+    const left = await prisma.sponsoredOptOut.count({ where: { userId: premium.id } });
     const rowsKept = await prisma.sponsorDailyStat.count();
     check('deleting an account deletes its opt-in; the counts stay (they hold nothing about it)', left === 0 && rowsKept === 2, { left, rowsKept });
   } finally {
@@ -240,7 +241,7 @@ async function main() {
     await prisma.sponsor.updateMany({ data: { active: true } });
     const left = {
       accounts: await prisma.user.count(), sponsors: await prisma.sponsor.count(), products: await prisma.sponsoredProduct.count(),
-      campaigns: await prisma.sponsorCampaign.count(), stats: await prisma.sponsorDailyStat.count(), optIns: await prisma.sponsoredOptIn.count(),
+      campaigns: await prisma.sponsorCampaign.count(), stats: await prisma.sponsorDailyStat.count(), optOuts: await prisma.sponsoredOptOut.count(),
     };
     await prisma.$disconnect();
     const passed = checks.filter((c) => c.ok).length;

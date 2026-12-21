@@ -33,7 +33,6 @@ export const MAX_DISCOUNT_PERCENT = 90;
 export const MAX_DISCOUNT_DAYS = 365;
 export const DISCOUNT_CODE_PATTERN = /^[A-Z0-9]{4,32}$/;
 
-export const SUBSCRIPTION_CANCELLED_EVENT = 'subscription.cancelled';
 export const SERVICE_PLAN_UPDATED_EVENT = 'admin.service_plan_updated';
 export const DISCOUNT_CODE_CREATED_EVENT = 'admin.discount_code_created';
 export const DISCOUNT_CODE_DISABLED_EVENT = 'admin.discount_code_disabled';

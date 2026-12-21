@@ -23,6 +23,13 @@ export const PAYMENT_PAID_EVENT = 'payment.paid';
 export const PAYMENT_FAILED_EVENT = 'payment.failed';
 export const PAYMENT_REFUNDED_EVENT = 'admin.payment_refunded';
 export const PAYMENT_REFUND_FAILED_EVENT = 'admin.payment_refund_failed';
+/** Ch.159: VNPay gave no answer that can be trusted, so whether it refunded is not known; the payment stays "refunding". */
+export const PAYMENT_REFUND_UNKNOWN_EVENT = 'admin.payment_refund_unknown';
+/** Ch.159: an administrator recorded by hand what VNPay did with a payment left "refunding". */
+export const PAYMENT_REFUND_SETTLED_EVENT = 'admin.payment_refund_settled';
+/** Ch.159: what an administrator found in the VNPay merchant portal for a payment left "refunding". */
+export const REFUND_SETTLE_OUTCOMES = ['refunded', 'not_refunded'] as const;
+export type RefundSettleOutcome = (typeof REFUND_SETTLE_OUTCOMES)[number];
 
 /** How a payment was settled (audit metadata). */
 export type SettledBy = 'querydr' | 'return' | 'ipn';

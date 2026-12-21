@@ -17,7 +17,9 @@ import { ErrorBox } from './ui';
  */
 export function useStepUp(): { run: <T>(action: () => Promise<T>) => Promise<T>; prompt: ReactNode } {
   const [open, setOpen] = useState(false);
-  const waiter = useRef<{ resolve: () => void; reject: (error: unknown) => void } | null>(null);
+  // Ch.159: every action waiting for the same prompt (two buttons pressed before it was answered); one used to be
+  // replaced by the next and never finished.
+  const waiters = useRef<Array<{ resolve: () => void; reject: (error: unknown) => void }>>([]);
 
   const run = useCallback(async <T,>(action: () => Promise<T>): Promise<T> => {
     try {
@@ -26,19 +28,20 @@ export function useStepUp(): { run: <T>(action: () => Promise<T>) => Promise<T>;
       if (!(error instanceof ApiError && error.code === 'step_up_required')) throw error;
     }
     await new Promise<void>((resolve, reject) => {
-      waiter.current = { resolve, reject };
+      waiters.current.push({ resolve, reject });
       setOpen(true);
     });
     return action();
   }, []);
 
   const finish = (error?: unknown) => {
-    const w = waiter.current;
-    waiter.current = null;
+    const waiting = waiters.current;
+    waiters.current = [];
     setOpen(false);
-    if (!w) return;
-    if (error) w.reject(error);
-    else w.resolve();
+    for (const w of waiting) {
+      if (error) w.reject(error);
+      else w.resolve();
+    }
   };
 
   const prompt = open ? (

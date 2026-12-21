@@ -16,9 +16,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // ------------------------------------------------------------------ people
 
 export class SponsoredSettingsDto {
-  @ApiProperty({ description: 'Sponsored suggestions turned on (off by default).' }) enabled!: boolean;
-  @ApiProperty({ nullable: true, type: String }) enabledAt!: string | null;
-  @ApiProperty({ enum: AUDIENCES, description: 'Free: a block under meal plans when on. Premium: the Offers page only.' })
+  @ApiProperty({ description: 'Sponsored suggestions on (Ch.157: on by default; Free accounts can turn them off).' }) enabled!: boolean;
+  @ApiProperty({ nullable: true, type: String, description: 'When the account turned them off; null while on.' }) disabledAt!: string | null;
+  @ApiProperty({ enum: AUDIENCES, description: 'Free: a block under meal plans unless turned off. Premium: the Offers page only.' })
   tier!: Audience;
 }
 

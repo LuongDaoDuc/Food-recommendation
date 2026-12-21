@@ -39,6 +39,8 @@ interface Audit {
   textElements: number;
 }
 const results: Record<string, Record<ViewportName, Audit>> = {};
+/** Ch.155: height of the top bar on a phone, per page. */
+const phoneHeader: Record<string, number> = {};
 
 /** Runs in the page. Kept self-contained (no closures over Node values). */
 function auditInPage(): Audit {
@@ -122,6 +124,9 @@ async function measure(page: Page, name: string, ready: (p: Page) => Promise<voi
     await ready(page);
     await page.waitForTimeout(150); // layout settles after the resize
     results[name][vp] = await page.evaluate(auditInPage);
+    if (vp === 'mobile') {
+      phoneHeader[name] = await page.evaluate(() => Math.round(document.querySelector('.topbar')?.getBoundingClientRect().height ?? 0));
+    }
     const dir = process.env.SHOTS_DIR;
     if (photograph && dir) {
       mkdirSync(dir, { recursive: true });
@@ -161,6 +166,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   facts.set('viewports', VIEWPORTS);
   facts.set('pages', results);
+  facts.set('phoneHeader', phoneHeader);
   const all = Object.values(results).flatMap((r) => Object.values(r));
   facts.set('totals', {
     pageViews: all.length,

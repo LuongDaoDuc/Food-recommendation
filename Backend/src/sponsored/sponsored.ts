@@ -2,8 +2,8 @@
  * Chapter 138 (U10, A7): sponsored products.
  *
  * User decisions 2026-12-20: ordinary foods first, supplements second; sample sponsors and products only, shown as
- * illustrative; a Free account sees up to three products under a meal plan only after turning the suggestions on
- * (off by default); a Premium account never sees them in a plan, only on an "Offers from sponsors" page it opens
+ * illustrative; a Free account sees up to three products under a meal plan (Ch.157, 2026-12-21: on by default,
+ * with a switch to turn them off); a Premium account never sees them in a plan, only on an "Offers from sponsors" page it opens
  * itself; guests see nothing; sponsors get views and clicks as totals.
  *
  * Money never changes the order: the click rate of a campaign is used only for the estimated commission.

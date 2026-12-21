@@ -24,6 +24,7 @@ const tx = {
     delete: jest.fn(async () => ({})),
   },
   mealPlan: { count: jest.fn(async () => 1) },
+  payment: { findFirst: jest.fn(async () => null) },
   recipeRating: { count: jest.fn(async () => 0) },
   healthProfile: { count: jest.fn(async () => 0) },
   emailVerificationToken: { deleteMany: jest.fn(async () => ({ count: 0 })) },

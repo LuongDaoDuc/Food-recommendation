@@ -52,7 +52,7 @@ describe('Plans and prices (ch.140)', () => {
     expect(card('premium_month').textContent).toContain('49,000 VND');
     expect(card('premium_year').textContent).toContain('Save 16%');
     expect(card('premium_year').textContent).toContain('About 40,833 VND a month');
-    expect(within(card('free')).getByRole('link', { name: 'Try it now' }).getAttribute('href')).toBe('/register');
+    expect(within(card('free')).getByRole('link', { name: 'Create a free account' }).getAttribute('href')).toBe('/register');
     expect(screen.getAllByRole('link', { name: 'Create account' }).map((a) => a.getAttribute('href')))
       .toEqual(['/register?next=premium', '/register?next=premium']);
   });

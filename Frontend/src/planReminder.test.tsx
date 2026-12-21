@@ -24,7 +24,7 @@ describe('chapter 151: meal plan reminder e-mail (U9)', () => {
     prefs.get.mockResolvedValue({ planReminder: false, language: 'en' });
     prefs.set.mockImplementation(async (input: { planReminder: boolean; language: string }) => input);
     renderCard();
-    const box = await screen.findByLabelText<HTMLInputElement>('Gửi email cho tôi vào ngày cuối của thực đơn mới nhất');
+    const box = await screen.findByLabelText<HTMLInputElement>('Gửi email cho tôi vào ngày cuối của thực đơn');
     expect(box.checked).toBe(false);
     fireEvent.click(box);
     await waitFor(() => expect(prefs.set).toHaveBeenCalledWith({ planReminder: true, language: 'vi' }));
@@ -36,7 +36,7 @@ describe('chapter 151: meal plan reminder e-mail (U9)', () => {
     prefs.set.mockImplementation(async (input: { planReminder: boolean; language: string }) => input);
     renderCard();
     expect(await screen.findByText('Reminders are written in English.')).toBeTruthy();
-    fireEvent.click(screen.getByLabelText('Email me on the last day of my newest meal plan'));
+    fireEvent.click(screen.getByLabelText('Email me on the last day of a meal plan'));
     await waitFor(() => expect(prefs.set).toHaveBeenCalledWith({ planReminder: false, language: 'en' }));
     await waitFor(() => expect(screen.queryByText('Reminders are written in English.')).toBeNull());
   });

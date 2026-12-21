@@ -127,12 +127,9 @@ async function main() {
     const premium = (await must(200, 'GET', '/subscription', U)).json;
     check('Premium has no limit: 3 more plans counted past 8', premium.tier === 'premium' && premium.remaining === null
       && premium.usedThisMonth === 10, { tier: premium.tier, used: premium.usedThisMonth });
-    const cancelled = await must(200, 'POST', '/subscription/cancel', U);
-    const again = await call('POST', '/subscription/cancel', U);
-    check('stopping renewal keeps Premium until the end, once', cancelled.json.tier === 'premium' && cancelled.json.current.cancelledAt
-      && again.status === 409 && again.code === 'subscription_already_cancelled', { again: again.code });
-    const cancelEvent = await prisma.auditEvent.count({ where: { actorUserId: owner.id, eventType: 'subscription.cancelled' } });
-    check('stopping renewal is in the audit log', cancelEvent === 1, cancelEvent);
+    // Ch.159: stopping renewal was removed in ch.158 (Premium never renews by itself), so the route is gone.
+    const cancelGone = await call('POST', '/subscription/cancel', U);
+    check('there is no route to stop renewal (removed in ch.158)', cancelGone.status === 404, cancelGone.status);
 
     // A8: prices.
     const asUser = await call('GET', '/admin/service-plans', U);

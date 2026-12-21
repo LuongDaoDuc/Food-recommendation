@@ -53,6 +53,36 @@ describe('useStepUp', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('ch.159: two actions waiting for the same prompt both go on after one password', async () => {
+    const first = vi.fn().mockRejectedValueOnce(required()).mockResolvedValueOnce('a');
+    const second = vi.fn().mockRejectedValueOnce(required()).mockResolvedValueOnce('b');
+    stepUpMock.mockResolvedValue({});
+    function Two() {
+      const stepUp = useStepUp();
+      const [out, setOut] = useState<string[]>([]);
+      const go = (action: () => Promise<string>) => () => {
+        void stepUp.run(action).then((v) => setOut((o) => [...o, v]));
+      };
+      return (
+        <div>
+          <button type="button" onClick={go(first)}>one</button>
+          <button type="button" onClick={go(second)}>two</button>
+          {stepUp.prompt}
+          <output>{out.slice().sort().join(',')}</output>
+        </div>
+      );
+    }
+    render(<Two />);
+    fireEvent.click(screen.getByText('one'));
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByText('two'));
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.change(screen.getByLabelText('Your password'), { target: { value: 'secret-pass' } });
+    await act(async () => { fireEvent.click(screen.getByText('Confirm password')); });
+    expect(await screen.findByText('a,b')).toBeTruthy();
+    expect(stepUpMock).toHaveBeenCalledTimes(1);
+  });
+
   it('a wrong password keeps the prompt open with the UI error text; the action is not retried', async () => {
     const action = vi.fn().mockRejectedValue(required());
     stepUpMock.mockRejectedValue(new ApiError(400, 'invalid_current_password', 'x'));

@@ -230,7 +230,7 @@ describe('Plan tools (ch.124, ch.125)', () => {
     wrap('/meal-plans/p1');
     await screen.findByRole('heading', { level: 1 });
     expect(document.querySelector('.plan-toolbar')).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Save or stop suggesting/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More options/ })).toBeNull();
   });
 });
 

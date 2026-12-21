@@ -2,6 +2,8 @@ import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApplication } from '../src/app.setup';
@@ -245,8 +247,13 @@ Object.assign(prismaMock, {
 const sponsors: Report[] = [{ id: '5a000000-0000-4000-8000-000000000001', name: 'Sample Dairy Co.', sample: true, active: true,
   createdAt: new Date('2026-12-01T00:00:00Z'), _count: { products: 1 } }];
 const sponsorCampaigns: Report[] = [];
+const sponsoredProducts: Report[] = [{
+  id: '5b000000-0000-4000-8000-000000000001', sponsorId: sponsors[0].id, name: 'Calcium-added skim milk', kind: 'food',
+  sideFoodKey: 'skim_milk_calcium_added', portion: null, amounts: null, dietary: [], words: [], description: null,
+  sample: true, active: true, imageId: null, sponsor: { name: 'Sample Dairy Co.' },
+}];
 const sponsorImages = new Map<string, Report>();
-const optIns = new Map<string, Report>();
+const optOuts = new Map<string, Report>();
 Object.assign(prismaMock, {
   sponsor: {
     findMany: jest.fn(async () => sponsors),
@@ -255,11 +262,9 @@ Object.assign(prismaMock, {
     update: jest.fn(async ({ where, data }: Report) => Object.assign(sponsors.find((r) => r.id === where.id)!, data)),
   },
   sponsoredProduct: {
-    findMany: jest.fn(async () => [{
-      id: '5b000000-0000-4000-8000-000000000001', sponsorId: sponsors[0].id, name: 'Calcium-added skim milk', kind: 'food',
-      sideFoodKey: 'skim_milk_calcium_added', portion: null, amounts: null, dietary: [], words: [], description: null,
-      sample: true, active: true, sponsor: { name: 'Sample Dairy Co.' },
-    }]),
+    findMany: jest.fn(async () => sponsoredProducts),
+    findUnique: jest.fn(async ({ where }: Report) => sponsoredProducts.find((r) => r.id === where.id) ?? null),
+    update: jest.fn(async ({ where, data }: Report) => Object.assign(sponsoredProducts.find((r) => r.id === where.id)!, data)),
   },
   sponsorCampaign: {
     findMany: jest.fn(async () => sponsorCampaigns),
@@ -276,10 +281,10 @@ Object.assign(prismaMock, {
     create: jest.fn(async ({ data }: Report) => { sponsorImages.set(data.id, data); return data; }),
     findUnique: jest.fn(async ({ where }: Report) => sponsorImages.get(where.id) ?? null),
   },
-  sponsoredOptIn: {
-    findUnique: jest.fn(async ({ where }: Report) => optIns.get(where.userId) ?? null),
-    create: jest.fn(async ({ data }: Report) => { optIns.set(data.userId, data); return data; }),
-    delete: jest.fn(async ({ where }: Report) => { optIns.delete(where.userId); }),
+  sponsoredOptOut: {
+    findUnique: jest.fn(async ({ where }: Report) => optOuts.get(where.userId) ?? null),
+    create: jest.fn(async ({ data }: Report) => { optOuts.set(data.userId, data); return data; }),
+    delete: jest.fn(async ({ where }: Report) => { optOuts.delete(where.userId); }),
   },
 });
 const hasherMock = { verify: jest.fn(async (_hash: string, password: string) => password === 'right-password') };
@@ -932,14 +937,51 @@ describe('Admin API authorization (e2e)', () => {
       expect(events.some((d: Report) => d.eventType === 'admin.sponsor_logo_set')).toBe(true);
     });
 
-    it('accounts turn suggestions on themselves (off by default); guests have none; Offers are Premium only', async () => {
+    it('sample pictures of scripts/sponsor-images (JPEG) go through the logo, product and campaign upload routes', async () => {
+      const server = app.getHttpServer();
+      const dir = join(__dirname, '..', 'scripts', 'sponsor-images', 'files');
+      const read = (name: string) => readFileSync(join(dir, name));
+      const campaignId = '5c000000-0000-4000-8000-0000000000aa';
+      sponsorCampaigns.push({
+        id: campaignId, sponsorId: sponsors[0].id, name: 'Dairy sample campaign', startsOn: new Date('2026-12-01'),
+        endsOn: new Date('2027-12-31'), clickRateVnd: 0, productIds: [sponsoredProducts[0].id], disabledAt: null,
+        imageId: null, createdAt: new Date('2026-12-01'), sponsor: { name: 'Sample Dairy Co.' },
+      });
+      const cases = [
+        { url: `/api/v1/admin/sponsors/${sponsors[0].id}/logo`, file: 'logo-sample-dairy-co.jpg', field: 'logoImageId', id: sponsors[0].id },
+        { url: `/api/v1/admin/sponsored-products/${sponsoredProducts[0].id}/image`, file: 'product-calcium-added-skim-milk.jpg', field: 'imageId', id: sponsoredProducts[0].id },
+        { url: `/api/v1/admin/sponsor-campaigns/${campaignId}/image`, file: 'campaign-dairy-sample-campaign.jpg', field: 'imageId', id: campaignId },
+      ];
+      for (const c of cases) {
+        const bytes = read(c.file);
+        expect(bytes.length).toBeLessThanOrEqual(512 * 1024);
+        await request(server).put(c.url).set(bearer(ADMIN, 'admin')).field('reason', 'sample picture')
+          .attach('file', bytes, { filename: c.file, contentType: 'image/jpeg' }).expect(403);
+        const done = await request(server).put(c.url).set(stepped(ADMIN, 'admin')).field('reason', 'sample picture')
+          .attach('file', bytes, { filename: c.file, contentType: 'image/jpeg' }).expect(200);
+        const imageId = done.body.items.find((row: Report) => row.id === c.id)[c.field];
+        expect(imageId).toEqual(expect.any(String));
+        const served = await request(server).get(`/api/v1/sponsored/images/${imageId}`).expect(200);
+        expect(served.headers['content-type']).toBe('image/jpeg');
+        expect(Buffer.compare(served.body as Buffer, bytes)).toBe(0);
+      }
+      const events = prismaMock.auditEvent.create.mock.calls.map((call: any[]) => call[0].data.eventType);
+      expect(events).toEqual(expect.arrayContaining([
+        'admin.sponsor_logo_set', 'admin.sponsored_product_image_set', 'admin.sponsor_campaign_image_set',
+      ]));
+    });
+
+    it('ch.157: on by default for Free accounts, which can turn them off; guests have none; Offers are Premium only', async () => {
       const server = app.getHttpServer();
       await request(server).get('/api/v1/sponsored/settings').expect(401);
       const user = randomUUID();
-      const off = await request(server).get('/api/v1/sponsored/settings').set(bearer(user, 'user')).expect(200);
-      expect(off.body).toEqual({ enabled: false, enabledAt: null, tier: 'free' });
+      const first = await request(server).get('/api/v1/sponsored/settings').set(bearer(user, 'user')).expect(200);
+      expect(first.body).toEqual({ enabled: true, disabledAt: null, tier: 'free' });
+      const off = await request(server).put('/api/v1/sponsored/settings').set(bearer(user, 'user')).send({ enabled: false }).expect(200);
+      expect(off.body).toMatchObject({ enabled: false, tier: 'free' });
+      expect(typeof off.body.disabledAt).toBe('string');
       const on = await request(server).put('/api/v1/sponsored/settings').set(bearer(user, 'user')).send({ enabled: true }).expect(200);
-      expect(on.body).toMatchObject({ enabled: true, tier: 'free' });
+      expect(on.body).toEqual({ enabled: true, disabledAt: null, tier: 'free' });
       await request(server).put('/api/v1/sponsored/settings').set(bearer(user, 'user')).send({ enabled: 'yes' }).expect(400);
       const offers = await request(server).get('/api/v1/sponsored/offers').set(bearer(user, 'user')).expect(200);
       expect(offers.body).toEqual({ status: 'free', items: [], leftOut: 0 });

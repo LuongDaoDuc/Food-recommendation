@@ -28,7 +28,7 @@ export interface SupportReplyEmailMessage {
   expiresAt: Date;
 }
 
-/** Ch.151 (U9): the last day of the account's newest meal plan; no token, no health data. */
+/** Ch.151 (U9): the last day of an account's meal plan; no token, no health data. */
 export interface PlanReminderEmailMessage {
   id: string;
   userId: string;

@@ -1,6 +1,6 @@
 /**
  * Chapter 138 (U10, user decisions 2026-12-20): sponsored products, sample data only.
- * Free accounts: up to three products under a meal plan, only after turning the suggestions on (off by default).
+ * Free accounts: up to three products under a meal plan; on by default since Ch.157 (2026-12-21), with a switch to turn them off.
  * Premium accounts: never inside a plan; an "Offers from sponsors" page they open themselves. Guests: nothing.
  * Allergy, health-condition and upper-limit checks come first (Backend sponsored.ts); money never changes the order.
  * Wording speaks about the plan, never "you lack": the app does not know what was eaten.
@@ -84,7 +84,7 @@ export function SponsoredCard({ item, placement, page }: { item: SponsoredItem; 
       <ul className="small">
         {item.reasons.slice(0, 3).map((reason) => (
           <li key={reason.nutrient}>
-            {t('{nutrient}: {amount} {unit} in {portion}, {percent} % of the daily need.', {
+            {t('{nutrient}: {amount} {unit} in {portion}, {percent}% of the daily need.', {
               nutrient: t(NUTRIENT_NAMES[reason.nutrient] ?? reason.nutrient), amount: amountText(reason.amount), unit: reason.unit,
               portion: item.portion, percent: num(reason.percentOfNeed),
             })}
@@ -172,13 +172,13 @@ export function SponsoredSettingsCard() {
       )}
       {data?.tier === 'free' && (
         <>
-          <p className="small">{t('When this is on, up to three sponsored foods or supplements are shown under a meal plan. They are checked against your allergies, excluded ingredients, health conditions and safe upper limits first, and they never change the plan. Off by default; this is separate from the terms of use.')}</p>
+          <p className="small">{t('On Free, up to three sponsored foods or supplements are shown under a meal plan. They are checked against your allergies, excluded ingredients, health conditions and safe upper limits first, and they never change the plan. On by default; you can turn them off here at any time.')}</p>
           <label className="inline">
             <input type="checkbox" checked={data.enabled} disabled={save.isPending}
               onChange={(event) => save.mutate(event.target.checked)} />{' '}
             {t('Show sponsored suggestions under my meal plans')}
           </label>
-          {data.enabledAt && <p className="muted small">{t('Turned on {date}.', { date: dateTime(data.enabledAt) })}</p>}
+          {data.disabledAt && <p className="muted small">{t('Turned off {date}.', { date: dateTime(data.disabledAt) })}</p>}
           <p className="muted small">{t('Sponsors only receive totals of views and clicks, never anything about you.')}</p>
         </>
       )}

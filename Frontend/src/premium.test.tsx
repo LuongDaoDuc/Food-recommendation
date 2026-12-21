@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const sub = vi.hoisted(() => ({ mine: vi.fn(), cancel: vi.fn(), plans: vi.fn() }));
 const admin = vi.hoisted(() => ({
-  servicePlans: vi.fn(), discountCodes: vi.fn(), updateServicePlan: vi.fn(), payments: vi.fn(), revenue: vi.fn(), refundPayment: vi.fn(),
+  servicePlans: vi.fn(), discountCodes: vi.fn(), updateServicePlan: vi.fn(), payments: vi.fn(), revenue: vi.fn(), refundPayment: vi.fn(), settleRefund: vi.fn(),
 }));
 const pay = vi.hoisted(() => ({ mine: vi.fn(), quote: vi.fn(), create: vi.fn(), confirmReturn: vi.fn(), check: vi.fn() }));
 vi.mock('./api/endpoints', async (importOriginal) => {
@@ -165,7 +165,8 @@ describe('chapter 137: paying through VNPay', () => {
     const { PAYMENT_STATUS_TEXT } = await import('./premium');
     const codes = ['payments_closed', 'payment_too_many_pending', 'payment_amount_too_low', 'payment_signature_invalid',
       'payment_not_found', 'payment_gateway_unavailable', 'payment_not_refundable', 'payment_refund_failed',
-      'discount_code_invalid', 'discount_code_already_used', 'service_plan_not_on_sale'] as const;
+      'discount_code_invalid', 'discount_code_already_used', 'service_plan_not_on_sale',
+      'payment_refund_unknown', 'payment_not_refunding', 'payment_refund_in_progress'] as const;
     const texts = [...Object.values(PAYMENT_STATUS_TEXT), ...codes.map((code) => ERROR_TEXT[code])];
     expect(texts.every(Boolean)).toBe(true);
     expect(texts.filter((text) => !(text in VI))).toEqual([]);
@@ -173,7 +174,7 @@ describe('chapter 137: paying through VNPay', () => {
 
   it('every plan name and new error has a Vietnamese version', async () => {
     const { VI } = await import('./locales/vi');
-    const codes = ['plan_limit_reached', 'subscription_not_active', 'subscription_already_cancelled', 'service_plan_not_found',
+    const codes = ['plan_limit_reached', 'guest_plan_limit_reached', 'account_delete_payment_pending', 'service_plan_not_found',
       'service_plan_no_change', 'discount_code_exists', 'discount_code_not_found', 'discount_code_not_active'] as const;
     const texts = [...Object.values(PLAN_NAME), ...codes.map((code) => ERROR_TEXT[code])];
     expect(texts.every(Boolean)).toBe(true);
@@ -233,5 +234,28 @@ describe('chapter 137: payments, refunds and revenue for the administrators (A8)
     fireEvent.change(within(row).getByLabelText('Reason for the audit log'), { target: { value: 'customer asked' } });
     fireEvent.click(within(row).getByRole('button', { name: 'Refund in full' }));
     await waitFor(() => expect(admin.refundPayment).toHaveBeenCalledWith('p1', 'customer asked'));
+  });
+
+  it('ch.159: a payment left "refunding" is settled by hand, with the VNPay refund number when refunded', async () => {
+    admin.servicePlans.mockResolvedValue({ freeMonthlyPlans: 4, paymentsOpen: true, items: [] });
+    admin.discountCodes.mockResolvedValue({ page: 1, limit: 20, total: 0, items: [] });
+    admin.revenue.mockResolvedValue({
+      from: '2026-11-21', to: '2026-12-20', paidVnd: 0, refundedVnd: 0, netVnd: 0, discountVnd: 0, paidCount: 0,
+      refundedCount: 0, failedCount: 0, pendingCount: 0, sandbox: true, byPlan: [], days: [],
+    });
+    admin.payments.mockResolvedValue({
+      page: 1, limit: 20, total: 1, paymentsOpen: true,
+      items: [{ ...PAYMENT, status: 'refunding', email: 'a@example.com', discountCode: null, gatewayTxnNo: '14000001', responseCode: '00/00' }],
+    });
+    admin.settleRefund.mockResolvedValue({});
+    renderWith(<AdminPlansPage />);
+    const row = (await screen.findByText(/VNPay transaction 14000001/)).closest('li')!;
+    expect(within(row).queryByRole('button', { name: 'Refund' })).toBeNull();
+    expect(row.textContent).toContain('VNPay gave no reliable answer to this refund.');
+    fireEvent.click(within(row).getByRole('button', { name: 'VNPay refunded it' }));
+    fireEvent.change(within(row).getByLabelText('Reason for the audit log'), { target: { value: 'seen in portal' } });
+    fireEvent.change(within(row).getByLabelText('VNPay refund number (optional)'), { target: { value: 'R123' } });
+    fireEvent.click(within(row).getByRole('button', { name: 'Record as refunded' }));
+    await waitFor(() => expect(admin.settleRefund).toHaveBeenCalledWith('p1', 'refunded', 'seen in portal', 'R123'));
   });
 });

@@ -161,6 +161,12 @@ main:focus, h1[tabindex='-1']:focus { outline: none; }
   .lang-switch button { padding: 4px 6px; }
   /* Ch.148 (round 2): "EN"/"VI" in words on a phone; a flag alone was not read as a language. */
   .lang-switch .flag { display: none; }
+  /* Ch.155: on a phone only the other language's button, so the switch fits beside the account on one row. */
+  .lang-switch button[aria-pressed='true'] { display: none; }
+  .who { gap: 8px; }
+  /* Visitors: "Sign in" and "Register" fill the first row, so the switch sits at the end of the short menu row. */
+  .topbar:has(.who > a[href='/register']) { position: relative; }
+  .topbar:has(.who > a[href='/register']) .lang-switch { position: absolute; right: 16px; bottom: 4px; }
   main { padding: 24px 16px 64px; }
   main > section > h1:first-child, main > section > p:first-child + h1 { font-size: 26px; }
 }
@@ -726,6 +732,20 @@ ul.sources, ol.sources { margin: 0 0 8px; padding-left: 20px; font-size: var(--f
 .plan-kcal b { display: block; font-size: 40px; font-weight: 900; line-height: 1; letter-spacing: -0.03em; }
 .plan-kcal span { display: block; margin-top: 4px; font-size: var(--fs-xs); color: var(--muted); }
 
+/* Ch.155: the day keys, only where there is likely a keyboard. */
+.day-keys { margin: -8px 0 12px; }
+@media (hover: none), (max-width: 760px) { .day-keys { display: none; } }
+@media print { .day-keys { display: none; } }
+/* Ch.155/156: accounts choose their own dish from "More options" at every width. */
+.dish-marks-row .more-choose { display: inline-flex; margin: 0 0 8px; }
+/* Ch.156: fibre/sugar advice in the day header, phones only (the label carries it on wide screens). */
+.day-advice { display: none; }
+@media screen and (max-width: 860px) {
+  .card.day header .day-advice { display: block; flex-basis: 100%; margin: 2px 0 0; max-width: none; }
+}
+/* Ch.156: phone shortcut from the top of /meal-plans to the list. */
+.plans-jump { margin: -8px 0 16px; }
+@media (min-width: 761px) { .plans-jump { display: none; } }
 /* Ch.154: the day before / after, at the end of a day. */
 .day-pager { display: flex; justify-content: space-between; gap: 12px; margin: 12px 0 0; }
 .day-pager .day-pager-next { margin-left: auto; }
@@ -1386,7 +1406,8 @@ nav.subnav a.active { color: inherit; font-weight: 600; border-bottom-color: cur
 @media (min-width: 900px) {
   .offers-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 }
-.supplement-note { color: var(--warn); font-weight: 600; margin: 6px 0; }
+/* Ch.155: a caution, not an error: plain text under a thin rule instead of the warning colour. */
+.supplement-note { color: var(--text-2); margin: 8px 0 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 
 /* Ch.148: placeholders in the shape of recipe cards (photo, name, facts) while recommendations are computed. */
 .recipe-skeleton { display: grid; gap: 10px; }

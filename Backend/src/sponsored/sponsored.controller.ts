@@ -31,7 +31,7 @@ export class SponsoredController {
 
   @Get('settings')
   @Access('user')
-  @ApiOperation({ summary: 'Whether sponsored suggestions are on (off by default) and your tier (ch.138)' })
+  @ApiOperation({ summary: 'Whether sponsored suggestions are on (on by default for Free since ch.157) and your tier (ch.138)' })
   @ApiOkResponse({ type: SponsoredSettingsDto })
   settings(@CurrentUser() user: AuthenticatedUser): Promise<SponsoredSettingsDto> {
     return this.sponsored.settings(user.id);
@@ -50,7 +50,7 @@ export class SponsoredController {
   @UseGuards(RateLimitGuard)
   @RateLimit(SPONSORED_RATE_LIMITS.plan)
   @ApiOperation({
-    summary: 'Up to three sponsored products for a meal plan: Free accounts that turned it on; never for Premium',
+    summary: 'Up to three sponsored products for a meal plan: Free accounts unless turned off; never for Premium',
     description: 'Allergies, excluded ingredients, health conditions and upper limits are checked first; money never changes the order.',
   })
   @ApiOkResponse({ type: SponsoredPlanDto })

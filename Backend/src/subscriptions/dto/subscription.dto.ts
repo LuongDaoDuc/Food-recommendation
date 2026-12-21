@@ -39,7 +39,7 @@ export class MySubscriptionDto extends PlansOverviewDto {
   @ApiProperty({ enum: ['free', 'premium'] }) tier!: 'free' | 'premium';
   @ApiProperty({ type: SubscriptionDto, nullable: true, description: 'The Premium period in force now.' })
   current!: SubscriptionDto | null;
-  @ApiProperty({ description: 'Meal plans made this month (APP_TIME_ZONE).' }) usedThisMonth!: number;
+  @ApiProperty({ description: 'Meal plans made this month (APP_TIME_ZONE) while on Free; ch.158: plans made on Premium are not counted.' }) usedThisMonth!: number;
   @ApiProperty({ nullable: true, type: Number, description: 'Plans left this month; null on Premium (no limit).' })
   remaining!: number | null;
   @ApiProperty({ description: 'First day of next month, when the count starts again (YYYY-MM-DD).' }) resetsOn!: string;

@@ -45,8 +45,9 @@ export const ERROR_TEXT: Record<string, string> = {
   // Free and Premium (ch.136)
   // Ch.144: the number comes from `details` (errorText); this is the text when they are missing.
   plan_limit_reached: 'Free accounts have a monthly limit on meal plans. You can make more next month; swapping a dish still works.',
-  subscription_not_active: 'You have no Premium period in force.',
-  subscription_already_cancelled: 'Renewal is already stopped.',
+  // Ch.158: a trial makes 2 plans; an account cannot be deleted while a payment is open.
+  guest_plan_limit_reached: 'A trial makes 2 meal plans. Create a free account to make more.',
+  account_delete_payment_pending: 'A payment of this account is still open at VNPay. Finish it, or wait up to 15 minutes for it to expire, then delete the account.',
   service_plan_not_found: 'This plan does not exist. Reload the page.',
   service_plan_no_change: 'Change the price or turn the plan on or off first.',
   discount_code_exists: 'This discount code already exists. Choose another code.',
@@ -61,6 +62,9 @@ export const ERROR_TEXT: Record<string, string> = {
   payment_gateway_unavailable: 'VNPay did not answer. Try again in a few minutes.',
   payment_not_refundable: 'Only a paid payment can be refunded, once. Reload the page.',
   payment_refund_failed: 'VNPay did not refund this payment. Nothing was changed.',
+  payment_refund_unknown: 'VNPay gave no reliable answer, so it may or may not have refunded. The payment stays "Refund in progress": check it in the VNPay portal, then record the result here.',
+  payment_not_refunding: 'This payment is no longer waiting to be settled. Reload the page.',
+  payment_refund_in_progress: 'This refund is still being asked of VNPay. Wait a moment and reload the page.',
   discount_code_invalid: 'This discount code cannot be used.',
   discount_code_already_used: 'You have already used this code, or a payment with it is waiting.',
   service_plan_not_on_sale: 'This plan is not on sale now.',

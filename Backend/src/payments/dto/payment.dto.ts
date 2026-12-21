@@ -3,7 +3,7 @@ import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsObject, IsOptional, IsString, Length, Matches, Max, Min } from 'class-validator';
 import { PageQueryDto } from '../../recipe-reports/dto/recipe-report.dto';
 import { DISCOUNT_CODE_PATTERN, SERVICE_PLAN_CODES, ServicePlanCode } from '../../subscriptions/subscriptions';
-import { PAYMENT_STATUSES, PaymentStatus, ShownPaymentStatus } from '../payments';
+import { PAYMENT_STATUSES, PaymentStatus, REFUND_SETTLE_OUTCOMES, RefundSettleOutcome, ShownPaymentStatus } from '../payments';
 
 const upper = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? (value.trim() === '' ? undefined : value.trim().toUpperCase()) : value;
@@ -86,6 +86,14 @@ export class AdminPaymentListDto {
 
 export class RefundPaymentDto {
   @ApiProperty({ minLength: 3, maxLength: 200 }) @Transform(trim) @IsString() @Length(3, 200) reason!: string;
+}
+
+/** Ch.159: what VNPay did with a payment left "refunding", as the administrator read it in the merchant portal. */
+export class SettleRefundDto {
+  @ApiProperty({ enum: REFUND_SETTLE_OUTCOMES }) @IsIn(REFUND_SETTLE_OUTCOMES) outcome!: RefundSettleOutcome;
+  @ApiProperty({ minLength: 3, maxLength: 200 }) @Transform(trim) @IsString() @Length(3, 200) reason!: string;
+  @ApiPropertyOptional({ maxLength: 32, description: 'VNPay refund transaction number, when the portal shows one' })
+  @IsOptional() @Transform(trim) @IsString() @Matches(/^[A-Za-z0-9_-]{1,32}$/) refundTxnNo?: string;
 }
 
 export class RevenueQueryDto {

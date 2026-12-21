@@ -38,7 +38,7 @@ test('nhắc email mặc định tắt, bật, tải lại vẫn bật, rồi t�
   await user.goto('/account#email-reminders');
   const card = user.locator('[data-plan-reminder]');
   await expect(card).toHaveAttribute('data-plan-reminder', 'off');
-  const box = card.getByLabel('Email me on the last day of my newest meal plan');
+  const box = card.getByLabel('Email me on the last day of a meal plan');
   await expect(box).not.toBeChecked();
   await box.click();
   await expect(card).toHaveAttribute('data-plan-reminder', 'on');
@@ -50,7 +50,7 @@ test('nhắc email mặc định tắt, bật, tải lại vẫn bật, rồi t�
   const overflow = await user.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   facts.set('pageOverflow390', overflow);
   expect(overflow).toBeLessThanOrEqual(0);
-  await user.locator('[data-plan-reminder]').getByLabel('Email me on the last day of my newest meal plan').click();
+  await user.locator('[data-plan-reminder]').getByLabel('Email me on the last day of a meal plan').click();
   await expect(user.locator('[data-plan-reminder]')).toHaveAttribute('data-plan-reminder', 'off');
   await user.reload();
   await expect(user.locator('[data-plan-reminder]')).toHaveAttribute('data-plan-reminder', 'off');

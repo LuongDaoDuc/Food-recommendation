@@ -192,7 +192,7 @@ export function renderSupportReply(options: {
 }
 
 /**
- * Ch.151 (U9): sent on the last day of the account's newest meal plan, only when the account turned
+ * Ch.151 (U9): sent on the last day of an account's meal plan (ch.158: not only the newest), only when the account turned
  * it on. It names no dish, calorie target or health detail: only the plan's first day and two links.
  */
 export function renderPlanReminder(options: {
@@ -210,7 +210,7 @@ export function renderPlanReminder(options: {
     ? {
         subject: `[${APP_NAME}] Hôm nay là ngày cuối của thực đơn`,
         hello: 'Xin chào,',
-        intro: `Thực đơn mới nhất của bạn (bắt đầu ${start}) kết thúc hôm nay.`,
+        intro: `Thực đơn của bạn (bắt đầu ${start}) kết thúc hôm nay.`,
         action: 'Lập thực đơn tiếp theo',
         why: 'Bạn nhận email này vì đã bật nhắc thực đơn. Để tắt, vào trang Tài khoản:',
         noReply: 'Email này không nhận thư trả lời.',
@@ -218,7 +218,7 @@ export function renderPlanReminder(options: {
     : {
         subject: `[${APP_NAME}] Your meal plan ends today`,
         hello: 'Hello,',
-        intro: `Your newest meal plan (from ${start}) ends today.`,
+        intro: `Your meal plan (from ${start}) ends today.`,
         action: 'Make your next meal plan',
         why: 'You get this email because you turned on meal plan reminders. To turn them off, open your Account page:',
         noReply: 'Replies to this email are not read.',

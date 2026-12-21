@@ -16,14 +16,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // ------------------------------------------------------------------ people
 
 export class SponsoredSettingsDto {
-  @ApiProperty({ description: 'Sponsored suggestions on (Ch.157: on by default; Free accounts can turn them off).' }) enabled!: boolean;
-  @ApiProperty({ nullable: true, type: String, description: 'When the account turned them off; null while on.' }) disabledAt!: string | null;
-  @ApiProperty({ enum: AUDIENCES, description: 'Free: a block under meal plans unless turned off. Premium: the Offers page only.' })
+  @ApiProperty({ enum: AUDIENCES, description: 'Free: a block under meal plans, always on (Ch.163). Premium: the Offers page only.' })
   tier!: Audience;
-}
-
-export class UpdateSponsoredSettingsDto {
-  @ApiProperty() @IsBoolean() enabled!: boolean;
 }
 
 export class SponsoredReasonDto {
@@ -64,10 +58,10 @@ export class SponsoredItemDto {
 
 export class SponsoredPlanDto {
   @ApiProperty({
-    enum: ['shown', 'off', 'premium', 'none', 'unavailable'],
+    enum: ['shown', 'premium', 'none', 'unavailable'],
     description: 'off: not turned on; premium: never shown in plans; none: no product fits; unavailable: the plan\'s estimates could not be read.',
   })
-  status!: 'shown' | 'off' | 'premium' | 'none' | 'unavailable';
+  status!: 'shown' | 'premium' | 'none' | 'unavailable';
   @ApiProperty({ type: [SponsoredItemDto] }) items!: SponsoredItemDto[];
 }
 

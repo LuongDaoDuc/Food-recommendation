@@ -22,7 +22,6 @@ export const EXPORTED_MODELS = {
   Subscription: 'subscriptions',
   PlanUsage: 'planUsage',
   Payment: 'payments',
-  SponsoredOptOut: 'sponsoredSuggestions',
   RecipeRating: 'recipeRatings',
   UserRecipeMark: 'savedAndBlockedRecipes',
   UserRecipeNote: 'recipeNotes',
@@ -47,7 +46,7 @@ export class DataExportService {
     const where = { userId };
     // One transaction: the parts of the file belong to the same moment.
     const [account, foodPreferences, healthProfile, healthSharingConsents, mealPlans, planFeedback, sharedPlanLinks, recipeRatings,
-      savedAndBlockedRecipes, recipeNotes, recipeReports, supportQuestions, notifications, announcementsRead, devices, events, subscriptions, planUsage, payments, sponsoredSuggestions, emailPreferences] = await withDatabase(() =>
+      savedAndBlockedRecipes, recipeNotes, recipeReports, supportQuestions, notifications, announcementsRead, devices, events, subscriptions, planUsage, payments, emailPreferences] = await withDatabase(() =>
       this.prisma.$transaction([
         this.prisma.user.findUnique({
           where: { id: userId },
@@ -106,8 +105,6 @@ export class DataExportService {
         this.prisma.subscription.findMany({ where, ...OWN, orderBy: { startsAt: 'asc' } }),
         this.prisma.planUsage.findMany({ where, ...OWN, orderBy: { month: 'asc' } }),
         this.prisma.payment.findMany({ where, omit: { userId: true, refundedBy: true }, orderBy: { createdAt: 'asc' } }),
-        // Ch.138/157: whether sponsored suggestions are on (on unless turned off; views and clicks are counted without the person).
-        this.prisma.sponsoredOptOut.findUnique({ where, ...OWN }),
         // Ch.151: whether the meal plan reminder e-mail is on, and its language.
         this.prisma.emailPreference.findUnique({ where, ...OWN }),
       ]),
@@ -143,7 +140,6 @@ export class DataExportService {
       subscriptions,
       planUsage,
       payments,
-      sponsoredSuggestions: { enabled: sponsoredSuggestions === null, disabledAt: sponsoredSuggestions?.disabledAt ?? null },
       emailPreferences: emailPreferences ?? { planReminder: false, language: 'en', updatedAt: null },
       accountActivity: events.map(({ actorUserId, ...event }) => ({
         ...event, by: actorUserId === null ? 'unknown' : actorUserId === userId ? 'you' : 'administrator',

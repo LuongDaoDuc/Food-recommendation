@@ -64,7 +64,7 @@ export function PriceCards({ data, compact = false, headingLevel = 2 }: { data: 
           <li>{t('Recommendations that learn from the recipes you rate')}</li>
           <li>{t('Allergy and health-condition filters, safe upper limits, nutrient targets')}</li>
           {/* Ch.157: Free shows sponsored suggestions under plans by default; Premium never inside plans. */}
-          <li>{t('Sponsored suggestions under plans (you can turn them off)')}</li>
+          <li>{t('Sponsored suggestions under plans')}</li>
         </ul>
         {action(freeAction)}
       </article>

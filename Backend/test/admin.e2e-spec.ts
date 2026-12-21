@@ -253,7 +253,6 @@ const sponsoredProducts: Report[] = [{
   sample: true, active: true, imageId: null, sponsor: { name: 'Sample Dairy Co.' },
 }];
 const sponsorImages = new Map<string, Report>();
-const optOuts = new Map<string, Report>();
 Object.assign(prismaMock, {
   sponsor: {
     findMany: jest.fn(async () => sponsors),
@@ -280,11 +279,6 @@ Object.assign(prismaMock, {
   sponsorImage: {
     create: jest.fn(async ({ data }: Report) => { sponsorImages.set(data.id, data); return data; }),
     findUnique: jest.fn(async ({ where }: Report) => sponsorImages.get(where.id) ?? null),
-  },
-  sponsoredOptOut: {
-    findUnique: jest.fn(async ({ where }: Report) => optOuts.get(where.userId) ?? null),
-    create: jest.fn(async ({ data }: Report) => { optOuts.set(data.userId, data); return data; }),
-    delete: jest.fn(async ({ where }: Report) => { optOuts.delete(where.userId); }),
   },
 });
 const hasherMock = { verify: jest.fn(async (_hash: string, password: string) => password === 'right-password') };
@@ -971,18 +965,14 @@ describe('Admin API authorization (e2e)', () => {
       ]));
     });
 
-    it('ch.157: on by default for Free accounts, which can turn them off; guests have none; Offers are Premium only', async () => {
+    it('ch.163: always on for Free accounts, no switch; guests have none; Offers are Premium only', async () => {
       const server = app.getHttpServer();
       await request(server).get('/api/v1/sponsored/settings').expect(401);
       const user = randomUUID();
       const first = await request(server).get('/api/v1/sponsored/settings').set(bearer(user, 'user')).expect(200);
-      expect(first.body).toEqual({ enabled: true, disabledAt: null, tier: 'free' });
-      const off = await request(server).put('/api/v1/sponsored/settings').set(bearer(user, 'user')).send({ enabled: false }).expect(200);
-      expect(off.body).toMatchObject({ enabled: false, tier: 'free' });
-      expect(typeof off.body.disabledAt).toBe('string');
-      const on = await request(server).put('/api/v1/sponsored/settings').set(bearer(user, 'user')).send({ enabled: true }).expect(200);
-      expect(on.body).toEqual({ enabled: true, disabledAt: null, tier: 'free' });
-      await request(server).put('/api/v1/sponsored/settings').set(bearer(user, 'user')).send({ enabled: 'yes' }).expect(400);
+      expect(first.body).toEqual({ tier: 'free' });
+      // The switch is gone (ch.163): no route to turn the suggestions off.
+      await request(server).put('/api/v1/sponsored/settings').set(bearer(user, 'user')).send({ enabled: false }).expect(404);
       const offers = await request(server).get('/api/v1/sponsored/offers').set(bearer(user, 'user')).expect(200);
       expect(offers.body).toEqual({ status: 'free', items: [], leftOut: 0 });
       const wrong = await request(server).post('/api/v1/sponsored/events').set(bearer(user, 'user'))

@@ -1345,11 +1345,11 @@ export const paymentApi = {
 };
 
 // ---------------------------------------------------------------------------
-// Chapter 138 (U10, A7): sponsored products (sample data). Free: a block under a meal plan unless turned off (ch.157);
+// Chapter 138 (U10, A7): sponsored products (sample data). Free: a block under every meal plan, no switch (ch.163);
 // Premium: the Offers page only; guests: none.
 export type SponsoredTier = 'free' | 'premium';
 export type SponsoredKind = 'food' | 'supplement';
-export interface SponsoredSettings { enabled: boolean; disabledAt: string | null; tier: SponsoredTier }
+export interface SponsoredSettings { tier: SponsoredTier }
 export interface SponsoredReason {
   nutrient: string; amount: number; unit: 'mg' | 'µg'; percentOfNeed: number; planBelowNeed: boolean; forCondition: boolean;
 }
@@ -1361,13 +1361,12 @@ export interface SponsoredItem {
   productUrl: string | null; priceVnd: number | null; headline: string | null; body: string | null;
   couponCode: string | null; couponText: string | null; endsOn: string;
 }
-export interface SponsoredPlan { status: 'shown' | 'off' | 'premium' | 'none' | 'unavailable'; items: SponsoredItem[] }
+export interface SponsoredPlan { status: 'shown' | 'premium' | 'none' | 'unavailable'; items: SponsoredItem[] }
 export interface SponsoredOffers { status: 'shown' | 'free' | 'no_health_profile'; items: SponsoredItem[]; leftOut: number }
 export interface SponsoredEvent { productId: string; campaignId: string; placement: 'plan' | 'offers'; kind: 'view' | 'click' }
 
 export const sponsoredApi = {
   settings: () => api<SponsoredSettings>('/sponsored/settings'),
-  update: (enabled: boolean) => api<SponsoredSettings>('/sponsored/settings', { method: 'PUT', body: { enabled } }),
   forPlan: (planId: string) => api<SponsoredPlan>(`/sponsored/meal-plans/${planId}`),
   offers: () => api<SponsoredOffers>('/sponsored/offers'),
   event: (input: SponsoredEvent) => api<void>('/sponsored/events', { method: 'POST', body: input }),

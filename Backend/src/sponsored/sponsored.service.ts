@@ -1,6 +1,5 @@
 import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { randomUUID } from 'node:crypto';
 import { withDatabase } from '../common/prisma-errors';
 import { DEFAULT_TIME_ZONE, todayInTimeZone } from '../common/time-zone';
 import { MealPlansService } from '../meal-plans/meal-plans.service';
@@ -18,7 +17,6 @@ import {
 } from './dto/sponsored.dto';
 import {
   type Audience, type Match, type MatchContext, MAX_SHOWN_IN_PLAN, matchProducts, type ProductRow,
-  SPONSORED_OPT_IN_EVENT, SPONSORED_OPT_OUT_EVENT,
 } from './sponsored';
 
 const UNITS: Record<EstimatedMicronutrient, 'mg' | 'µg'> = {
@@ -72,32 +70,12 @@ export class SponsoredService {
     return this.config?.get<string>('APP_TIME_ZONE') ?? DEFAULT_TIME_ZONE;
   }
 
+  /** Ch.163 (user decision): Free accounts always have the block under meal plans; it cannot be turned off. */
   async settings(userId: string, now = new Date()): Promise<SponsoredSettingsDto> {
-    const [row, premium] = await Promise.all([
-      withDatabase(() => this.prisma.sponsoredOptOut.findUnique({ where: { userId } })),
-      this.subscriptions.isPremium(userId, now),
-    ]);
-    // Ch.157: on by default; a row means the account turned the suggestions off.
-    return { enabled: row === null, disabledAt: row?.disabledAt.toISOString() ?? null, tier: premium ? 'premium' : 'free' };
+    return { tier: (await this.subscriptions.isPremium(userId, now)) ? 'premium' : 'free' };
   }
 
-  async updateSettings(userId: string, enabled: boolean, now = new Date()): Promise<SponsoredSettingsDto> {
-    await withDatabase(() => this.prisma.$transaction(async (tx) => {
-      const row = await tx.sponsoredOptOut.findUnique({ where: { userId } });
-      if (enabled === (row === null)) return;
-      if (enabled) await tx.sponsoredOptOut.delete({ where: { userId } });
-      else await tx.sponsoredOptOut.create({ data: { userId, disabledAt: now } });
-      await tx.auditEvent.create({
-        data: {
-          id: randomUUID(), actorUserId: userId, targetUserId: userId, occurredAt: now,
-          eventType: enabled ? SPONSORED_OPT_IN_EVENT : SPONSORED_OPT_OUT_EVENT, outcome: 'success', metadata: {},
-        },
-      });
-    }));
-    return this.settings(userId, now);
-  }
-
-  /** The block under a meal plan: Free accounts, unless they turned it off (Ch.157: on by default). */
+  /** The block under a meal plan: every Free account (Ch.163: it cannot be turned off); never Premium. */
   async forPlan(userId: string, planId: string, now = new Date()): Promise<SponsoredPlanDto> {
     const plan = await withDatabase(() => this.prisma.mealPlan.findFirst({
       where: { id: planId, userId }, select: { preferenceFilters: true },
@@ -105,7 +83,6 @@ export class SponsoredService {
     if (!plan) throw new NotFoundException({ code: 'meal_plan_not_found', message: 'Meal plan not found.' });
     const settings = await this.settings(userId, now);
     if (settings.tier === 'premium') return { status: 'premium', items: [] };
-    if (!settings.enabled) return { status: 'off', items: [] };
     const person = await this.person(userId);
     if (!person) return { status: 'none', items: [] };
     const filters = parsePlanPreferences(plan.preferenceFilters);
@@ -153,10 +130,6 @@ export class SponsoredService {
     const audience: Audience = premium ? 'premium' : 'free';
     if ((input.placement === 'plan') !== (audience === 'free')) {
       throw new ForbiddenException({ code: 'sponsored_placement_not_allowed', message: 'This placement is not shown on your plan.' });
-    }
-    if (input.placement === 'plan') {
-      const optOut = await withDatabase(() => this.prisma.sponsoredOptOut.findUnique({ where: { userId } }));
-      if (optOut) throw new ForbiddenException({ code: 'sponsored_not_enabled', message: 'Sponsored suggestions are turned off.' });
     }
     const offers = await this.offers(now);
     const offer = offers.find((row) => row.id === input.productId && row.campaignId === input.campaignId);

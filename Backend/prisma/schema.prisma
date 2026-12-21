@@ -45,7 +45,6 @@ model User {
   subscriptions           Subscription[]
   planUsage               PlanUsage[]
   payments                Payment[]
-  sponsoredOptOut         SponsoredOptOut?
 
   @@map("users")
   @@schema("auth")
@@ -851,12 +850,3 @@ model SponsorDailyStat {
   @@schema("app")
 }
 
-/// Ch.157: an account (Free) that turned sponsored suggestions off. On by default; no row = on.
-model SponsoredOptOut {
-  userId     String   @id @map("user_id") @db.Uuid
-  disabledAt DateTime @default(now()) @map("disabled_at") @db.Timestamptz(6)
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-
-  @@map("sponsored_opt_outs")
-  @@schema("app")
-}

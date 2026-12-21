@@ -1,5 +1,5 @@
 import {
-  Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, Res, StreamableFile, UseGuards,
+  Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Res, StreamableFile, UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import {
@@ -9,7 +9,7 @@ import {
 import { Access, AuthenticatedUser, CurrentUser } from '../auth/access';
 import { RateLimit, RateLimitGuard } from '../common/rate-limit';
 import {
-  SponsoredEventDto, SponsoredOffersDto, SponsoredPlanDto, SponsoredSettingsDto, UpdateSponsoredSettingsDto,
+  SponsoredEventDto, SponsoredOffersDto, SponsoredPlanDto, SponsoredSettingsDto,
 } from './dto/sponsored.dto';
 import { SponsoredService } from './sponsored.service';
 
@@ -31,18 +31,10 @@ export class SponsoredController {
 
   @Get('settings')
   @Access('user')
-  @ApiOperation({ summary: 'Whether sponsored suggestions are on (on by default for Free since ch.157) and your tier (ch.138)' })
+  @ApiOperation({ summary: 'Your tier for sponsored products (ch.138): Free sees them under meal plans (cannot be turned off, ch.163), Premium only on the Offers page' })
   @ApiOkResponse({ type: SponsoredSettingsDto })
   settings(@CurrentUser() user: AuthenticatedUser): Promise<SponsoredSettingsDto> {
     return this.sponsored.settings(user.id);
-  }
-
-  @Put('settings')
-  @Access('user')
-  @ApiOperation({ summary: 'Turn sponsored suggestions on or off' })
-  @ApiOkResponse({ type: SponsoredSettingsDto })
-  updateSettings(@CurrentUser() user: AuthenticatedUser, @Body() input: UpdateSponsoredSettingsDto): Promise<SponsoredSettingsDto> {
-    return this.sponsored.updateSettings(user.id, input.enabled);
   }
 
   @Get('meal-plans/:id')
@@ -50,7 +42,7 @@ export class SponsoredController {
   @UseGuards(RateLimitGuard)
   @RateLimit(SPONSORED_RATE_LIMITS.plan)
   @ApiOperation({
-    summary: 'Up to three sponsored products for a meal plan: Free accounts unless turned off; never for Premium',
+    summary: 'Up to three sponsored products for a meal plan: every Free account (ch.163); never for Premium',
     description: 'Allergies, excluded ingredients, health conditions and upper limits are checked first; money never changes the order.',
   })
   @ApiOkResponse({ type: SponsoredPlanDto })

@@ -1,3 +1,5 @@
+// @ts-nocheck -- Historical (ch.163): Free accounts can no longer turn sponsored suggestions off; the switch, its route
+// and the sponsored_opt_outs table were removed, so this record of an earlier live check no longer runs.
 /**
  * Live check of chapter 138 (U10 sponsored products, A7 sponsors/campaigns/statistics) against a SCRATCH PostgreSQL
  * database with every migration applied (the sample sponsors, products and campaigns come from the migration),

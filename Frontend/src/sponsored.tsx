@@ -1,18 +1,18 @@
 /**
  * Chapter 138 (U10, user decisions 2026-12-20): sponsored products, sample data only.
- * Free accounts: up to three products under a meal plan; on by default since Ch.157 (2026-12-21), with a switch to turn them off.
+ * Free accounts: up to three products under a meal plan; always on since Ch.163 (2026-12-21, user decision: no switch).
  * Premium accounts: never inside a plan; an "Offers from sponsors" page they open themselves. Guests: nothing.
  * Allergy, health-condition and upper-limit checks come first (Backend sponsored.ts); money never changes the order.
  * Wording speaks about the plan, never "you lack": the app does not know what was eaten.
  */
 import { useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { SponsoredItem, sponsoredApi, sponsorImageUrl } from './api/endpoints';
 import { NUTRIENT_NAMES } from './healthSummary';
 import { num, t } from './i18n';
 import { vnd } from './premium';
-import { dateTime, ErrorBox } from './ui';
+import { ErrorBox } from './ui';
 
 export const SPONSORED_SETTINGS_KEY = ['sponsored', 'settings'] as const;
 
@@ -143,27 +143,20 @@ export function SponsoredPlanBlock({ planId }: { planId: string }) {
         {data.items.map((item) => <SponsoredCard key={item.productId} item={item} placement="plan" page={planId} />)}
       </ul>
       <SampleNote items={data.items} />
-      <p className="muted small"><Link to="/account#sponsored">{t('Turn sponsored suggestions off')}</Link></p>
+      {/* Ch.163: no switch on Free; Premium is the way to plans without sponsored products. */}
+      <p className="muted small"><Link to="/pricing">{t('Premium meal plans have no sponsored products')}</Link></p>
     </section>
   );
 }
 
-/** The card of the Account page. */
+/** The card of the Account page. Ch.163: no switch; Free accounts always see the block under meal plans. */
 export function SponsoredSettingsCard() {
-  const queryClient = useQueryClient();
   const settings = useQuery({ queryKey: SPONSORED_SETTINGS_KEY, queryFn: sponsoredApi.settings });
-  const save = useMutation({
-    mutationFn: (enabled: boolean) => sponsoredApi.update(enabled),
-    onSuccess: (data) => {
-      queryClient.setQueryData(SPONSORED_SETTINGS_KEY, data);
-      void queryClient.invalidateQueries({ queryKey: ['sponsored', 'plan'] });
-    },
-  });
   const data = settings.data;
   return (
-    <div className="card" id="sponsored" data-sponsored-settings={data ? (data.enabled ? 'on' : 'off') : undefined}>
+    <div className="card" id="sponsored" data-sponsored-settings={data?.tier}>
       <h2>{t('Sponsored suggestions')}</h2>
-      <ErrorBox error={settings.error ?? save.error} />
+      <ErrorBox error={settings.error} />
       {data?.tier === 'premium' && (
         <p>
           {t('Premium: meal plans never show sponsored products.')}{' '}
@@ -172,13 +165,8 @@ export function SponsoredSettingsCard() {
       )}
       {data?.tier === 'free' && (
         <>
-          <p className="small">{t('On Free, up to three sponsored foods or supplements are shown under a meal plan. They are checked against your allergies, excluded ingredients, health conditions and safe upper limits first, and they never change the plan. On by default; you can turn them off here at any time.')}</p>
-          <label className="inline">
-            <input type="checkbox" checked={data.enabled} disabled={save.isPending}
-              onChange={(event) => save.mutate(event.target.checked)} />{' '}
-            {t('Show sponsored suggestions under my meal plans')}
-          </label>
-          {data.disabledAt && <p className="muted small">{t('Turned off {date}.', { date: dateTime(data.disabledAt) })}</p>}
+          <p className="small">{t('On Free, up to three sponsored foods or supplements are shown under each meal plan. They are checked against your allergies, excluded ingredients, health conditions and safe upper limits first, and they never change the plan. They support the free service and cannot be turned off.')}</p>
+          <p className="small"><Link to="/pricing">{t('Premium meal plans have no sponsored products')}</Link></p>
           <p className="muted small">{t('Sponsors only receive totals of views and clicks, never anything about you.')}</p>
         </>
       )}

@@ -1,6 +1,6 @@
 /**
  * Chapter 138 on the real UI: sponsored products (sample data) and the administrators' side.
- * Ch.157: a Free account has the suggestions on by default (turning them off in Account hides the block); up to three
+ * Ch.163: a Free account always has the suggestions (no switch: Account only explains it and points to Premium); up to three
  * products appear under the plan, each labelled, with reasons about the plan and details on request. The Offers
  * page is Premium only. A Premium account never sees the block under a plan and opens /offers itself. An
  * administrator sees views and clicks, adds a sponsor, a food product and a campaign (each behind a step-up),
@@ -101,24 +101,22 @@ test.afterAll(async () => {
   facts.save();
 });
 
-test('Free (ch157): bật sẵn; tắt thì khối biến mất, bật lại thì hiện; trang Ưu đãi chỉ cho Premium', async () => {
+test('Free (ch163): always on, no switch in Account or under the plan; trang Ưu đãi chỉ cho Premium', async () => {
   await free.goto('/account');
   const card = free.locator('#sponsored');
-  const box = card.getByLabel('Show sponsored suggestions under my meal plans');
-  await expect(card).toHaveAttribute('data-sponsored-settings', 'on');
-  await expect(box).toBeChecked();
-  // Controlled box: it changes when the Backend has stored it, so click and wait instead of check().
-  await box.click();
-  await expect(card).toHaveAttribute('data-sponsored-settings', 'off');
-  await expect(card).toContainText('Turned off');
+  await expect(card).toHaveAttribute('data-sponsored-settings', 'free');
+  await expect(card).toContainText('cannot be turned off');
+  await expect(card.getByRole('checkbox')).toHaveCount(0);
+  await expect(card.getByRole('link', { name: 'Premium meal plans have no sponsored products' })).toHaveAttribute('href', '/pricing');
+  // The route that turned it off is gone (404, Backend admin.e2e-spec).
+  facts.set('noSwitch', { checkboxes: await card.getByRole('checkbox').count() });
   await free.goto(`/meal-plans/${freePlan}`);
-  await expect(free.locator('[data-plan-feedback]')).toBeVisible();
-  await expect(free.locator('[data-sponsored-block]')).toHaveCount(0);
-  await free.goto('/account');
-  await card.getByLabel('Show sponsored suggestions under my meal plans').click();
-  await expect(card).toHaveAttribute('data-sponsored-settings', 'on');
+  await expect(free.locator('[data-sponsored-block]')).toBeVisible();
+  await expect(free.locator('[data-sponsored-block]').getByText('Turn sponsored suggestions off')).toHaveCount(0);
   await free.goto('/offers');
   await expect(free.locator('[data-offers-status="free"]')).toBeVisible();
+  // Ch.162: no Offers link in the bar for Free (Pricing is there instead).
+  await expect(free.locator('[data-nav-offers]')).toHaveCount(0);
 });
 
 test('Free (bật sẵn): tối đa 3 sản phẩm có nhãn, lý do theo thực đơn, chi tiết khi bấm', async () => {
@@ -154,8 +152,8 @@ test('Free (bật sẵn): tối đa 3 sản phẩm có nhãn, lý do theo thực
   await expect(first.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true');
   await block.scrollIntoViewIfNeeded();
   await shot(free, 'ch138_plan_block_1280');
-  await block.getByRole('link', { name: 'Turn sponsored suggestions off' }).click();
-  await expect(free).toHaveURL(/\/account#sponsored$/);
+  await block.getByRole('link', { name: 'Premium meal plans have no sponsored products' }).click();
+  await expect(free).toHaveURL(/\/pricing$/);
 });
 
 test('Premium: không có khối dưới thực đơn, tự mở trang Ưu đãi', async () => {
@@ -165,6 +163,14 @@ test('Premium: không có khối dưới thực đơn, tự mở trang Ưu đãi
   await premium.goto(`/meal-plans/${premiumPlan}`);
   await expect(premium.locator('[data-plan-feedback]')).toBeVisible();
   await expect(premium.locator('[data-sponsored-block]')).toHaveCount(0);
+  // Ch.162 (user request): its own link in the bar, where Free accounts see Pricing.
+  const navOffers = premium.locator('header nav [data-nav-offers]');
+  await expect(navOffers).toHaveText('Offers');
+  await expect(premium.locator('header nav').getByRole('link', { name: 'Pricing' })).toHaveCount(0);
+  await navOffers.click();
+  await expect(premium).toHaveURL(/\/offers$/);
+  await expect(navOffers).toHaveAttribute('aria-current', 'page');
+  facts.set('navOffers', { text: await navOffers.textContent(), current: await navOffers.getAttribute('aria-current') });
   await premium.goto('/account');
   await premium.locator('#sponsored').getByRole('link', { name: 'Open offers from sponsors' }).click();
   await expect(premium).toHaveURL(/\/offers$/);

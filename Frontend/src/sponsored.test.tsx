@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const sponsored = vi.hoisted(() => ({ settings: vi.fn(), update: vi.fn(), forPlan: vi.fn(), offers: vi.fn(), event: vi.fn() }));
+const sponsored = vi.hoisted(() => ({ settings: vi.fn(), forPlan: vi.fn(), offers: vi.fn(), event: vi.fn() }));
 const admin = vi.hoisted(() => ({
   sponsors: vi.fn(), products: vi.fn(), campaigns: vi.fn(), stats: vi.fn(),
   createSponsor: vi.fn(), updateSponsor: vi.fn(), createProduct: vi.fn(), updateProduct: vi.fn(), createCampaign: vi.fn(), disableCampaign: vi.fn(),
@@ -42,20 +42,16 @@ const TABLET: SponsoredItem = {
 };
 
 describe('chapter 138: sponsored suggestions setting (U10)', () => {
-  it('ch.157 Free: on by default, a switch to turn it off calls the API', async () => {
-    sponsored.settings.mockResolvedValue({ enabled: true, disabledAt: null, tier: 'free' });
-    sponsored.update.mockResolvedValue({ enabled: false, disabledAt: '2026-12-21T10:00:00.000Z', tier: 'free' });
+  it('ch.163 Free: no switch; says it cannot be turned off and points to Premium', async () => {
+    sponsored.settings.mockResolvedValue({ tier: 'free' });
     renderWith(<SponsoredSettingsCard />);
-    const box = await screen.findByRole('checkbox', { name: 'Show sponsored suggestions under my meal plans' });
-    expect((box as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText(/On by default; you can turn them off/)).toBeTruthy();
-    fireEvent.click(box);
-    await waitFor(() => expect(sponsored.update).toHaveBeenCalledWith(false));
-    expect(await screen.findByText(/Turned off/)).toBeTruthy();
+    expect(await screen.findByText(/cannot be turned off/)).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Premium meal plans have no sponsored products' }).getAttribute('href')).toBe('/pricing');
   });
 
   it('Premium: no switch, a link to the Offers page instead', async () => {
-    sponsored.settings.mockResolvedValue({ enabled: true, disabledAt: null, tier: 'premium' });
+    sponsored.settings.mockResolvedValue({ tier: 'premium' });
     renderWith(<SponsoredSettingsCard />);
     expect(await screen.findByText(/Premium: meal plans never show sponsored products\./)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open offers from sponsors' }).getAttribute('href')).toBe('/offers');
@@ -65,7 +61,7 @@ describe('chapter 138: sponsored suggestions setting (U10)', () => {
 
 describe('chapter 138: block under a meal plan', () => {
   it('draws nothing unless the Backend shows products (off, Premium, none)', async () => {
-    for (const status of ['off', 'premium', 'none', 'unavailable'] as const) {
+    for (const status of ['premium', 'none', 'unavailable'] as const) {
       sponsored.forPlan.mockResolvedValueOnce({ status, items: [] });
       renderWith(<SponsoredPlanBlock planId="plan-1" />);
       await waitFor(() => expect(sponsored.forPlan).toHaveBeenCalled());
@@ -156,7 +152,7 @@ describe('chapter 138: Admin sponsored products (A7)', () => {
     for (const code of [
       'sponsor_not_found', 'sponsored_product_not_found', 'sponsor_campaign_not_found', 'sponsored_no_change',
       'sponsored_product_food_unknown', 'sponsored_product_amounts_invalid', 'sponsor_campaign_dates_invalid',
-      'sponsor_campaign_products_invalid', 'sponsor_campaign_already_disabled', 'sponsored_not_enabled',
+      'sponsor_campaign_products_invalid', 'sponsor_campaign_already_disabled',
       'sponsored_placement_not_allowed', 'sponsored_offer_not_running',
       'sponsor_image_missing', 'sponsor_image_too_large', 'sponsor_image_type_invalid', 'sponsor_image_not_found', 'sponsor_coupon_incomplete',
     ]) expect(ERROR_TEXT[code]).toBeTruthy();

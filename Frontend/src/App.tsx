@@ -200,6 +200,9 @@ function Layout() {
             {/* Ch.147: on a phone a Free account reaches Pricing from the account menu ("Upgrade to Premium"), so the
                 bar keeps one row of links instead of putting Pricing alone on a second row. */}
             {showPricing && <Nav to="/pricing" preload={PricingPage.preload} className={role === 'user' ? 'nav-pricing-user' : undefined}>{t('Pricing')}</Nav>}
+            {/* Ch.162 (user request): the Premium perk gets its own link where Free accounts see Pricing; on a phone it stays
+                in the account menu, like Pricing, so the bar keeps one row. */}
+            {role === 'user' && tier === 'premium' && <Nav to="/offers" preload={OffersPage.preload} className="nav-offers" data-nav-offers>{t('Offers')}</Nav>}
           </nav>
         )}
         <div className="who">

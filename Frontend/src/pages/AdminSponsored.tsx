@@ -31,7 +31,7 @@ export function AdminSponsoredPage() {
       <PageTitle>{t('Sponsored products')}</PageTitle>
       <AdminMoneyNav />
       <p className="muted">
-        {t('The system matches products to each meal plan by fixed rules after the allergy, health-condition and upper-limit checks; administrators never choose a product for a person, and what a sponsor pays never changes the order. Free accounts see them under meal plans unless they turn them off; Premium only on the Offers page.')}
+        {t('The system matches products to each meal plan by fixed rules after the allergy, health-condition and upper-limit checks; administrators never choose a product for a person, and what a sponsor pays never changes the order. Free accounts always see them under meal plans; Premium only on the Offers page.')}
       </p>
       <StatsPanel />
       <Sponsors />

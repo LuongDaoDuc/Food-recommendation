@@ -197,6 +197,8 @@ describe('Top bar by role (ch.139)', () => {
     await waitFor(() => expect(api.mine).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 50));
     expect([...navLinks()].map((a) => a.textContent).includes('Pricing')).toBe(shown);
+    // Ch.162: Premium has its Offers in the bar, where Free has Pricing.
+    expect([...navLinks()].find((a) => a.textContent === 'Offers')?.getAttribute('href') ?? null).toBe(shown ? null : '/offers');
     fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
     const upgrade = screen.queryByRole('link', { name: 'Upgrade to Premium' });
     expect(upgrade?.getAttribute('href') ?? null).toBe(shown ? '/pricing' : null);

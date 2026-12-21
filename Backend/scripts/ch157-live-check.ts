@@ -1,3 +1,5 @@
+// @ts-nocheck -- Historical (ch.163): Free accounts can no longer turn sponsored suggestions off; the switch, its route
+// and the sponsored_opt_outs table were removed, so this record of an earlier live check no longer runs.
 /**
  * Live check of chapter 157 (sponsored suggestions on by default for Free accounts, with a switch to turn them off)
  * against the REAL database, through the running Backend (PORT=3100, EMAIL_DELIVERY=dev-log). The user ran

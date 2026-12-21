@@ -81,8 +81,6 @@ export function imageTypeOf(bytes: Uint8Array): ImageType | null {
   if (bytes.length >= 12 && at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return 'image/webp';
   return null;
 }
-export const SPONSORED_OPT_IN_EVENT = 'sponsored.opt_in';
-export const SPONSORED_OPT_OUT_EVENT = 'sponsored.opt_out';
 
 /** Nutrients each condition prefers (condition-points.ts; potassium not with kidney disease). */
 export function preferredNutrients(conditions: readonly HealthCondition[]): Set<EstimatedMicronutrient> {

@@ -157,7 +157,7 @@ main:focus, h1[tabindex='-1']:focus { outline: none; }
   .topbar nav a { padding: 0 10px; }
   .topbar nav a.active::after { left: 10px; right: 10px; }
   .who button { padding: 6px 10px; }
-  .topbar nav a.nav-pricing-user { display: none; }
+  .topbar nav a.nav-pricing-user, .topbar nav a.nav-offers { display: none; }
   .lang-switch button { padding: 4px 6px; }
   /* Ch.148 (round 2): "EN"/"VI" in words on a phone; a flag alone was not read as a language. */
   .lang-switch .flag { display: none; }

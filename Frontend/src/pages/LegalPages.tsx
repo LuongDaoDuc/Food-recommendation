@@ -67,7 +67,7 @@ export const TERMS: PrivacySection[] = [
     title: 'Recipes and offers',
     text: [
       'Recipes, their photos and their nutrition come from Food.com and belong to their authors. Not every recipe has been checked; you can report a mistake on the recipe page.',
-      'Free accounts see offers from sponsors under their plans and can turn them off; Premium accounts have an Offers page instead. Sponsored products are never put inside a meal plan.',
+      'Free accounts see offers from sponsors under their plans; Premium accounts have an Offers page instead. Sponsored products are never put inside a meal plan.',
     ],
   },
   {

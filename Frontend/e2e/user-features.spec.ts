@@ -137,6 +137,42 @@ test('search by ingredients, and the page about conditions', async () => {
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 });
 
+// Ch.161 (user request): the blood type is asked above the conditions and saved with the health profile.
+test('profile: blood type above the conditions, its list, saved with the health profile', async () => {
+  await page.goto('/profile');
+  const select = page.getByLabel('Prefer foods by blood type (optional)');
+  await expect(select).toBeVisible();
+  const order = await page.evaluate(() => {
+    const blood = document.querySelector('[data-blood-type-field]')!;
+    const conditions = document.querySelector('[data-conditions-field]')!;
+    return {
+      beforeConditions: Boolean(blood.compareDocumentPosition(conditions) & Node.DOCUMENT_POSITION_FOLLOWING),
+      inHealthForm: Boolean(blood.closest('form.profile-form')),
+    };
+  });
+  expect(order).toEqual({ beforeConditions: true, inHealthForm: true });
+  await expect(page.getByRole('heading', { name: 'Preferences' }).locator('..').locator('[data-blood-type-field]')).toHaveCount(0);
+  await select.selectOption('A');
+  const list = page.locator('[data-blood-type-list]');
+  await expect(list).toContainText('Preferred for type A:');
+  await expect(list).toContainText('Limited for type A:');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByText('Health profile saved.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Prefer foods by blood type (optional)')).toHaveValue('A');
+  // Saving the preferences keeps it.
+  await page.getByRole('button', { name: 'Save preferences' }).click();
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Prefer foods by blood type (optional)')).toHaveValue('A');
+  facts.set('bloodType', { ...order, savedAfterReload: 'A' });
+  await page.getByLabel('Prefer foods by blood type (optional)').selectOption('');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByText('Health profile saved.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Prefer foods by blood type (optional)')).toHaveValue('');
+});
+
 test('no server error and no uncaught exception', () => {
   expect(issues.serverErrors).toEqual([]);
   expect(issues.pageErrors).toEqual([]);

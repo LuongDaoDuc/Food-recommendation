@@ -7,19 +7,104 @@ import { Field } from './ui';
 /** Must match BLOOD_TYPES in Backend blood-type-foods.ts. */
 export const BLOOD_TYPES = ['A', 'B', 'AB', 'O'] as const;
 
-/** Foods the API names (ch.122); must match BLOOD_TYPE_RULES in Backend blood-type-foods.ts. */
-export const BLOOD_TYPE_FOOD_NAMES = [
-  'Chicken liver', 'Liver', 'Bacon', 'Chicken or turkey hot dogs', 'Hot dogs', 'Processed meat', 'Pork', 'Beef',
-  'Chicken or turkey', 'Canned tuna', 'Shrimp', 'Dark meat fish', 'White fish', 'Soy milk', 'Skim milk', 'Whole milk',
-  'Cottage cheese', 'Cream cheese', 'Cheese', 'Yogurt', 'Tofu', 'Butter', 'Milk', 'Mixed vegetables', 'Green beans',
-  'Beans', 'Broccoli', 'Cauliflower', 'Brussels sprouts', 'Cabbage', 'Kale', 'Spinach', 'Romaine lettuce', 'Carrots',
-  'Celery', 'Green peppers', 'Red peppers', 'Tomatoes', 'Onions', 'Okra', 'Eggplant', 'Sweet potatoes or yams',
-  'Potato chips', 'Potatoes', 'Cucumber', 'Olives', 'Beets', 'Avocado', 'Corn or tortilla chips', 'Tortillas',
-  'Cold cereal', 'Corn', 'Oatmeal', 'Oat bran', 'Rice', 'Whole grain pasta', 'Pasta', 'Barley', 'Bulgur',
-  'Other grains', 'Crackers', 'Muffins', 'Bagels', 'Biscuits', 'Dark bread', 'White bread', 'Grapefruit', 'Oranges',
-  'Grapes', 'Prunes', 'Bananas', 'Cantaloupe', 'Honeydew', 'Watermelon', 'Blueberries', 'Cranberries',
-  'Dried apricots', 'Tropical fruit',
+/**
+ * Foods of the list with their marks in the order A, B, AB, O ('+' recommended, '-' to avoid, '/' neutral):
+ * Wang 2014, Appendix S1. Must match BLOOD_TYPE_RULES in Backend blood-type-foods.ts (bloodType.test checks it).
+ * true: processed meat, which plans never count as recommended.
+ */
+export const BLOOD_TYPE_LIST: readonly (readonly [string, string, boolean?])[] = [
+  ['Chicken liver', '/--/'],
+  ['Liver', '-//+'],
+  ['Bacon', '----'],
+  ['Chicken or turkey hot dogs', '/--/'],
+  ['Hot dogs', '-/-+', true],
+  ['Processed meat', '-/-+', true],
+  ['Pork', '----'],
+  ['Beef', '-/-+'],
+  ['Chicken or turkey', '/--/'],
+  ['Shrimp', '---/'],
+  ['Dark meat fish', '+++/'],
+  ['Canned tuna', '//+/'],
+  ['White fish', '++++'],
+  ['Soy milk', '+-//'],
+  ['Skim milk', '-+/-'],
+  ['Whole milk', '-+--'],
+  ['Cottage cheese', '-++-'],
+  ['Cream cheese', '-//-'],
+  ['Cheese', '/++/'],
+  ['Yogurt', '/++-'],
+  ['Tofu', '+-+/'],
+  ['Butter', '-/-/'],
+  ['Milk', '-+/-'],
+  ['Mixed vegetables', '++++'],
+  ['Green beans', '+///'],
+  ['Beans', '+-/-'],
+  ['Broccoli', '++++'],
+  ['Cauliflower', '/++-'],
+  ['Brussels sprouts', '/+//'],
+  ['Cabbage', '-+//'],
+  ['Kale', '++++'],
+  ['Spinach', '+//+'],
+  ['Romaine lettuce', '+//+'],
+  ['Carrots', '++//'],
+  ['Celery', '+/+/'],
+  ['Green peppers', '-+-/'],
+  ['Red peppers', '-+-+'],
+  ['Tomatoes', '--//'],
+  ['Onions', '+//+'],
+  ['Okra', '+//+'],
+  ['Eggplant', '-++/'],
+  ['Sweet potatoes or yams', '-++/'],
+  ['Potato chips', '-//-'],
+  ['Potatoes', '-//-'],
+  ['Cucumber', '//+-'],
+  ['Olives', '----'],
+  ['Beets', '/++/'],
+  ['Avocado', '/---'],
+  ['Corn or tortilla chips', '/---'],
+  ['Tortillas', '///-'],
+  ['Cold cereal', '/-/-'],
+  ['Corn', '/---'],
+  ['Oatmeal', '+++/'],
+  ['Oat bran', '+++/'],
+  ['Rice', '//+/'],
+  ['Whole grain pasta', '--/-'],
+  ['Pasta', '///-'],
+  ['Barley', '///-'],
+  ['Bulgur', '/-/-'],
+  ['Other grains', '///-'],
+  ['Crackers', '///-'],
+  ['Muffins', '-//-'],
+  ['Bagels', '///-'],
+  ['Biscuits', '///-'],
+  ['Dark bread', '/-//'],
+  ['White bread', '///-'],
+  ['Grapefruit', '+/+/'],
+  ['Oranges', '-/--'],
+  ['Grapes', '/++/'],
+  ['Prunes', '+//+'],
+  ['Bananas', '-+-+'],
+  ['Cantaloupe', '///-'],
+  ['Honeydew', '-//-'],
+  ['Watermelon', '/++/'],
+  ['Blueberries', '+//+'],
+  ['Cranberries', '+++/'],
+  ['Dried apricots', '+///'],
+  ['Tropical fruit', '-++/'],
 ];
+
+/** Foods the API names (ch.122). */
+export const BLOOD_TYPE_FOOD_NAMES = BLOOD_TYPE_LIST.map(([food]) => food);
+
+/** What the list says for one type, as plans use it. */
+export function bloodTypeList(type: string) {
+  const column = (BLOOD_TYPES as readonly string[]).indexOf(type);
+  const pick = (mark: string) => BLOOD_TYPE_LIST.filter(([, marks, processed]) => marks[column] === mark && !(mark === '+' && processed)).map(([food]) => food);
+  return {
+    recommended: pick('+'), avoid: pick('-'),
+    processedMeat: BLOOD_TYPE_LIST.filter(([, marks, processed]) => processed && marks[column] === '+').map(([food]) => food),
+  };
+}
 
 const NO_EVIDENCE = 'There is no scientific evidence that eating by blood type improves health.';
 const names = (foods: string[]) => foods.map((food) => t(food)).join(', ');
@@ -37,6 +122,27 @@ export function BloodTypeField({ value, onChange }: { value: string | null; onCh
       <p className="small">
         {t(NO_EVIDENCE)} {t('Meal plans only use it to choose between dishes that meet your targets equally well.')}{' '}
         <a href={SOURCES.cusack2013.url} target="_blank" rel="noreferrer">{t('Read the review')}</a>
+      </p>
+      {value && <BloodTypeListView type={value} />}
+    </div>
+  );
+}
+
+/** Ch.161: what the list of the chosen type says, so the choice is not a blind one. */
+export function BloodTypeListView({ type }: { type: string }) {
+  const list = bloodTypeList(type);
+  return (
+    <div className="callout blood-type-list" data-blood-type-list>
+      <p className="small"><b>{t('Preferred for type {type}:', { type })}</b> {names(list.recommended)}.</p>
+      <p className="small"><b>{t('Limited for type {type}:', { type })}</b> {names(list.avoid)}.</p>
+      {list.processedMeat.length > 0 && (
+        <p className="small muted">
+          {t('The list also recommends {foods} for this type; plans never prefer processed meat.', { foods: names(list.processedMeat) })}
+        </p>
+      )}
+      <p className="small muted">
+        {t('Foods not named here are neutral on the list. A plan prefers dishes with more foods to eat and fewer to limit only when your targets allow it.')}{' '}
+        {t('Source:')} <a href={SOURCES.wang2014.url} target="_blank" rel="noreferrer">{t('Wang et al. 2014, Appendix S1')}</a>
       </p>
     </div>
   );

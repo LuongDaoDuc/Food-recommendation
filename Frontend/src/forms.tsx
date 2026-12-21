@@ -23,25 +23,17 @@ export const DEFAULT_HEALTH: HealthDraft = {
 const EXCLUDED_SHORT = 'Removes recipes whose ingredients contain these words. This is not an allergy-safety guarantee.';
 const EXCLUDED_HINT = 'Removes every recipe with an ingredient containing this word, singular or plural ("peanuts" also removes peanut butter), except a few reviewed words that are not that ingredient, such as eggplant, nutmeg. Group words also remove common foods in the group: dairy, gluten, fish, shellfish, seafood, nuts, tree nuts, soy, meat, poultry. Other words do not: "milk" keeps cheese and "egg" keeps mayonnaise, so list those too. Recipes known to have missing ingredients are also removed, unless another dataset has their full list and it passed our checks. This is not an allergy-safety guarantee.';
 
+/** Ch.161: the blood type is no longer here; it is asked with the health details, above the conditions. */
 export function PreferencesFields({
-  value, onChange, forPlans = true,
+  value, onChange,
 }: {
   value: Required<Preferences>; onChange: (next: Required<Preferences>) => void;
-  /** Ch.122: the blood type list is only used by meal plans, so it is left out of other forms. */
-  forPlans?: boolean;
 }) {
   // Keep the raw text so typing a comma is not immediately normalised away.
   const [favorite, setFavorite] = useState(value.favoriteIngredients.join(', '));
   const [excluded, setExcluded] = useState(value.excludedIngredients.join(', '));
   return (
     <>
-    {/* Ch.127: a section of its own, before the long list; people did not find it as its last field. */}
-    {forPlans && (
-      <fieldset>
-        <legend>{t('Blood type')}</legend>
-        <BloodTypeField value={value.bloodType} onChange={(bloodType) => onChange({ ...value, bloodType })} />
-      </fieldset>
-    )}
     <fieldset>
       <legend>{t('Food preferences')}</legend>
       <FieldGroup label={t('Diet')}>
@@ -125,10 +117,12 @@ export function goalOptionText(goal: (typeof GOALS)[number]): string {
 
 export interface DailyNeeds { tdeeKcal: number; targetDailyCalories: number; calorieFloorApplied: boolean }
 
-export function HealthFields({ value, onChange, needs }: {
+export function HealthFields({ value, onChange, needs, bloodType }: {
   value: HealthDraft; onChange: (next: HealthDraft) => void;
   /** Calculated by the API for the current values; shown under the goal for comparison. */
   needs?: DailyNeeds | null;
+  /** Ch.161: stored with the preferences, but asked here, above the conditions; left out when not given. */
+  bloodType?: { value: string | null; onChange: (next: string | null) => void };
 }) {
   const set = <K extends keyof HealthDraft>(key: K, v: HealthDraft[K]) => onChange({ ...value, [key]: v });
   const bmi = value.heightCm === null || value.weightKg === null ? null : bmiOf(value.heightCm, value.weightKg);
@@ -191,6 +185,7 @@ export function HealthFields({ value, onChange, needs }: {
           {num(Math.round(needs.targetDailyCalories * (1 + DAILY_CALORIE_TOLERANCE)))} {t('kcal/day')} ({TOLERANCE_PCT}).
         </p>
       )}
+      {bloodType && <BloodTypeField value={bloodType.value} onChange={bloodType.onChange} />}
       {/* Ch.122. */}
       <ConditionsField value={value.conditions ?? []} potassiumLimitMg={value.potassiumLimitMg}
         onPotassiumLimit={(potassiumLimitMg) => set('potassiumLimitMg', potassiumLimitMg)}

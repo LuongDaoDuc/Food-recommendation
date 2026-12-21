@@ -20,6 +20,10 @@ function HealthSection() {
   const stored = useQuery({ queryKey: ['health-profile'], queryFn: profileApi.getHealth, retry: false });
   const missing = stored.error instanceof ApiError && stored.error.status === 404;
   const [form, setForm] = useState<HealthDraft>(DEFAULT_HEALTH);
+  // Ch.161: the blood type is stored with the preferences but asked here, above the conditions.
+  const profile = useQuery({ queryKey: ['profile'], queryFn: profileApi.get });
+  const [bloodType, setBloodType] = useState<string | null>(null);
+  useEffect(() => { if (profile.data) setBloodType(profile.data.bloodType ?? null); }, [profile.data]);
   useEffect(() => {
     if (stored.data) {
       const { gender, age, heightCm, weightKg, activityLevel, goal, conditions, potassiumLimitMg } = stored.data;
@@ -29,9 +33,19 @@ function HealthSection() {
   // Each action clears the other's result, so an old one is never shown next to the new one (L12).
   const preview = useMutation({ mutationFn: () => profileApi.calculate(form as HealthInput), onMutate: (): void => save.reset() });
   const save = useMutation({
-    mutationFn: () => profileApi.putHealth(form as HealthInput),
+    mutationFn: async () => {
+      const health = await profileApi.putHealth(form as HealthInput);
+      queryClient.setQueryData(['health-profile'], health);
+      const p = profile.data;
+      if (p && (p.bloodType ?? null) !== bloodType) {
+        // Only the blood type changes; unsaved edits of the preferences form stay there.
+        const { dietaryFlags, cuisines, favoriteIngredients, excludedIngredients, maxCookMinutes, displayName } = p;
+        const saved = await profileApi.put({ dietaryFlags, cuisines, favoriteIngredients, excludedIngredients, maxCookMinutes, displayName, bloodType });
+        queryClient.setQueryData(['profile'], saved);
+      }
+      return health;
+    },
     onMutate: (): void => preview.reset(),
-    onSuccess: (data) => queryClient.setQueryData(['health-profile'], data),
   });
   // Until the saved profile is known, the form would show defaults that could replace it (L17).
   if (!stored.data && !missing) {
@@ -57,7 +71,8 @@ function HealthSection() {
         <form className="profile-form" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
           {/* TDEE vs target of the values shown: the preview, or the saved profile while the form still matches it. */}
           <HealthFields value={form} onChange={(next) => { setForm(next); preview.reset(); }}
-            needs={preview.data ?? (stored.data && sameHealth(form, stored.data) ? stored.data : null)} />
+            needs={preview.data ?? (stored.data && sameHealth(form, stored.data) ? stored.data : null)}
+            bloodType={profile.data ? { value: bloodType, onChange: setBloodType } : undefined} />
           <ErrorBox error={save.error ?? preview.error} />
           <div className="row">
             {/* Not a submit button, so the browser does not check the fields by itself. */}
@@ -102,12 +117,14 @@ function PreferencesSection() {
   useEffect(() => {
     if (profile.data) {
       const { dietaryFlags, cuisines, favoriteIngredients, excludedIngredients, maxCookMinutes, bloodType } = profile.data;
-      setPrefs({ dietaryFlags, cuisines, favoriteIngredients, excludedIngredients, maxCookMinutes, bloodType: bloodType ?? null });
+      // Ch.161: once loaded, a save of the blood type above does not wipe unsaved edits here.
+      setPrefs((prev) => prev ?? { dietaryFlags, cuisines, favoriteIngredients, excludedIngredients, maxCookMinutes, bloodType: bloodType ?? null });
     }
   }, [profile.data]);
   const save = useMutation({
     // Ch.148 (round 2): the name is set on the Account page; it is sent back unchanged here.
-    mutationFn: () => profileApi.put({ ...(prefs ?? EMPTY_PREFERENCES), displayName: profile.data?.displayName ?? null }),
+    // Ch.161: the blood type is saved with the health profile; the stored one is sent back unchanged.
+    mutationFn: () => profileApi.put({ ...(prefs ?? EMPTY_PREFERENCES), bloodType: profile.data?.bloodType ?? null, displayName: profile.data?.displayName ?? null }),
     onSuccess: (data) => {
       queryClient.setQueryData(['profile'], data);
       void queryClient.invalidateQueries({ queryKey: ['recommendations'] });

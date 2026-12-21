@@ -125,7 +125,7 @@ function GuestRecommendations() {
   });
   return (
     <form onSubmit={(e) => { e.preventDefault(); mutation.mutate(); }}>
-      <PreferencesFields forPlans={false} value={prefs} onChange={(next) => change({ prefs: next })} />
+      <PreferencesFields value={prefs} onChange={(next) => change({ prefs: next })} />
       <div className="row">
         <CategorySelect value={category} onChange={(next) => change({ category: next })} />
         <Field label={t('Calories per meal (optional)')}>

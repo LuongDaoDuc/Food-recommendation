@@ -132,6 +132,18 @@ test('Free (bật sẵn): tối đa 3 sản phẩm có nhãn, lý do theo thực
   expect(n).toBeGreaterThanOrEqual(1);
   expect(n).toBeLessThanOrEqual(3);
   expect(kinds.filter((k) => k === 'supplement').length).toBeLessThanOrEqual(1);
+  // Ch.161 (user request): right under the days, before the feedback box.
+  const order = await block.evaluate((el) => {
+    const lastDay = [...document.querySelectorAll('.day-panel')].at(-1)!;
+    const feedback = document.querySelector('[data-plan-feedback]');
+    return {
+      afterDays: Boolean(lastDay.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING),
+      beforeFeedback: feedback ? Boolean(el.compareDocumentPosition(feedback) & Node.DOCUMENT_POSITION_FOLLOWING) : null,
+      nextIsDay: el.previousElementSibling?.classList.contains('day-panel') ?? false,
+    };
+  });
+  facts.set('planBlockOrder', order);
+  expect(order).toEqual({ afterDays: true, beforeFeedback: true, nextIsDay: true });
   const first = items.first();
   await expect(first.locator('.pill')).toHaveText('Sponsored');
   await expect(first).toContainText("The plan's estimate is below this need on at least one day.");

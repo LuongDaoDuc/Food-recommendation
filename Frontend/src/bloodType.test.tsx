@@ -2,17 +2,24 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BLOOD_TYPE_FOOD_NAMES, BloodTypeNote, DishBloodType } from './bloodType';
-import { compactPreferences, EMPTY_PREFERENCES, PreferencesFields } from './forms';
+import { readFileSync } from 'node:fs';
+import { BLOOD_TYPE_FOOD_NAMES, BLOOD_TYPE_LIST, bloodTypeList, BloodTypeNote, DishBloodType } from './bloodType';
+import { compactPreferences, DEFAULT_HEALTH, EMPTY_PREFERENCES, HealthFields, PreferencesFields } from './forms';
 import { setLang } from './i18n';
 import { VI } from './locales/vi';
 import { citedSources } from './methods';
 
 afterEach(() => { cleanup(); setLang('en'); });
 
-function Form({ onValue, forPlans }: { onValue: (p: typeof EMPTY_PREFERENCES) => void; forPlans?: boolean }) {
-  const [value, setValue] = useState(EMPTY_PREFERENCES);
-  return <PreferencesFields value={value} forPlans={forPlans} onChange={(next) => { setValue(next); onValue(next); }} />;
+/** Ch.161: asked with the health details, above the conditions. */
+function Form({ onValue }: { onValue: (p: string | null) => void }) {
+  const [value, setValue] = useState<string | null>(null);
+  return (
+    <MemoryRouter>
+      <HealthFields value={DEFAULT_HEALTH} onChange={() => {}}
+        bloodType={{ value, onChange: (next) => { setValue(next); onValue(next); } }} />
+    </MemoryRouter>
+  );
 }
 
 describe('Blood type food list (ch.122)', () => {
@@ -26,7 +33,7 @@ describe('Blood type food list (ch.122)', () => {
 
   it('sends the chosen type and can be switched off again', () => {
     const seen: Array<string | null> = [];
-    render(<Form onValue={(p) => seen.push(p.bloodType)} />);
+    render(<Form onValue={(p) => seen.push(p)} />);
     const select = screen.getByLabelText('Prefer foods by blood type (optional)');
     fireEvent.change(select, { target: { value: 'AB' } });
     fireEvent.change(select, { target: { value: '' } });
@@ -34,9 +41,34 @@ describe('Blood type food list (ch.122)', () => {
     expect(compactPreferences({ ...EMPTY_PREFERENCES, bloodType: 'O' })).toEqual({ bloodType: 'O' });
   });
 
-  it('is left out of the recommendations form, which does not use it', () => {
-    render(<Form onValue={() => {}} forPlans={false} />);
+  it('is not among the food preferences, and comes before the health conditions', () => {
+    render(<PreferencesFields value={EMPTY_PREFERENCES} onChange={() => {}} />);
     expect(screen.queryByLabelText('Prefer foods by blood type (optional)')).toBeNull();
+    cleanup();
+    const { container } = render(<Form onValue={() => {}} />);
+    const blood = container.querySelector('[data-blood-type-field]')!;
+    const conditions = container.querySelector('[data-conditions-field]')!;
+    expect(blood.compareDocumentPosition(conditions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows what the list of the chosen type prefers and limits', () => {
+    const { container } = render(<Form onValue={() => {}} />);
+    expect(container.querySelector('[data-blood-type-list]')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Prefer foods by blood type (optional)'), { target: { value: 'O' } });
+    const list = container.querySelector('[data-blood-type-list]')!.textContent!;
+    expect(list).toContain('Preferred for type O:');
+    expect(list).toContain('Limited for type O:');
+    expect(list).toContain('plans never prefer processed meat');
+    expect(bloodTypeList('A').recommended).toContain('Tofu');
+    expect(bloodTypeList('A').avoid).toContain('Beef');
+    expect(bloodTypeList('O').recommended).not.toContain('Hot dogs');
+  });
+
+  it('has the same marks as the Backend list', () => {
+    const backend = readFileSync('../Backend/src/meal-plans/blood-type-foods.ts', 'utf8');
+    const rows = [...backend.matchAll(/(\{ \.\.\.)?food\('([^']+)', '[^']+', '([-+/]{4})'/g)]
+      .map(([, processed, food, marks]) => (processed ? [food, marks, true] : [food, marks]));
+    expect(BLOOD_TYPE_LIST).toEqual(rows);
   });
 
   it('names the listed foods of a dish, and nothing for a dish without any', () => {

@@ -1141,6 +1141,13 @@ export const VI: Record<string, string> = {
   "To avoid (type {type}): {foods}": "Nên tránh (nhóm {type}): {foods}",
   "This plan prefers foods on the blood type {type} list where your targets allow it, so it can still contain foods the list says to avoid.": "Thực đơn này ưu tiên thực phẩm trong danh sách nhóm máu {type} khi chỉ tiêu của bạn cho phép, nên vẫn có thể có món mà danh sách khuyên tránh.",
   "About the blood type list": "Về danh sách theo nhóm máu",
+  // Ch.161: the list of the chosen type, under the choice.
+  "Preferred for type {type}:": "Nên ăn với nhóm máu {type}:",
+  "Limited for type {type}:": "Nên hạn chế với nhóm máu {type}:",
+  "The list also recommends {foods} for this type; plans never prefer processed meat.": "Danh sách còn khuyên ăn {foods} với nhóm máu này; thực đơn không bao giờ ưu tiên thịt chế biến sẵn.",
+  "Foods not named here are neutral on the list. A plan prefers dishes with more foods to eat and fewer to limit only when your targets allow it.": "Thực phẩm không có tên ở đây là trung tính trong danh sách. Thực đơn chỉ ưu tiên món có nhiều thực phẩm nên ăn và ít thực phẩm nên hạn chế khi chỉ tiêu của bạn cho phép.",
+  "Source:": "Nguồn:",
+  "Wang et al. 2014, Appendix S1": "Wang và cộng sự 2014, Phụ lục S1",
   "Foods by blood type (optional)": "Thực phẩm theo nhóm máu (không bắt buộc)",
   "Points of a dish = recommended foods − foods to avoid on the list of the chosen blood type": "Điểm của món = số thực phẩm nên ăn − số thực phẩm nên tránh trong danh sách của nhóm máu đã chọn",
   "This is off unless you choose a blood type. The list of foods comes from the appendix of a study (Wang 2014), which took it from the “blood type diet” books.": "Tính năng này tắt cho đến khi bạn chọn nhóm máu. Danh sách thực phẩm lấy từ phụ lục của một nghiên cứu (Wang 2014), vốn dựa trên sách về “chế độ ăn theo nhóm máu”.",
@@ -2045,7 +2052,7 @@ export const VI: Record<string, string> = {
   "Premium is bought from the Account page through VNPay; this version uses the VNPay test environment, so no real money is taken.": "Premium được mua ở trang Tài khoản qua VNPay; phiên bản này dùng môi trường thử nghiệm của VNPay nên không mất tiền thật.",
   // Ch.138 (U10, A7): sponsored products
   "Sponsored products": "Sản phẩm được tài trợ",
-  "The system matches products to each meal plan by fixed rules after the allergy, health-condition and upper-limit checks; administrators never choose a product for a person, and what a sponsor pays never changes the order. Free accounts see them only when turned on; Premium only on the Offers page.": "Hệ thống tự ghép sản phẩm với từng thực đơn theo quy tắc cố định, sau bước kiểm tra dị ứng, bệnh nền và giới hạn trên; Admin không chọn sản phẩm cho từng người, và số tiền nhà tài trợ trả không đổi thứ tự. Tài khoản Free chỉ thấy khi tự bật; Premium chỉ thấy ở trang Ưu đãi.",
+  "The system matches products to each meal plan by fixed rules after the allergy, health-condition and upper-limit checks; administrators never choose a product for a person, and what a sponsor pays never changes the order. Free accounts see them under meal plans unless they turn them off; Premium only on the Offers page.": "Hệ thống tự ghép sản phẩm với từng thực đơn theo quy tắc cố định, sau bước kiểm tra dị ứng, bệnh nền và giới hạn trên; Admin không chọn sản phẩm cho từng người, và số tiền nhà tài trợ trả không đổi thứ tự. Tài khoản Free thấy dưới thực đơn trừ khi tự tắt; Premium chỉ thấy ở trang Ưu đãi.",
   "Views and clicks": "Lượt hiện và lượt bấm",
   "{views} views, {clicks} clicks, estimated commission {amount}.": "{views} lượt hiện, {clicks} lượt bấm, hoa hồng ước tính {amount}.",
   "From {from} to {to}. Counts only: nothing links them to a person. The commission is clicks times the rate of the campaign; no money moves.": "Từ {from} đến {to}. Chỉ là số đếm, không gắn với người nào. Hoa hồng = số lượt bấm × mức của chiến dịch; không có tiền thật chuyển đi.",

@@ -1444,6 +1444,10 @@ nav.subnav a.active { color: inherit; font-weight: 600; border-bottom-color: cur
 .sample-tag { display: inline-block; margin-left: 8px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 3px;
   font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .sponsored-price { display: block; }
+/* Ch.161: right under the days of a plan; side by side on wide screens so it stays short. */
+.sponsored-block { margin: 16px 0 24px; }
+@media (min-width: 900px) { .sponsored-block .report-list { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); } }
+.blood-type-list { margin-top: 8px; }
 .fiber-sugar .advice { color: var(--text-2); }
 .audit-fold summary { cursor: pointer; list-style-position: inside; }
 .audit-fold summary h2 { display: inline; margin: 0; }

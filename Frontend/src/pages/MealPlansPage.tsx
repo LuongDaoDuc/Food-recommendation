@@ -138,7 +138,8 @@ function CreatePlanForm() {
       </div>
       {isGuest ? (
         <>
-          <HealthFields value={health} needs={live.state === 'ready' ? live.metrics : null} onChange={(next) => {
+          <HealthFields value={health} needs={live.state === 'ready' ? live.metrics : null}
+            bloodType={{ value: prefs.bloodType, onChange: (bloodType) => setPrefs({ ...prefs, bloodType }) }} onChange={(next) => {
             setHealth(next);
             create.reset(); // an error about the earlier details no longer applies
           }} />
@@ -1477,13 +1478,14 @@ function PlanDetail({ id }: { id: string }) {
           {tabs && <DayPager days={p.dayPlans} index={i} onSelect={setSelectedDay} />}
         </div>
       ))}
+      {/* Ch.138: Free accounts that turned it on; the Backend answers "premium"/"off" otherwise and nothing is drawn.
+          Ch.161 (user request): right under the days, before the downloads and the feedback, so it is seen. */}
+      {role === 'user' && <SponsoredPlanBlock planId={p.id} />}
       {/* Ch.147: the downloads after the days, so the plan itself starts on the first screen.
           Ch.150 (U20): the read-only link is for accounts only (a Guest's plans stay with the Guest). */}
       <PlanExport plan={p}>{role === 'user' && <PlanShareBox planId={p.id} />}</PlanExport>
       {/* Ch.134: after the days, once the plan has been looked at. */}
       {isAccount && <PlanFeedbackBox planId={p.id} />}
-      {/* Ch.138: Free accounts that turned it on; the Backend answers "premium"/"off" otherwise and nothing is drawn. */}
-      {role === 'user' && <SponsoredPlanBlock planId={p.id} />}
       {/* Limits stay visible on every plan (principle 2), after the plan itself and without alarm colours. */}
       <AboutPlan plan={p} lead={<PlanConditions conditions={p.healthConditions ?? []} />}>
         {isAccount && <RatingsNote strategy={p.strategy} />}

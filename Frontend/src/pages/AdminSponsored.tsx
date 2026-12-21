@@ -606,6 +606,16 @@ const campaignTexts = (c?: AdminCampaign): Texts => ({
   couponPercent: c?.couponPercent?.toString() ?? '', yearCouponCode: c?.yearCouponCode ?? '', yearCouponText: c?.yearCouponText ?? '',
   yearCouponPercent: c?.yearCouponPercent?.toString() ?? '',
 });
+/** Ch.165: a plain "20% off" (or an empty text) follows the percentage; a text the administrator wrote stays. */
+function followPercent(before: Texts, after: Texts): Texts {
+  const next = { ...after };
+  for (const [percent, text] of [['couponPercent', 'couponText'], ['yearCouponPercent', 'yearCouponText']]) {
+    if (after[percent] !== before[percent] && after[percent] && /^(\d+ ?% off)?$/i.test(after[text].trim())) {
+      next[text] = `${after[percent]}% off`;
+    }
+  }
+  return next;
+}
 /** The API takes percentages as numbers; an emptied one is null. */
 function campaignInput(texts: Texts): CampaignAdvert {
   const { couponPercent, yearCouponPercent, ...rest } = texts;
@@ -650,7 +660,8 @@ function CampaignRow({ campaign }: { campaign: AdminCampaign }) {
             fields={(
               <>
                 <label className="wide">{t('Name')}<input required minLength={2} maxLength={80} value={values.name} onChange={(e) => setValues({ ...values, name: e.target.value })} /></label>
-                <TextFields specs={translated(CAMPAIGN_ADVERT)} values={values} onChange={setValues} />
+                <TextFields specs={translated(CAMPAIGN_ADVERT)} values={values} onChange={(next) => setValues(followPercent(values, next))} />
+                <p className="muted small wide">{t('The Offers page, the price cards and the Account page use the new percentage the next time they load.')}</p>
               </>
             )} />
           {campaign.state !== 'disabled' && campaign.state !== 'ended' && (
@@ -719,7 +730,7 @@ function CampaignForm({ onDone }: { onDone: () => void }) {
         )}
         <fieldset className="wide">
           <legend>{t('Advert')}</legend>
-          <div className="sp-form inner"><TextFields specs={translated(CAMPAIGN_ADVERT)} values={texts} onChange={setTexts} /></div>
+          <div className="sp-form inner"><TextFields specs={translated(CAMPAIGN_ADVERT)} values={texts} onChange={(next) => setTexts(followPercent(texts, next))} /></div>
           <p className="muted small">{t('The coupon is valid from the first to the last day of the campaign; its code and text go together.')}</p>
           <p className="muted small">{t('The 12-month code needs its text and a higher percentage than the ordinary coupon. Coupons never change which products are shown or their order.')}</p>
         </fieldset>

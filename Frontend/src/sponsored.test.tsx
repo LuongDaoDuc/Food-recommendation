@@ -271,4 +271,28 @@ describe('chapter 142: the advert, pictures, contact and coupon', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Edit' }));
     await waitFor(() => expect(admin.updateProduct).toHaveBeenCalledWith('p1', { description: 'New text', priceVnd: null, reason: 'sponsor asked' }));
   });
+  it('ch.165: an administrator changes the percentages; a plain "20% off" follows, a text of their own stays', async () => {
+    adminData();
+    const campaign = {
+      id: 'c1', sponsorId: 's1', sponsorName: 'Sample Dairy Co.', name: 'Dairy', startsOn: '2026-12-01', endsOn: '2027-12-31', clickRateVnd: 1000,
+      productIds: ['p1'], disabledAt: null, state: 'running', imageId: null, headline: null, body: null,
+      couponCode: 'M5', couponText: 'Buy one, save 5%', couponPercent: 5, yearCouponCode: 'Y20', yearCouponText: '20% off', yearCouponPercent: 20,
+    };
+    admin.campaigns.mockResolvedValue({ items: [campaign] });
+    admin.updateCampaign.mockResolvedValue({ items: [campaign] });
+    renderWith(<AdminSponsoredPage />);
+    const card = await waitFor(() => {
+      const el = document.querySelector('[data-campaign="c1"]') as HTMLElement;
+      expect(el).toBeTruthy();
+      return el;
+    });
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    fireEvent.change(within(card).getByLabelText('Percent off with this coupon'), { target: { value: '10' } });
+    fireEvent.change(within(card).getByLabelText('Percent off with the deeper code'), { target: { value: '25' } });
+    fireEvent.change(within(card).getByLabelText('Reason for the audit log'), { target: { value: 'new deal' } });
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    await waitFor(() => expect(admin.updateCampaign).toHaveBeenCalledWith('c1', {
+      couponPercent: 10, yearCouponPercent: 25, yearCouponText: '25% off', reason: 'new deal',
+    }));
+  });
 });

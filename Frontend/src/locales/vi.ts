@@ -2246,6 +2246,7 @@ export const VI: Record<string, string> = {
   "{amount} with the code (-{percent}%)": "{amount} khi dùng mã (-{percent}%)",
   "12-month plan": "Gói 12 tháng",
   "The 12-month plan has a deeper coupon for {n} of these products.": "Gói 12 tháng có mã giảm sâu hơn cho {n} sản phẩm ở đây.",
+  "The Offers page, the price cards and the Account page use the new percentage the next time they load.": "Trang Ưu đãi, thẻ giá và trang Tài khoản dùng phần trăm mới từ lần tải trang tiếp theo.",
   "Percent off with this coupon": "Phần trăm giảm của mã này",
   "Deeper code for the 12-month plan (optional)": "Mã giảm sâu cho gói 12 tháng (không bắt buộc)",
   "What the deeper code gives": "Ưu đãi của mã giảm sâu",

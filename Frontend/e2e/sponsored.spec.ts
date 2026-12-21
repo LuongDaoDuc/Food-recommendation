@@ -302,11 +302,11 @@ test('quản trị viên: lượt xem/bấm, thêm nhà tài trợ, sản phẩm
   await campaignForm.getByLabel('Name', { exact: true }).fill(CAMPAIGN);
   await campaignForm.getByLabel('Headline (shown to people)').fill('Playwright headline');
   await campaignForm.getByLabel('Coupon code (optional)').fill('PW10');
-  await campaignForm.getByLabel('What the coupon gives').fill('10 % off');
+  await campaignForm.getByLabel('What the coupon gives').fill('10% off');
   await campaignForm.getByLabel('Percent off with this coupon').fill('10');
   // Ch.164: not deeper is refused, then corrected.
   await campaignForm.getByLabel('Deeper code for the 12-month plan (optional)').fill('PWYEAR30');
-  await campaignForm.getByLabel('What the deeper code gives').fill('30 % off');
+  await campaignForm.getByLabel('What the deeper code gives').fill('30% off');
   await campaignForm.getByLabel('Percent off with the deeper code').fill('10');
   await campaignForm.getByLabel('First day').fill(today);
   await campaignForm.getByLabel('Last day').fill('2027-12-31');
@@ -320,9 +320,20 @@ test('quản trị viên: lượt xem/bấm, thêm nhà tài trợ, sản phẩm
   await campaignForm.getByRole('button', { name: 'Add campaign' }).click();
   asked.push(await stepUpIfAsked(admin, campaignRow));
   await expect(campaignRow).toContainText('1 products');
-  await expect(campaignRow.locator('[data-coupon]')).toHaveText('Coupon PW10: 10 % off');
-  await expect(campaignRow.locator('[data-year-coupon]')).toHaveText('12-month plan only, PWYEAR30: 30 % off');
+  await expect(campaignRow.locator('[data-coupon]')).toHaveText('Coupon PW10: 10% off');
+  await expect(campaignRow.locator('[data-year-coupon]')).toHaveText('12-month plan only, PWYEAR30: 30% off');
   facts.set('campaignState', (await campaignRow.locator('.pill').textContent())?.trim());
+
+  // Ch.165: an administrator changes the percentage; the plain text of the coupon follows.
+  await campaignRow.getByRole('button', { name: 'Edit' }).click();
+  await campaignRow.getByLabel('Percent off with the deeper code').fill('40');
+  await expect(campaignRow.getByLabel('What the deeper code gives')).toHaveValue('40% off');
+  await campaignRow.getByLabel('Reason for the audit log').fill('Playwright sponsored run');
+  await campaignRow.getByRole('button', { name: 'Edit' }).click();
+  const edited = campaignRow.locator('[data-year-coupon]', { hasText: 'PWYEAR30: 40% off' });
+  asked.push(await stepUpIfAsked(admin, edited));
+  await expect(edited).toBeVisible();
+  facts.set('percentEdited', (await edited.textContent())?.trim());
 
   await campaignRow.getByRole('button', { name: 'Stop campaign' }).click();
   await campaignRow.getByLabel('Reason for the audit log').fill('Playwright sponsored run');

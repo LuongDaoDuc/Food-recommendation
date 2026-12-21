@@ -11,6 +11,14 @@ describe('errorText (UI text by code)', () => {
     expect(errorText(api(503, 'ml_loading', 'Service Unavailable'))).toBe(ERROR_TEXT.ml_loading);
   });
 
+  it('ch.166: plan_too_long says what the next plan gives, for Free and for Premium by the month', () => {
+    expect(errorText(api(403, 'plan_too_long', 'x', { maxDays: 7, premiumMaxDays: 14, yearMaxDays: 28 })))
+      .toBe('Free meal plans can have at most 7 days. Premium plans can have up to 14, or 28 with the 12-month plan.');
+    expect(errorText(api(403, 'plan_too_long', 'x', { maxDays: 14, premiumMaxDays: 14, yearMaxDays: 28 })))
+      .toBe('Your Premium plan makes meal plans of up to 14 days. With the 12-month plan they can have up to 28.');
+    expect(errorText(api(403, 'plan_too_long'))).toBe(ERROR_TEXT.plan_too_long);
+  });
+
   it('falls back to a text by status for an unknown code', () => {
     const text = errorText(api(409, 'some_new_code', 'Something in English'));
     expect(text).toBe(ERROR_TEXT.conflict);

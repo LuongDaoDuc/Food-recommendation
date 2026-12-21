@@ -37,7 +37,7 @@ import { RatingsService } from '../recipes/ratings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import {
-  FREE_MAX_PLAN_DAYS, FREE_PLANS_AVOIDED, PREMIUM_MAX_PLAN_DAYS, PREMIUM_PLANS_AVOIDED,
+  FREE_MAX_PLAN_DAYS, FREE_PLANS_AVOIDED, PREMIUM_MAX_PLAN_DAYS, PREMIUM_PLANS_AVOIDED, YEAR_MAX_PLAN_DAYS,
 } from '../subscriptions/subscriptions';
 import { HealthCondition, refusesPlans, withConditionExclusions } from '../nutrition/health-conditions';
 import { BloodType, bloodTypeMatch, bloodTypePoints } from './blood-type-foods';
@@ -540,17 +540,10 @@ export class MealPlansService {
         });
       }
     }
-    // Ch.145: Free plans up to 7 days, Premium up to 14; the default stays 7 days.
+    // Ch.145: Free plans up to 7 days, Premium up to 14 (ch.166: 28 on the 12-month plan); the default stays 7 days.
     const premium = await this.isPremium(principal);
-    const maxDays = principal.kind === 'guest' ? GUEST_MAX_PLAN_DAYS : premium ? PREMIUM_MAX_PLAN_DAYS : FREE_MAX_PLAN_DAYS;
-    const days = input.days ?? Math.min(maxDays, FREE_MAX_PLAN_DAYS);
-    if (days > maxDays) {
-      throw new ForbiddenException({
-        code: 'plan_too_long',
-        message: `Free meal plans have at most ${maxDays} days; Premium plans up to ${PREMIUM_MAX_PLAN_DAYS}.`,
-        details: { maxDays, premiumMaxDays: PREMIUM_MAX_PLAN_DAYS },
-      });
-    }
+    const days = input.days ?? (principal.kind === 'guest' ? GUEST_MAX_PLAN_DAYS : FREE_MAX_PLAN_DAYS);
+    await this.checkPlanLength(principal, days);
     const mealsPerDay = input.mealsPerDay ?? 3;
     const { filters, bloodType, conditions, history, metrics, goal } = await this.planContext(principal, input);
     const preferred = await this.preferredRecipes(history);
@@ -674,6 +667,20 @@ export class MealPlansService {
   private storedSides(basis: PlanBasis, days: StoredSideFoods['days']): StoredSideFoods | null {
     if (basis.sideFoods.length === 0) return null;
     return { version: 1, share: SIDE_FOOD_SHARE, goals: basis.goals ?? null, upperLimits: basis.upperLimits, days };
+  }
+
+  /** Refuses a plan longer than the account's tier allows (ch.145, ch.166). Guests are checked in createPlan. */
+  private async checkPlanLength(principal: Principal, days: number): Promise<void> {
+    // Every account may make plans this long, so nothing has to be looked up.
+    if (principal.kind !== 'user' || days <= FREE_MAX_PLAN_DAYS) return;
+    const maxDays = this.subscriptions ? await this.subscriptions.maxPlanDays(principal.userId) : FREE_MAX_PLAN_DAYS;
+    if (days <= maxDays) return;
+    throw new ForbiddenException({
+      code: 'plan_too_long',
+      message: `Your meal plans have at most ${maxDays} days; Premium plans up to ${PREMIUM_MAX_PLAN_DAYS}, `
+        + `with the 12-month plan up to ${YEAR_MAX_PLAN_DAYS}.`,
+      details: { maxDays, premiumMaxDays: PREMIUM_MAX_PLAN_DAYS, yearMaxDays: YEAR_MAX_PLAN_DAYS },
+    });
   }
 
   /** Whether the caller is an account with Premium in force (ch.145); false for guests. */
@@ -1321,15 +1328,7 @@ export class MealPlansService {
     const old = await this.findOwned(principal, planId);
     // Ch.158: a plan made again is a new plan, so it keeps to the length of the tier now (a 14-day plan from a
     // Premium period cannot be made again on Free). Refused before anything is made; the plan is given back.
-    const premium = await this.isPremium(principal);
-    const maxDays = premium ? PREMIUM_MAX_PLAN_DAYS : FREE_MAX_PLAN_DAYS;
-    if (old.days > maxDays) {
-      throw new ForbiddenException({
-        code: 'plan_too_long',
-        message: `Free meal plans have at most ${maxDays} days; Premium plans up to ${PREMIUM_MAX_PLAN_DAYS}.`,
-        details: { maxDays, premiumMaxDays: PREMIUM_MAX_PLAN_DAYS },
-      });
-    }
+    await this.checkPlanLength(principal, old.days);
     const { filters, bloodType, conditions, history, metrics, goal } = await this.planContext(principal, {});
     const [known, preferred] = await Promise.all([this.knownDishes(old), this.preferredRecipes(history)]);
     const allowed = new Set(await this.passingRestrictions([...known.keys()], filters));

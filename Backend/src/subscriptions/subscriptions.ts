@@ -14,9 +14,12 @@ export const FREE_MONTHLY_PLANS = 4;
  *   - days of one plan: Free 7 (as before), Premium 14 (held-out check premium_plan_check_ch145.json);
  *   - a new plan avoids the dishes of the latest plans: Free 2 (ch.107), Premium 5.
  * Guests keep 3 days (GUEST_MAX_PLAN_DAYS) and no avoiding.
+ * Ch.166 (user request 2026-12-21): the 12-month plan makes plans of up to 28 days (four weeks), for accounts
+ * SubscriptionsService.hasYearPlan accepts; held-out check year_plan_check_ch166*.json.
  */
 export const FREE_MAX_PLAN_DAYS = 7;
 export const PREMIUM_MAX_PLAN_DAYS = 14;
+export const YEAR_MAX_PLAN_DAYS = 28;
 export const FREE_PLANS_AVOIDED = 2;
 export const PREMIUM_PLANS_AVOIDED = 5;
 

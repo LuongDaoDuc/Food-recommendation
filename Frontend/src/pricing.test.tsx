@@ -14,11 +14,11 @@ vi.mock('./api/endpoints', async (importOriginal) => ({
 import { PriceCards, yearFreeMonths, yearSaving } from './pricing';
 
 const PLANS: PlansOverview = {
-  freeMonthlyPlans: 4, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, freePlansAvoided: 2, premiumPlansAvoided: 5, paymentsOpen: true,
+  freeMonthlyPlans: 4, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, yearMaxPlanDays: 28, freePlansAvoided: 2, premiumPlansAvoided: 5, paymentsOpen: true,
   plans: [{ code: 'premium_month', months: 1, priceVnd: 49000 }, { code: 'premium_year', months: 12, priceVnd: 490000 }],
 };
 const sub = (tier: 'free' | 'premium'): MySubscription => ({
-  ...PLANS, tier, current: null, usedThisMonth: 3, remaining: tier === 'free' ? 1 : null, resetsOn: '2027-01-01',
+  ...PLANS, tier, maxPlanDays: tier === 'free' ? 7 : 14, current: null, usedThisMonth: 3, remaining: tier === 'free' ? 1 : null, resetsOn: '2027-01-01',
   history: tier === 'premium' ? [{
     id: 'p', planCode: 'premium_month', priceVnd: 49000, startsAt: '2026-12-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z',
     cancelledAt: null, refundedAt: null,
@@ -101,7 +101,7 @@ describe('Plans and prices (ch.140)', () => {
   });
 
   it('ch.145: the Premium card lists its perks with numbers from the API', () => {
-    show({ ...PLANS, freeMonthlyPlans: 3, freeMaxPlanDays: 6, premiumMaxPlanDays: 12, premiumPlansAvoided: 4 });
+    show({ ...PLANS, freeMonthlyPlans: 3, freeMaxPlanDays: 6, premiumMaxPlanDays: 12, yearMaxPlanDays: 21, premiumPlansAvoided: 4 });
     expect(card('free').textContent).toContain('3 meal plans a month, up to 6 days each');
     const premium = card('premium_month').textContent ?? '';
     expect(premium).toContain('Up to 12 days, no monthly limit');
@@ -109,5 +109,8 @@ describe('Plans and prices (ch.140)', () => {
     expect(premium).toContain('An Offers page with coupons from sponsors');
     expect(premium).toContain('Your questions to support are answered first');
     expect(premium).not.toContain('14');
+    // Ch.166: long meal plans are on the 12-month card only.
+    expect(card('premium_year').textContent).toContain('Long meal plans: up to 21 days (3 weeks) in one plan, not 12');
+    expect(premium).not.toContain('Long meal plans');
   });
 });

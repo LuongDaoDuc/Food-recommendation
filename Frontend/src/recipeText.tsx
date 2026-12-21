@@ -7,7 +7,7 @@
  * from the English text, or are the recalculated amounts of amounts.ts; the translator never writes them.
  * Ingredient lines also show the English line, because allergies are checked against it.
  */
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { ReactNode } from 'react';
 import { RecipeTranslation, recipeApi } from './api/endpoints';
 import { scaledAmount } from './amounts';
@@ -81,20 +81,28 @@ export function useRecipeText(id: number, enabled = true): RecipeText {
 }
 
 /** Dish names of a meal plan; dishes not translated yet are asked for again. */
+/** As MAX_TRANSLATION_IDS of the Backend. */
+const MAX_NAMES = 60;
+
 export function useRecipeNames(ids: number[]): (id: number, en: string) => string | null {
   const vi = useLang() === 'vi';
-  const unique = [...new Set(ids)].sort((a, b) => a - b).slice(0, 60);
-  const query = useQuery({
-    queryKey: ['recipe-vi-names', unique.join(',')],
-    queryFn: () => recipeApi.translations(unique),
-    enabled: vi && unique.length > 0,
-    staleTime: Infinity,
-    retry: false,
-    refetchInterval: (q) => (q.state.data?.items.some((i) => i.status === 'pending')
-      && q.state.dataUpdateCount < POLL_TRIES ? POLL_MS : false),
+  const unique = [...new Set(ids)].sort((a, b) => a - b);
+  // Ch.166: one request takes MAX_NAMES ids; a long meal plan has more dishes (before, the rest stayed English).
+  const parts = Array.from({ length: Math.ceil(unique.length / MAX_NAMES) }, (_, i) => unique.slice(i * MAX_NAMES, (i + 1) * MAX_NAMES));
+  const queries = useQueries({
+    queries: parts.map((part) => ({
+      queryKey: ['recipe-vi-names', part.join(',')],
+      queryFn: () => recipeApi.translations(part),
+      enabled: vi,
+      staleTime: Infinity,
+      retry: false,
+      refetchInterval: (q: { state: { data?: { items: RecipeTranslation[] }; dataUpdateCount: number } }) => (
+        q.state.data?.items.some((i) => i.status === 'pending') && q.state.dataUpdateCount < POLL_TRIES ? POLL_MS : false),
+    })),
   });
-  if (!vi || !query.data) return () => null;
-  const byId = new Map(query.data.items.map((item) => [item.id, recipeText(item)]));
+  const items = queries.flatMap((query) => query.data?.items ?? []);
+  if (!vi || items.length === 0) return () => null;
+  const byId = new Map(items.map((item) => [item.id, recipeText(item)]));
   return (id, en) => byId.get(id)?.text(en) ?? null;
 }
 

@@ -168,6 +168,8 @@ const feedbackRows = new Map<string, Row>();
 /** Ch.136: meal plans per "user:month", and accounts with Premium in force. */
 const planUsage = new Map<string, number>();
 const premiumUsers = new Set<string>();
+/** Ch.166: of these, the ones with the 12-month plan. */
+const yearUsers = new Set<string>();
 const prismaMock = {
   /** Stands in for the conditional upsert of SubscriptionsService.reservePlan (one statement, so atomic here too). */
   $queryRaw: jest.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {
@@ -200,10 +202,10 @@ const prismaMock = {
     return used > 0 ? 1 : 0;
   }),
   subscription: {
-    count: jest.fn(async ({ where }: Row) => (premiumUsers.has(where.userId) ? 1 : 0)),
+    count: jest.fn(async ({ where }: Row) => ((where.planCode === 'premium_year' ? yearUsers : premiumUsers).has(where.userId) ? 1 : 0)),
     findFirst: jest.fn(async () => null),
     findMany: jest.fn(async ({ where }: Row) => (premiumUsers.has(where.userId) ? [{
-      id: randomUUID(), userId: where.userId, planCode: 'premium_month', priceVnd: 49000,
+      id: randomUUID(), userId: where.userId, planCode: yearUsers.has(where.userId) ? 'premium_year' : 'premium_month', priceVnd: 49000,
       startsAt: new Date(Date.now() - 86_400_000), endsAt: new Date(Date.now() + 86_400_000), cancelledAt: null, refundedAt: null,
     }] : [])),
   },
@@ -2472,7 +2474,7 @@ describe('Menu recommendation API (e2e)', () => {
       await saveHealth(user);
       const plans = await http().get('/api/v1/service-plans').expect(200);
       expect(plans.body).toMatchObject({
-        freeMonthlyPlans: 4, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, freePlansAvoided: 2, premiumPlansAvoided: 5,
+        freeMonthlyPlans: 4, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, yearMaxPlanDays: 28, freePlansAvoided: 2, premiumPlansAvoided: 5,
         paymentsOpen: false,
       });
       const first = await makePlan(user, { days: 1 });
@@ -2515,7 +2517,7 @@ describe('Menu recommendation API (e2e)', () => {
       const user = randomUUID();
       await saveHealth(user);
       const tooLong = await http().post('/api/v1/meal-plans').set(auth(user)).send({ days: 8 }).expect(403);
-      expect(tooLong.body.error).toMatchObject({ code: 'plan_too_long', details: { maxDays: 7, premiumMaxDays: 14 } });
+      expect(tooLong.body.error).toMatchObject({ code: 'plan_too_long', details: { maxDays: 7, premiumMaxDays: 14, yearMaxDays: 28 } });
       // Refused before the plan is counted.
       expect((await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body.usedThisMonth).toBe(0);
       const free = await makePlan(user, { days: 1 });
@@ -2525,7 +2527,7 @@ describe('Menu recommendation API (e2e)', () => {
         .filter((args: Row) => args.where?.userId === user && args.select?.items).at(-1)?.take;
       expect(avoided()).toBe(2);
       // Above the largest tier the request itself is invalid.
-      await http().post('/api/v1/meal-plans').set(auth(user)).send({ days: 15 }).expect(400);
+      await http().post('/api/v1/meal-plans').set(auth(user)).send({ days: 29 }).expect(400);
 
       premiumUsers.add(user);
       try {
@@ -2533,6 +2535,9 @@ describe('Menu recommendation API (e2e)', () => {
         expect(long.body.days).toBe(14);
         expect(long.body.dayPlans.map((d: Row) => d.dayIndex)).toEqual([...Array(14).keys()]);
         expect(avoided()).toBe(5);
+        // Ch.166: 15 to 28 days need the 12-month plan.
+        const byMonth = await http().post('/api/v1/meal-plans').set(auth(user)).send({ days: 15 }).expect(403);
+        expect(byMonth.body.error).toMatchObject({ code: 'plan_too_long', details: { maxDays: 14, yearMaxDays: 28 } });
         // The default stays 7 days.
         const plain = await http().post('/api/v1/meal-plans').set(auth(user)).send({}).expect(201);
         expect(plain.body.days).toBe(7);
@@ -2549,6 +2554,32 @@ describe('Menu recommendation API (e2e)', () => {
       const reuseRefused = await http().post(`/api/v1/meal-plans/${longPlan.id}/reuse`).set(auth(user)).send({}).expect(403);
       expect(reuseRefused.body.error).toMatchObject({ code: 'plan_too_long', details: { maxDays: 7 } });
       expect((await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body.usedThisMonth).toBe(usedBefore);
+    }, 60_000);
+
+    it('ch.166: the 12-month plan makes plans of up to 28 days; without it they stay but cannot be made again', async () => {
+      const user = randomUUID();
+      await saveHealth(user);
+      premiumUsers.add(user);
+      yearUsers.add(user);
+      let id = '';
+      try {
+        expect((await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body.maxPlanDays).toBe(28);
+        const long = await http().post('/api/v1/meal-plans').set(auth(user)).send({ days: 28 }).expect(201);
+        id = long.body.id;
+        expect(long.body.dayPlans.map((d: Row) => d.dayIndex)).toEqual([...Array(28).keys()]);
+        const names = long.body.dayPlans.flatMap((d: Row) => d.items.map((i: Row) => i.recipeId));
+        expect(new Set(names).size).toBe(names.length);
+      } finally {
+        yearUsers.delete(user);
+      }
+      try {
+        // Premium by the month now: the plan can still be read, not made again.
+        await http().get(`/api/v1/meal-plans/${id}`).set(auth(user)).expect(200);
+        const refused = await http().post(`/api/v1/meal-plans/${id}/reuse`).set(auth(user)).send({}).expect(403);
+        expect(refused.body.error).toMatchObject({ code: 'plan_too_long', details: { maxDays: 14, yearMaxDays: 28 } });
+      } finally {
+        premiumUsers.delete(user);
+      }
     }, 60_000);
 
     it('ch.136: a plan that fails is not counted', async () => {

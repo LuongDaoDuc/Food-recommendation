@@ -28,14 +28,14 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); act(() => setLang('en')); });
 
 const PRICES = [{ code: 'premium_month' as const, months: 1, priceVnd: 49000 }, { code: 'premium_year' as const, months: 12, priceVnd: 490000 }];
 const free = (used: number): MySubscription => ({
-  freeMonthlyPlans: 8, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, freePlansAvoided: 2, premiumPlansAvoided: 5, plans: PRICES, paymentsOpen: false, tier: 'free', current: null,
+  freeMonthlyPlans: 8, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, yearMaxPlanDays: 28, maxPlanDays: 7, freePlansAvoided: 2, premiumPlansAvoided: 5, plans: PRICES, paymentsOpen: false, tier: 'free', current: null,
   usedThisMonth: used, remaining: Math.max(0, 8 - used), resetsOn: '2027-01-01', history: [],
 });
 const PERIOD = {
   id: 's1', planCode: 'premium_year' as const, priceVnd: 490000, startsAt: '2026-12-01T00:00:00.000Z',
   endsAt: '2027-12-01T00:00:00.000Z', cancelledAt: null, refundedAt: null,
 };
-const premium: MySubscription = { ...free(12), tier: 'premium', remaining: null, current: PERIOD, history: [PERIOD] };
+const premium: MySubscription = { ...free(12), tier: 'premium', maxPlanDays: 28, remaining: null, current: PERIOD, history: [PERIOD] };
 
 function renderWith(node: React.ReactNode, path = '/') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

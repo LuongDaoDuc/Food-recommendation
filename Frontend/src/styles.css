@@ -771,6 +771,25 @@ ul.sources, ol.sources { margin: 0 0 8px; padding-left: 20px; font-size: var(--f
   text-align: left; background: var(--card); color: var(--text); font-weight: 400;
   border: 1px solid var(--line); border-top: 4px solid var(--line); border-radius: 0; /* ch.148: square, like the label's rules */
 }
+.week-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px; margin: 0 0 12px; max-width: 640px; }
+.week {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 48px; padding: 8px 10px; text-align: left;
+  background: var(--card); color: var(--text); font-weight: 400; border: 1px solid var(--line); border-radius: 0;
+}
+.week:hover { border-color: var(--line-hover); background: var(--card); }
+.week.selected { border-color: var(--rule); box-shadow: inset 0 -3px 0 var(--rule); }
+.week span { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+  .week-picker { gap: 6px; }
+  .week { padding: 8px 6px; }
+  .week span { font-size: var(--fs-xs); white-space: nowrap; }
+}
+/* Ch.166: the seven days of a week stay on one row. */
+@media (min-width: 900px) {
+  .day-tabs.by-week { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .day-tabs.by-week .day-tab { padding: 10px 12px; }
+  .day-tabs.by-week .day-tab-head { flex-direction: column; gap: 0; }
+}
 .day-tab:hover { border-color: var(--line-hover); background: var(--card); }
 .day-tab.selected { border-color: var(--rule); }
 .day-tab-head { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
@@ -1457,7 +1476,7 @@ nav.subnav a.active { color: inherit; font-weight: 600; border-bottom-color: cur
 /* ---------- Ch.149 (U22): print a meal plan — every day, no menu or buttons ---------- */
 .print-only { display: none; }
 @media print {
-  .topbar, .site-footer, .skip-link, .banner, .day-tabs, .day-position, .plan-glance, .plan-toolbar, .plan-take, .plan-notes-more,
+  .topbar, .site-footer, .skip-link, .banner, .week-picker, .day-tabs, .day-position, .plan-glance, .plan-toolbar, .plan-take, .plan-notes-more,
   .adjust-others, .dish-links, .dish-actions-cell, .servings-select, .sponsored-block, .plan-feedback, .plan-share, .shared-banner, .plan-tools,
   .day-micronutrients summary, button, .back { display: none !important; }
   .print-only { display: inline; }

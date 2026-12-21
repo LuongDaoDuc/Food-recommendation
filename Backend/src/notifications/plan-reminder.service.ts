@@ -8,6 +8,7 @@ import { DEFAULT_TIME_ZONE } from '../common/time-zone';
 import { PrismaService } from '../prisma/prisma.service';
 import { EmailPreferencesDto, SetEmailPreferencesDto } from './dto/email-preferences.dto';
 import { REMINDER_INTERVAL_MS, localDateAndHour, nextDay, planToRemind, reminderExpiry } from './plan-reminder';
+import { YEAR_MAX_PLAN_DAYS } from '../subscriptions/subscriptions';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 
 /**
@@ -64,7 +65,7 @@ export class PlanReminderService implements OnApplicationBootstrap, OnModuleDest
     try {
       const timeZone = this.timeZone;
       const windowStart = new Date(`${localDateAndHour(timeZone, now).date}T00:00:00.000Z`);
-      windowStart.setUTCDate(windowStart.getUTCDate() - 15);
+      windowStart.setUTCDate(windowStart.getUTCDate() - (YEAR_MAX_PLAN_DAYS + 1));
       const accounts = await this.prisma.emailPreference.findMany({
         where: { planReminder: true, user: { isActive: true, role: 'user', emailVerifiedAt: { not: null } } },
         select: {
@@ -72,7 +73,7 @@ export class PlanReminderService implements OnApplicationBootstrap, OnModuleDest
           user: {
             select: {
               id: true, emailDisplay: true, emailNormalized: true,
-              // Ch.158: every plan that could end today or cover tomorrow (14 days at most, so from 15 days back).
+              // Ch.158: every plan that could end today or cover tomorrow (ch.166: 28 days at most, so from 29 days back).
               mealPlans: {
                 where: { startDate: { gte: windowStart } },
                 orderBy: [{ startDate: 'desc' }, { id: 'desc' }],

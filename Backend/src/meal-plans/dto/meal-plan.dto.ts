@@ -11,7 +11,7 @@ import { ADJUSTABLE_SERVING_OPTIONS } from '../meal-planner';
 import { HEALTH_CONDITIONS, HealthCondition } from '../../nutrition/health-conditions';
 import { POTASSIUM_STATUSES, PotassiumStatus } from '../potassium-limit';
 import { BLOOD_TYPES, BloodType } from '../blood-type-foods';
-import { PREMIUM_MAX_PLAN_DAYS } from '../../subscriptions/subscriptions';
+import { YEAR_MAX_PLAN_DAYS } from '../../subscriptions/subscriptions';
 
 export class CreateMealPlanDto {
   @ApiPropertyOptional({
@@ -35,14 +35,14 @@ export class CreateMealPlanDto {
 
   @ApiPropertyOptional({
     minimum: 1,
-    maximum: PREMIUM_MAX_PLAN_DAYS,
-    description: 'Free accounts: 1-7, Premium: 1-14 (plan_too_long above the tier), default 7. '
+    maximum: YEAR_MAX_PLAN_DAYS,
+    description: 'Free accounts: 1-7, Premium: 1-14, 12-month plan: 1-28 (plan_too_long above the tier), default 7. '
       + 'Guests: 1-3, default 3 (guest_plan_too_long above 3).',
   })
   @IsOptional()
   @IsInt()
   @Min(1)
-  @Max(PREMIUM_MAX_PLAN_DAYS)
+  @Max(YEAR_MAX_PLAN_DAYS)
   days?: number;
 
   @ApiPropertyOptional({
@@ -277,7 +277,7 @@ export class ReplaceSideFoodDto {
   @ApiProperty({ example: 0, description: 'dayIndex of the day (0 = first day).' })
   @IsInt()
   @Min(0)
-  @Max(PREMIUM_MAX_PLAN_DAYS - 1)
+  @Max(YEAR_MAX_PLAN_DAYS - 1)
   dayIndex!: number;
 
   @ApiProperty({
@@ -880,11 +880,11 @@ export class RebuildMealPlanDto {
   @IsUUID('4', { each: true })
   keepItemIds!: string[];
 
-  @ApiPropertyOptional({ minimum: 0, maximum: PREMIUM_MAX_PLAN_DAYS - 1, description: 'Only this day; without it, the whole plan.' })
+  @ApiPropertyOptional({ minimum: 0, maximum: YEAR_MAX_PLAN_DAYS - 1, description: 'Only this day; without it, the whole plan.' })
   @IsOptional()
   @IsInt()
   @Min(0)
-  @Max(PREMIUM_MAX_PLAN_DAYS - 1)
+  @Max(YEAR_MAX_PLAN_DAYS - 1)
   dayIndex?: number;
 }
 

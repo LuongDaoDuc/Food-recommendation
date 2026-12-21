@@ -13,6 +13,8 @@
  * Days are judged as the plan page shows them (judgeDay). Needs only the ML service.
  *
  *   SEED=20270144 OUTPUT_NAME=premium_plan_check_ch145.json npx ts-node --transpile-only scripts/premium-plan-check.ts
+ * Ch.166: scenario year5 (28 days, avoiding the 5 latest; year2, year1 for comparison), CASE=plain|meals6|vegan|strict|gout|kidney,
+ * PROFILE_OFFSET + PROFILES to run a part of the profiles.
  *   PROFILE_STEP=4 takes every 4th profile (16, 4 per BMI category). PROFILES=2 limits the run (for trying the script); SCENARIOS=free,premium picks scenarios.
  */
 import { ConfigService } from '@nestjs/config';
@@ -22,6 +24,8 @@ import { MlClientService } from '../src/ml/ml-client.service';
 import { planMicronutrientGoals, previousDishes, recipeNameKey } from '../src/meal-plans/meal-planner';
 import { BuiltDay, buildDays, PlanBasis } from '../src/meal-plans/plan-builder';
 import { judgeDay, plannedItemData } from '../src/meal-plans/plan-items';
+import { sideFoodsForConditions, sideFoodTableFor } from '../src/meal-plans/condition-foods';
+import { HealthCondition, withConditionExclusions } from '../src/nutrition/health-conditions';
 import { rememberCandidates } from '../src/meal-plans/plan-rework';
 import { allowedSideFoods, sideFoodTable, sideFoodUpperLimits } from '../src/meal-plans/side-foods';
 import {
@@ -39,11 +43,30 @@ const LIMIT = Number(process.env.PROFILES ?? 64);
 const PROFILE_STEP = Number(process.env.PROFILE_STEP ?? 1);
 const CHAIN_FREE = Number(process.env.CHAIN_FREE ?? 3);
 const CHAIN_PREMIUM = Number(process.env.CHAIN_PREMIUM ?? 6);
+/** Ch.166: skips this many profiles after PROFILE_STEP, so the run can be split into parts. */
+const PROFILE_OFFSET = Number(process.env.PROFILE_OFFSET ?? 0);
+/** Ch.166: hard cases, where the dishes run out first. */
+const CASES: Record<string, { mealsPerDay: number; dietary?: string[]; excluded?: string[]; cuisines?: string[]; maxCookMinutes?: number; conditions?: HealthCondition[]; potassiumLimitMg?: number }> = {
+  plain: { mealsPerDay: 3 },
+  meals6: { mealsPerDay: 6 },
+  vegan: { mealsPerDay: 3, dietary: ['vegan'] },
+  strict: { mealsPerDay: 4, dietary: ['vegetarian', 'gluten_free'], excluded: ['nuts'], maxCookMinutes: 30 },
+  gout: { mealsPerDay: 3, conditions: ['gout', 'hypertension'] },
+  kidney: { mealsPerDay: 3, conditions: ['ckd_stage_3_5', 'ckd_limit_potassium'], potassiumLimitMg: 2500 },
+};
+const CASE = process.env.CASE ?? 'plain';
+const theCase = CASES[CASE];
+if (!theCase) throw new Error(`CASE: ${Object.keys(CASES).join(',')}`);
+const CHAIN_YEAR = Number(process.env.CHAIN_YEAR ?? 4);
 
 const ALL_SCENARIOS = {
   free: { days: 7, avoid: 2, chain: CHAIN_FREE },
   premium7: { days: 7, avoid: 5, chain: CHAIN_PREMIUM },
   premium: { days: 14, avoid: 5, chain: CHAIN_PREMIUM },
+  // Ch.166: 28-day plans of the 12-month plan; how many latest plans they avoid is what is compared.
+  year5: { days: 28, avoid: 5, chain: CHAIN_YEAR },
+  year2: { days: 28, avoid: 2, chain: CHAIN_YEAR },
+  year1: { days: 28, avoid: 1, chain: CHAIN_YEAR },
 } as const;
 type ScenarioName = keyof typeof ALL_SCENARIOS;
 const SCENARIOS = (process.env.SCENARIOS ?? 'free,premium7,premium').split(',').map((s) => s.trim()) as ScenarioName[];
@@ -79,6 +102,7 @@ function makeProfiles(): HealthInput[] {
     }
     return {
       gender, age, heightCm, weightKg, activityLevel: pick(ACTIVITY_LEVELS), goal: pick(ALLOWED_GOALS[category]),
+      conditions: theCase.conditions, potassiumLimitMg: theCase.potassiumLimitMg,
     } as HealthInput;
   }));
 }
@@ -86,20 +110,26 @@ function makeProfiles(): HealthInput[] {
 function basisOf(input: HealthInput): PlanBasis {
   const metrics = calculateHealthMetrics(input);
   const goals = planMicronutrientGoals(metrics.micronutrientTargets);
+  const conditions = theCase.conditions ?? [];
+  const filters = withConditionExclusions({
+    dietary: theCase.dietary ?? [], cuisines: [], favoriteIngredients: [], excludedIngredients: theCase.excluded ?? [],
+    maxCookMinutes: theCase.maxCookMinutes ?? null,
+  }, conditions);
   return {
     dailyCalories: metrics.targetDailyCalories,
     targets: metrics.macroTargets,
-    mealsPerDay: 3,
-    filters: { dietary: [], cuisines: [], favoriteIngredients: [], excludedIngredients: [], maxCookMinutes: null },
+    potassiumLimitMg: metrics.potassiumLimitMg,
+    mealsPerDay: theCase.mealsPerDay,
+    filters,
     history: EMPTY_HISTORY,
     preferred: new Set(),
-    conditions: [],
+    conditions,
     bloodType: null,
     sugarMaxG: metrics.macroTargets.sugarMaxG,
     goals,
     pointGoals: goals,
     upperLimits: sideFoodUpperLimits(metrics.micronutrientTargets),
-    sideFoods: allowedSideFoods({}, sideFoodTable()),
+    sideFoods: sideFoodsForConditions(allowedSideFoods(filters, sideFoodTableFor(conditions, sideFoodTable())), conditions),
     richCandidates: 100,
     mergeKnown: true,
     adjustSideAlternatives: true,
@@ -135,7 +165,7 @@ const maxSide: Record<string, number> = {};
 
 async function main() {
   const ml = new MlClientService({ get: (key: string, fallback?: unknown) => (key === 'ML_SERVICE_TIMEOUT_MS' ? 60000 : fallback) } as unknown as ConfigService);
-  const profiles = makeProfiles().filter((_, k) => k % PROFILE_STEP === 0).slice(0, LIMIT);
+  const profiles = makeProfiles().filter((_, k) => k % PROFILE_STEP === 0).slice(PROFILE_OFFSET, PROFILE_OFFSET + LIMIT);
   let done = 0;
   for (const input of profiles) {
     const basis = basisOf(input);
@@ -207,7 +237,7 @@ async function main() {
     })),
   }]));
   const out = {
-    seed: SEED, profileStep: PROFILE_STEP, profiles: profiles.length, mealsPerDay: 3, scenarios: SCENARIOS, summary, maxMs, failures,
+    seed: SEED, profileStep: PROFILE_STEP, profileOffset: PROFILE_OFFSET, profiles: profiles.length, case: CASE, ...theCase, scenarios: SCENARIOS, summary, maxMs, failures,
     note: 'Held-out profiles, no preferences or exclusions, no ratings. Each scenario starts with an empty history; '
       + 'a plan avoids the dishes of the `avoid` latest plans of its own chain (by id and normalised name, with the '
       + 'service fallbacks and target guard). '

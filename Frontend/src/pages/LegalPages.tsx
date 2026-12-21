@@ -44,7 +44,7 @@ export const TERMS: PrivacySection[] = [
     id: 'plans',
     title: 'Free and Premium',
     text: [
-      'A free account can make a number of meal plans each calendar month. Premium makes longer plans with no monthly limit, and new plans avoid the dishes of more of your latest plans. The numbers are on the Pricing page.',
+      'A free account can make a number of meal plans each calendar month. Premium makes longer plans with no monthly limit (the longest ones with the 12-month plan), and new plans avoid the dishes of more of your latest plans. The numbers are on the Pricing page.',
       'A plan counts toward the month when it is made, made again from an old plan, or rebuilt. Swapping one dish does not count, and deleting a plan does not give it back.',
       'Allergy and health-condition filters, safe upper limits and nutrient targets are the same on Free and Premium.',
     ],

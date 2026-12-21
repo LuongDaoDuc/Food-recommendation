@@ -76,7 +76,7 @@ describe('PlanReminderService (ch.151)', () => {
     await service.runOnce(AT_0830);
     const args = findMany.mock.calls[0][0] as { where: Record<string, unknown>; select: { user: { select: { mealPlans: { where: unknown } } } } };
     expect(args.where).toEqual({ planReminder: true, user: { isActive: true, role: 'user', emailVerifiedAt: { not: null } } });
-    expect(args.select.user.select.mealPlans.where).toEqual({ startDate: { gte: new Date('2026-12-06T00:00:00.000Z') } });
+    expect(args.select.user.select.mealPlans.where).toEqual({ startDate: { gte: new Date('2026-11-22T00:00:00.000Z') } });
   });
 
   it('ch.158: no reminder to a Free account that cannot make a plan in tomorrow\'s month', async () => {

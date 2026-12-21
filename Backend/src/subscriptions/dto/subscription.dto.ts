@@ -19,6 +19,7 @@ export class PlansOverviewDto {
   @ApiProperty({ description: 'Meal plans an account can make each month on Free.' }) freeMonthlyPlans!: number;
   @ApiProperty({ description: 'Most days of one meal plan on Free (ch.145).' }) freeMaxPlanDays!: number;
   @ApiProperty({ description: 'Most days of one meal plan on Premium (ch.145).' }) premiumMaxPlanDays!: number;
+  @ApiProperty({ description: 'Most days of one meal plan on the 12-month plan (ch.166).' }) yearMaxPlanDays!: number;
   @ApiProperty({ description: 'A new Free plan avoids the dishes of this many latest plans (ch.107).' }) freePlansAvoided!: number;
   @ApiProperty({ description: 'A new Premium plan avoids the dishes of this many latest plans (ch.145).' }) premiumPlansAvoided!: number;
   @ApiProperty({ nullable: true, type: Number, description: 'Highest percent off a sponsor gives the 1-month plan now; null when none (ch.164).' })
@@ -43,6 +44,7 @@ export class MySubscriptionDto extends PlansOverviewDto {
   @ApiProperty({ enum: ['free', 'premium'] }) tier!: 'free' | 'premium';
   @ApiProperty({ nullable: true, type: Number, description: 'Highest percent off for this account now; null on Free or when none (ch.164).' })
   myOfferPercent!: number | null;
+  @ApiProperty({ description: 'Most days of one new meal plan of this account now (ch.166).' }) maxPlanDays!: number;
   @ApiProperty({ type: SubscriptionDto, nullable: true, description: 'The Premium period in force now.' })
   current!: SubscriptionDto | null;
   @ApiProperty({ description: 'Meal plans made this month (APP_TIME_ZONE) while on Free; ch.158: plans made on Premium are not counted.' }) usedThisMonth!: number;

@@ -14,13 +14,17 @@ import {
   DayRank, dayPotassium, dayRank, isPerfectDay, POTASSIUM_DENSITY_STEPS, potassiumDensity, ranksBefore, withPotassiumLimit,
 } from './potassium-limit';
 import {
-  chooseSideFoods, dishCalories, reserveTargets, type SideFood, sideDayCheck, sideFoodRecipe, storeSideFoods, type StoredSideFood,
+  chooseSideFoods, dishCalories, reserveTargets, type SideFood, sideDayCheck, type SideChoiceMemo, sideFoodRecipe, storeSideFoods, type StoredSideFood,
 } from './side-foods';
 
 const MACRO_CANDIDATES_PER_SLOT = 200;
 /** Extra candidates per slot, shared by the favourite cuisines (ch.83); 7 days need at least 21 for 3 snacks a day. */
 const CUISINE_CANDIDATES = 200;
 const CUISINE_CANDIDATES_MIN = 25;
+/** Ch.166: above this many days, days that miss a target are planned again (replanMissedDays). */
+const LONG_PLAN_FROM_DAYS = 14;
+/** Each round asks for dishes no earlier round used; a round that helps no day is the last. */
+const REPLAN_ROUNDS = 4;
 /** Ask the ML service to rank candidates by macro split (Report chapter 27). */
 export const MACRO_AWARE_RETRIEVAL = true;
 
@@ -241,8 +245,8 @@ export async function buildDays(ml: CandidateSource, basis: PlanBasis, request: 
       ? fetched.then((recipes) => withoutPreviousDishes(recipes, previous))
       : fetched;
   };
-  const dayCheck = () => (withSides
-    ? sideDayCheck({ dailyCalories, targets, goals, upperLimits, foods: sideFoods, usage: request.sideUsage })
+  const dayCheck = (memo?: SideChoiceMemo) => (withSides
+    ? sideDayCheck({ dailyCalories, targets, goals, upperLimits, foods: sideFoods, usage: request.sideUsage, memo })
     : plainDayCheck(targets));
   /** `dayIndexes`: the days to make; `density`: potassium per 1,000 kcal of the dishes (ch.129); `leftOut`: dishes of the days made before. */
   const everyDay = Array.from({ length: days }, (_, i) => i);
@@ -285,13 +289,76 @@ export async function buildDays(ml: CandidateSource, basis: PlanBasis, request: 
     },
     dishTargets,
   )).days;
-  const planned = limitMg === null ? await planDays(everyDay) : await planWithinPotassium(basis, limitMg, request, planDays, dayCheck);
+  const planned = limitMg !== null
+    ? await planWithinPotassium(basis, limitMg, request, planDays, dayCheck)
+    : days > LONG_PLAN_FROM_DAYS && !request.locked
+      ? await replanMissedDays(await planDays(everyDay), planDays, dayCheck)
+      : await planDays(everyDay);
   const usage = new Map(request.sideUsage ?? []);
   return planned.map((day) => {
     const sides = chooseDaySides(basis, day, usage);
     addSideUsage(usage, sides ?? []);
     return { day, sides };
   });
+}
+
+/**
+ * Ch.166: 28 days use up the dishes of one list (200 a meal) that fit the targets together, so the last days
+ * missed some (held-out seed 20270145). The days that miss a target, side foods included, are planned again from
+ * the next dishes, without any dish used or tried so far; such a day is taken only when it meets every target.
+ * No target is changed. Plans of up to 14 days are made as before.
+ */
+export async function replanMissedDays(
+  planned: PlannedDay[],
+  planDays: (dayIndexes: readonly number[], density?: number, leftOut?: readonly number[]) => Promise<PlannedDay[]>,
+  dayCheck: (memo?: SideChoiceMemo) => KnownDayCheck,
+): Promise<PlannedDay[]> {
+  const memo: SideChoiceMemo = new WeakMap();
+  const ids = (days: readonly PlannedDay[]) => days.flatMap((day) => day.items.map((item) => item.recipe.id));
+  const missedOf = (days: readonly PlannedDay[]) => {
+    const check = dayCheck(memo);
+    return days.flatMap((day, i) => {
+      const ok = check.meets(day);
+      check.accept(day);
+      return ok ? [] : [i];
+    });
+  };
+  let best = planned;
+  const tried = new Set(ids(planned));
+  let missed = missedOf(best);
+  for (let round = 0; round < REPLAN_ROUNDS && missed.length > 0; round += 1) {
+    let made: PlannedDay[];
+    try {
+      made = await planDays(missed, undefined, [...tried]);
+    } catch (error) {
+      if (error instanceof InsufficientCandidatesError) break; // no more dishes: the days stay as they are
+      throw error;
+    }
+    ids(made).forEach((id) => tried.add(id));
+    const left = new Set(made.keys());
+    const next = [...best];
+    const check = dayCheck(memo);
+    for (let i = 0; i < next.length; i += 1) {
+      if (!check.meets(next[i])) {
+        const elsewhere = new Set(next.flatMap((day, k) => (k === i ? [] : day.items.map((item) => recipeNameKey(item.recipe.name)))));
+        for (const from of left) {
+          if (made[from].items.some((item) => elsewhere.has(recipeNameKey(item.recipe.name)))) continue;
+          const day = { ...made[from], dayIndex: next[i].dayIndex };
+          left.delete(from); // taken, or it misses a target itself: not tried for the other days
+          if (!check.meets(day)) continue;
+          next[i] = day;
+          break;
+        }
+      }
+      check.accept(next[i]);
+    }
+    // A changed day changes the side foods left for later days, so the whole plan is checked again.
+    const now = missedOf(next);
+    if (now.length >= missed.length) break;
+    best = next;
+    missed = now;
+  }
+  return best;
 }
 
 /**
@@ -309,24 +376,30 @@ async function planWithinPotassium(
   planDays: (dayIndexes: readonly number[], density?: number, leftOut?: readonly number[]) => Promise<PlannedDay[]>,
   dayCheck: () => KnownDayCheck,
 ): Promise<PlannedDay[]> {
-  const rankDays = (days: readonly PlannedDay[]): DayRank[] => {
-    const usage = new Map(request.sideUsage ?? []);
-    const check = dayCheck();
-    return days.map((day) => {
-      const dishes = day.items.map(itemAsEaten);
-      const sides = basis.sideFoods.length === 0 ? [] : chooseSideFoods({ ...sideContext(basis, dishes), usage }).sides;
-      const foods = [...dishes, ...sides.map(({ food, portions }) => sideFoodRecipe(food, portions))];
-      const calories = foods.reduce((sum, food) => sum + (food.nutrition?.calories ?? food.calories ?? 0), 0);
-      const rank = dayRank({
-        caloriesOff: Math.abs(calories - basis.dailyCalories) > DAILY_TOLERANCE * basis.dailyCalories,
-        potassium: dayPotassium(foods, limitMg),
-        meetsTargets: check.meets(day),
-        penalty: targetPenalty(foods, basis.dailyCalories, basis.targets),
-      });
-      check.accept(day);
-      addSideUsage(usage, sides.map(({ food }) => food));
-      return rank;
+  /** What the rank of a day depends on besides the day: the side foods of the days before it. */
+  const start = () => ({ usage: new Map(request.sideUsage ?? []), check: dayCheck() });
+  const rankDay = (day: PlannedDay, { usage, check }: ReturnType<typeof start>) => {
+    const dishes = day.items.map(itemAsEaten);
+    const sides = basis.sideFoods.length === 0 ? [] : chooseSideFoods({ ...sideContext(basis, dishes), usage }).sides;
+    const foods = [...dishes, ...sides.map(({ food, portions }) => sideFoodRecipe(food, portions))];
+    const calories = foods.reduce((sum, food) => sum + (food.nutrition?.calories ?? food.calories ?? 0), 0);
+    const rank = dayRank({
+      caloriesOff: Math.abs(calories - basis.dailyCalories) > DAILY_TOLERANCE * basis.dailyCalories,
+      potassium: dayPotassium(foods, limitMg),
+      meetsTargets: check.meets(day),
+      penalty: targetPenalty(foods, basis.dailyCalories, basis.targets),
     });
+    return { rank, sides };
+  };
+  const take = (day: PlannedDay, before: ReturnType<typeof start>): DayRank => {
+    const { rank, sides } = rankDay(day, before);
+    before.check.accept(day);
+    addSideUsage(before.usage, sides.map(({ food }) => food));
+    return rank;
+  };
+  const rankDays = (days: readonly PlannedDay[]): DayRank[] => {
+    const before = start();
+    return days.map((day) => take(day, before));
   };
   let best: PlannedDay[] | null = null;
   for (const step of [...POTASSIUM_DENSITY_STEPS, null]) {
@@ -353,13 +426,17 @@ async function planWithinPotassium(
     for (const i of open) {
       const elsewhere = new Set(best.flatMap((day, k) => (k === i ? [] : day.items.map((item) => recipeNameKey(item.recipe.name)))));
       let chosen: { from: number; days: PlannedDay[]; rank: DayRank } | null = null;
+      // Ch.166: every choice for day i has the same days before it, so they are ranked once and not for each choice
+      // (a 28-day plan with a potassium limit: 60 s before, 30 s now, dev); the result is the same.
+      const before = start();
+      for (const day of best.slice(0, i)) take(day, before);
       for (const from of left) {
         // Kept dishes belong to their own day.
         if (request.locked && open[from] !== i) continue;
         if (made[from].items.some((item) => elsewhere.has(recipeNameKey(item.recipe.name)))) continue;
         const days: PlannedDay[] = [...best];
         days[i] = { ...made[from], dayIndex: best[i].dayIndex };
-        const rank: DayRank = rankDays(days)[i];
+        const { rank } = rankDay(days[i], before);
         if (ranksBefore(rank, chosen?.rank ?? ranks[i])) chosen = { from, days, rank };
         if (chosen && isPerfectDay(chosen.rank)) break;
       }

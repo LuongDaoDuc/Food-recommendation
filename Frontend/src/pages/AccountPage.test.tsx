@@ -17,7 +17,7 @@ vi.mock('../api/endpoints', async (importOriginal) => ({
       tier: who.premiumUntil ? 'premium' : 'free', usedThisMonth: 0, remaining: 4, freeMonthlyPlans: 4, resetsOn: '2027-01-01',
       current: who.premiumUntil ? { id: 's', planCode: 'premium_month', priceVnd: 49000, startsAt: '2026-12-01T00:00:00Z', endsAt: who.premiumUntil, cancelledAt: null, refundedAt: null } : null,
       history: who.premiumUntil ? [{ id: 's', planCode: 'premium_month', priceVnd: 49000, startsAt: '2026-12-01T00:00:00Z', endsAt: who.premiumUntil, cancelledAt: null, refundedAt: null }] : [],
-      plans: [], paymentsOpen: false, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, freePlansAvoided: 2, premiumPlansAvoided: 5,
+      plans: [], paymentsOpen: false, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, yearMaxPlanDays: 28, maxPlanDays: 14, freePlansAvoided: 2, premiumPlansAvoided: 5,
     }),
   },
 }));

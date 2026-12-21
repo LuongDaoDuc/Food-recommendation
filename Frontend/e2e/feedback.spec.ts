@@ -63,7 +63,7 @@ test('khách thấy bảng so sánh Guest/tài khoản, kể cả ở bề rộn
     // Ch.145: 13 rows (Offers from sponsors added); the numbers of each tier come from GET /service-plans.
     await expect(table.locator('tbody tr')).toHaveCount(13);
     await expect(table.getByRole('row', { name: /Meal plans from your body metrics/ })).toContainText('Up to 3 days');
-    await expect(table.getByRole('row', { name: /Meal plans from your body metrics/ })).toContainText('Up to 14 days, no monthly limit');
+    await expect(table.getByRole('row', { name: /Meal plans from your body metrics/ })).toContainText('Up to 14 days (28 on the 12-month plan), no monthly limit');
     await table.scrollIntoViewIfNeeded();
     await shot(page, `ch134_comparison_${width}`);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

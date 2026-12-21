@@ -70,7 +70,7 @@ export const COMPARISON: Array<[feature: string, guest: string | false, free: st
   ['Search recipes, find dishes by the ingredients you have', 'Yes', true, true],
   ['Recommendations', 'From what you enter each time', 'Also learn from the recipes you rate', 'Also learn from the recipes you rate'],
   // Ch.144/145: numbers in braces come from GET /service-plans, not from the web.
-  ['Meal plans from your body metrics', 'Up to 3 days', 'Up to {freeDays} days, {n} plans a month', 'Up to {premiumDays} days, no monthly limit'],
+  ['Meal plans from your body metrics', 'Up to 3 days', 'Up to {freeDays} days, {n} plans a month', 'Up to {premiumDays} days ({yearDays} on the 12-month plan), no monthly limit'],
   ['Allergy and health-condition filters, safe upper limits, nutrient targets', 'Yes', true, true],
   ['Your details and meal plans are kept', '3 days, in this browser; never moved into an account', 'Until you delete them', 'Until you delete them'],
   ['New plans avoid the dishes of your latest plans', false, 'Your {freeAvoided} latest plans', 'Your {premiumAvoided} latest plans'],
@@ -91,6 +91,7 @@ export function Comparison({ title }: { title?: string }) {
     n: num(data.freeMonthlyPlans),
     freeDays: num(data.freeMaxPlanDays),
     premiumDays: num(data.premiumMaxPlanDays),
+    yearDays: num(data.yearMaxPlanDays),
     freeAvoided: num(data.freePlansAvoided),
     premiumAvoided: num(data.premiumPlansAvoided),
   };

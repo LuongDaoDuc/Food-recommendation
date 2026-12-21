@@ -1255,6 +1255,8 @@ export interface PlansOverview {
   freeMonthlyPlans: number;
   freeMaxPlanDays: number;
   premiumMaxPlanDays: number;
+  /** Ch.166: the 12-month plan makes longer plans. */
+  yearMaxPlanDays: number;
   freePlansAvoided: number;
   premiumPlansAvoided: number;
   /** Ch.164: highest percent off sponsors give each plan now; null when none. */
@@ -1270,6 +1272,8 @@ export interface SubscriptionPeriod {
 export interface MySubscription extends PlansOverview {
   /** Ch.164: the same for this account; null on Free. */
   myOfferPercent?: number | null;
+  /** Ch.166: most days of one new meal plan of this account now. */
+  maxPlanDays: number;
   tier: 'free' | 'premium';
   current: SubscriptionPeriod | null;
   usedThisMonth: number;

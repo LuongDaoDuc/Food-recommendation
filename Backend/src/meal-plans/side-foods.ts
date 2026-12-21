@@ -803,6 +803,9 @@ export function sideFoodUsage(stored: StoredSideFoods | null, exceptDay?: number
   return usage;
 }
 
+/** Ch.166: see sideDayCheck; only for days that are no longer changed in place. */
+export type SideChoiceMemo = WeakMap<PlannedDay, Map<string, ReturnType<typeof chooseSideFoods>>>;
+
 /**
  * Ch.118: the day check of mergeKnownDays when side foods are added. The side
  * foods are chosen as the service will choose them (same order and usage), and
@@ -816,9 +819,21 @@ export function sideDayCheck(input: {
   foods: readonly SideFood[];
   /** Ch.125: days each food is already on in the part of the plan that stays. */
   usage?: ReadonlyMap<string, number>;
+  /** Ch.166: choices already made for a finished day (same object, same usage), shared by several checks of one plan. */
+  memo?: SideChoiceMemo;
 }): KnownDayCheck {
   const usage = new Map<string, number>(input.usage ?? []);
+  const { memo } = input;
   const choose = (day: PlannedDay) => {
+    if (!memo) return chooseFor(day);
+    const key = JSON.stringify([...usage].sort(([a], [b]) => (a < b ? -1 : 1)));
+    let known = memo.get(day);
+    if (!known) memo.set(day, known = new Map());
+    let choice = known.get(key);
+    if (!choice) known.set(key, choice = chooseFor(day));
+    return choice;
+  };
+  const chooseFor = (day: PlannedDay) => {
     const dishes = day.items.map(itemAsEaten);
     // Ch.129: as chooseDaySides, a doctor's potassium limit the dishes are above already is not used.
     const { potassium, ...others } = input.upperLimits ?? {};

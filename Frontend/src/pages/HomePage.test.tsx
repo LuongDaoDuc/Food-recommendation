@@ -7,7 +7,7 @@ vi.mock('../api/endpoints', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/endpoints')>()),
   subscriptionApi: {
     plans: async () => ({
-      freeMonthlyPlans: 4, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, freePlansAvoided: 2, premiumPlansAvoided: 5,
+      freeMonthlyPlans: 4, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, yearMaxPlanDays: 28, freePlansAvoided: 2, premiumPlansAvoided: 5,
       paymentsOpen: true, plans: [{ code: 'premium_month', months: 1, priceVnd: 49000 }],
     }),
     mine: vi.fn(),
@@ -51,10 +51,10 @@ describe('HomePage D+ (ch.119)', () => {
 
   it('ch.145: the comparison shows days, avoided plans, offers and support per plan, with numbers from the API', async () => {
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><HomePage /></MemoryRouter></QueryClientProvider>);
-    await screen.findAllByText('Up to 14 days, no monthly limit');
+    await screen.findAllByText('Up to 14 days (28 on the 12-month plan), no monthly limit');
     const table = within(document.querySelector('[data-comparison]') as HTMLElement);
     const row = async (name: string) => (await table.findByRole('rowheader', { name })).closest('tr')!.textContent;
-    expect(await row('Meal plans from your body metrics')).toContain('Up to 7 days, 4 plans a monthUp to 14 days, no monthly limit');
+    expect(await row('Meal plans from your body metrics')).toContain('Up to 7 days, 4 plans a monthUp to 14 days (28 on the 12-month plan), no monthly limit');
     expect(await row('New plans avoid the dishes of your latest plans')).toContain('Your 2 latest plansYour 5 latest plans');
     expect(await row('Offers from sponsors')).toContain('deeper coupons on the 12-month plan');
     expect(await row('Ask for help')).toContain('Conversation on the site, answered first');

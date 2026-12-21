@@ -192,7 +192,7 @@ describe('Top bar by role (ch.139)', () => {
 
   it.each([['free', true], ['premium', false]] as const)('a %s account: Pricing in the menu and Upgrade in the account menu = %s (ch.140)', async (tier, shown) => {
     auth.value = { ...base, role: 'user', user: { email: 'ann@example.com', role: 'user' } };
-    api.mine.mockResolvedValue({ tier, freeMonthlyPlans: 8, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, freePlansAvoided: 2, premiumPlansAvoided: 5, plans: [], paymentsOpen: true, current: null, usedThisMonth: 0, remaining: 8, resetsOn: '2027-01-01', history: [] });
+    api.mine.mockResolvedValue({ tier, freeMonthlyPlans: 8, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, yearMaxPlanDays: 28, maxPlanDays: 7, freePlansAvoided: 2, premiumPlansAvoided: 5, plans: [], paymentsOpen: true, current: null, usedThisMonth: 0, remaining: 8, resetsOn: '2027-01-01', history: [] });
     app('/methods');
     await waitFor(() => expect(api.mine).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 50));

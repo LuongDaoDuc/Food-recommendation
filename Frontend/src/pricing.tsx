@@ -101,6 +101,14 @@ export function PriceCards({ data, compact = false, headingLevel = 2 }: { data: 
               // Ch.164: only what differs from the 1-month card.
               <>
                 <li>{t('Everything in the 1-month plan')}</li>
+                {/* Ch.166 (user request): long meal plans are the 12-month plan's own. */}
+                <li data-long-plans>
+                  <strong>
+                    {t('Long meal plans: up to {n} days ({weeks} weeks) in one plan, not {m}', {
+                      n: num(data.yearMaxPlanDays), weeks: num(Math.floor(data.yearMaxPlanDays / 7)), m: num(data.premiumMaxPlanDays),
+                    })}
+                  </strong>
+                </li>
                 <li>
                   <strong>
                     {yearDeeper !== null

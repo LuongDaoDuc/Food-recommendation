@@ -311,9 +311,16 @@ export function errorText(error: unknown): string {
     if (error.code === 'plan_too_long' && details && !Array.isArray(details)) {
       const maxDays = Number(details.maxDays);
       const premiumMaxDays = Number(details.premiumMaxDays);
-      if (Number.isInteger(maxDays) && maxDays > 0 && Number.isInteger(premiumMaxDays) && premiumMaxDays > maxDays) {
-        return t('Free meal plans can have at most {n} days. Premium plans can have up to {m}.', {
-          n: num(maxDays), m: num(premiumMaxDays),
+      const yearMaxDays = Number(details.yearMaxDays);
+      if (Number.isInteger(maxDays) && maxDays > 0 && premiumMaxDays > maxDays && yearMaxDays > maxDays) {
+        return t('Free meal plans can have at most {n} days. Premium plans can have up to {m}, or {y} with the 12-month plan.', {
+          n: num(maxDays), m: num(premiumMaxDays), y: num(yearMaxDays),
+        });
+      }
+      // Ch.166: Premium by the month.
+      if (Number.isInteger(maxDays) && maxDays > 0 && yearMaxDays > maxDays) {
+        return t('Your Premium plan makes meal plans of up to {n} days. With the 12-month plan they can have up to {y}.', {
+          n: num(maxDays), y: num(yearMaxDays),
         });
       }
     }

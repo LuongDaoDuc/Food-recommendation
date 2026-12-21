@@ -69,7 +69,7 @@ export class MealPlansController {
   @UseGuards(RateLimitGuard)
   @RateLimit(ML_RATE_LIMITS.createPlan)
   @ApiOperation({
-    summary: 'Generate and store a calorie-balanced meal plan (1-7 days on Free, 1-14 on Premium, 1-3 for guests; 3-6 meals/day)',
+    summary: 'Generate and store a calorie-balanced meal plan (1-7 days on Free, 1-14 on Premium, 1-28 on the 12-month plan, 1-3 for guests; 3-6 meals/day)',
   })
   @ApiCreatedResponse({ type: MealPlanDto })
   @ApiUnprocessableEntityResponse({

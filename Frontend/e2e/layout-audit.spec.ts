@@ -313,6 +313,58 @@ test('premium pages (ch.146): 14-day plan and offers', async ({ browser }) => {
   await page.context().close();
 });
 
+test('12-month plan (ch.166): a 28-day plan by weeks, made again, and what the plans and prices say', async ({ browser }) => {
+  test.setTimeout(420_000);
+  const email = userEmail('layoutyear');
+  const pw = fixture<{ password: string }>('user', email).password;
+  fixture('premium', email, 'year');
+  const page = await signIn(browser, email, pw);
+  await spa(page, '/pricing');
+  await expect(page.locator('[data-price-plan="premium_year"] [data-long-plans]')).toHaveText('Long meal plans: up to 28 days (4 weeks) in one plan, not 14');
+  await expect(page.locator('[data-price-plan="premium_month"] [data-long-plans]')).toHaveCount(0);
+  await measure(page, 'pricing_year', async (p) => { await expect(p.locator('[data-comparison]')).toContainText('28 on the 12-month plan'); });
+  await spa(page, '/account');
+  await expect(page.locator('[data-my-plan-days]')).toHaveText('One meal plan can have up to 28 days.');
+  await spa(page, '/profile');
+  await fillBody(page);
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByRole('heading', { name: /^Current targets/ })).toBeVisible();
+  await spa(page, '/meal-plans');
+  await expect(page.getByText('Up to 28 days with your 12-month plan.')).toBeVisible();
+  await page.getByLabel('Number of days').fill('28');
+  const started = Date.now();
+  await page.getByRole('button', { name: 'Create meal plan' }).click();
+  await expect(page).toHaveURL(/\/meal-plans\/[0-9a-f-]{36}$/, { timeout: 150_000 });
+  const firstUrl = page.url();
+  facts.set('plan28', { createSeconds: Math.round((Date.now() - started) / 100) / 10 });
+  await expect(page.locator('[data-week-picker] button')).toHaveCount(4);
+  await expect(page.locator('.day-tabs .day-tab')).toHaveCount(7);
+  await expect(page.locator('.day-panel')).toHaveCount(28);
+  await measure(page, 'meal_plan_28d', async (p) => { await expect(p.locator('.card.day').first()).toBeVisible(); });
+  await page.setViewportSize(VIEWPORTS.desktop);
+  await page.getByRole('button', { name: /^Week 4/ }).click();
+  await expect(page.locator('#day-panel-21')).toBeVisible();
+  await expect(page.locator('.day-position')).toHaveText('Day 22 of 28');
+  // From the end of day 21 on into week 4.
+  await page.getByRole('button', { name: /^Week 3/ }).click();
+  await page.getByRole('tab', { name: /^Day 21/ }).click();
+  await page.locator('#day-panel-20 [data-day-pager] .day-pager-next').click();
+  await expect(page.locator('#day-tab-21')).toBeFocused();
+  // A dish on the last day can be swapped, so the database takes and finds day 28.
+  await page.getByRole('button', { name: /^Week 4/ }).click();
+  await page.getByRole('tab', { name: /^Day 28/ }).click();
+  await expect(page.locator('#day-panel-27')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.day-panel')).toHaveCount(28);
+  await page.getByRole('button', { name: 'Use again' }).click();
+  const again = Date.now();
+  await page.getByRole('button', { name: 'Make the new plan' }).click();
+  await expect(page).not.toHaveURL(firstUrl, { timeout: 150_000 });
+  await expect(page.locator('.day-panel')).toHaveCount(28);
+  facts.set('plan28again', { seconds: Math.round((Date.now() - again) / 100) / 10 });
+  await page.context().close();
+});
+
 test('admin pages (measured; photographed with e-mail addresses masked, ch.148)', async ({ browser }) => {
   test.setTimeout(180_000);
   const email = adminEmail('layout');

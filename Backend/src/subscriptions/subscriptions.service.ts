@@ -7,7 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { VnpayClient } from '../payments/vnpay-client.service';
 import { MySubscriptionDto, PlansOverviewDto, SubscriptionDto } from './dto/subscription.dto';
 import {
-  FREE_MAX_PLAN_DAYS, FREE_MONTHLY_PLANS, FREE_PLANS_AVOIDED, PREMIUM_MAX_PLAN_DAYS, PREMIUM_PLANS_AVOIDED,
+  FREE_MAX_PLAN_DAYS, FREE_MONTHLY_PLANS, FREE_PLANS_AVOIDED, PREMIUM_MAX_PLAN_DAYS, PREMIUM_PLANS_AVOIDED, YEAR_MAX_PLAN_DAYS,
   ServicePlanCode, activeSubscription, monthOf,
 } from './subscriptions';
 
@@ -35,6 +35,7 @@ export class SubscriptionsService {
       freeMonthlyPlans: FREE_MONTHLY_PLANS,
       freeMaxPlanDays: FREE_MAX_PLAN_DAYS,
       premiumMaxPlanDays: PREMIUM_MAX_PLAN_DAYS,
+      yearMaxPlanDays: YEAR_MAX_PLAN_DAYS,
       freePlansAvoided: FREE_PLANS_AVOIDED,
       premiumPlansAvoided: PREMIUM_PLANS_AVOIDED,
       plans: rows.map((row) => ({ ...row, code: row.code as ServicePlanCode })),
@@ -85,6 +86,7 @@ export class SubscriptionsService {
       ...overview,
       tier: current ? 'premium' : 'free',
       myOfferPercent: !current ? null : year ? overview.yearOfferPercent : overview.monthOfferPercent,
+      maxPlanDays: !current ? FREE_MAX_PLAN_DAYS : year ? YEAR_MAX_PLAN_DAYS : PREMIUM_MAX_PLAN_DAYS,
       current: current ? toDto(current) : null,
       usedThisMonth: used,
       remaining: current ? null : Math.max(0, FREE_MONTHLY_PLANS - used),
@@ -108,6 +110,12 @@ export class SubscriptionsService {
       where: { userId, planCode: 'premium_year', endsAt: { gt: now }, refundedAt: null },
     }));
     return count > 0;
+  }
+
+  /** Ch.166: most days of one new plan of this account: Free 7, Premium 14, the 12-month plan 28. */
+  async maxPlanDays(userId: string, now = new Date()): Promise<number> {
+    if (await this.hasYearPlan(userId, now)) return YEAR_MAX_PLAN_DAYS;
+    return (await this.isPremium(userId, now)) ? PREMIUM_MAX_PLAN_DAYS : FREE_MAX_PLAN_DAYS;
   }
 
   /** Ch.158: whether the account can make a plan in the month of `day` ("YYYY-MM-DD"), counted as reservePlan does. */

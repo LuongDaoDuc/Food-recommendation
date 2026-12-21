@@ -86,6 +86,22 @@ describe('chapter 136: SubscriptionsService', () => {
     expect(await service.hasYearPlan(USER, NOW)).toBe(false);
   });
 
+  it('ch.166: plans have at most 7 days on Free, 14 on Premium by the month and 28 with the 12-month plan', async () => {
+    const free = setup();
+    expect(await free.service.maxPlanDays(USER, NOW)).toBe(7);
+    expect((await free.service.mine(USER, NOW)).maxPlanDays).toBe(7);
+    const month = setup({ premium: true, history: [period()] });
+    month.prisma.subscription.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    expect(await month.service.maxPlanDays(USER, NOW)).toBe(14);
+    expect(await month.service.mine(USER, NOW)).toMatchObject({ maxPlanDays: 14, premiumMaxPlanDays: 14, yearMaxPlanDays: 28 });
+    const year = setup({ premium: true, history: [period({ planCode: 'premium_year' })] });
+    expect(await year.service.maxPlanDays(USER, NOW)).toBe(28);
+    expect((await year.service.mine(USER, NOW)).maxPlanDays).toBe(28);
+    // A refunded 12-month period gives nothing.
+    const refunded = setup({ history: [period(), period({ planCode: 'premium_year', refundedAt: NOW })] });
+    expect((await refunded.service.mine(USER, NOW)).maxPlanDays).toBe(14);
+  });
+
   it('ch.164: says the highest percent off now, per plan, from campaigns with an active product', async () => {
     const campaigns = [
       { productIds: ['a'], couponPercent: 5, yearCouponPercent: 20 },

@@ -993,8 +993,8 @@ function summarizeDay(
   };
 }
 
-/** The longest plan the planner makes (ch.145: Premium, PREMIUM_MAX_PLAN_DAYS in subscriptions.ts; 7 before). */
-export const PLANNER_MAX_DAYS = 14;
+/** The longest plan the planner makes (ch.166: 12-month plan, YEAR_MAX_PLAN_DAYS in subscriptions.ts; 14 since ch.145, 7 before). */
+export const PLANNER_MAX_DAYS = 28;
 
 export function buildMealPlan(input: PlanInput): PlannedDay[] {
   const layout = slotLayout(input.mealsPerDay);

@@ -93,18 +93,19 @@ function CreatePlanForm() {
   });
   // Ch.136: how many plans are left this month (accounts only).
   const allowance = useSubscription(!isGuest);
-  // Ch.145: Free plans up to freeMaxPlanDays, Premium up to premiumMaxPlanDays (both from the Backend).
+  // Ch.145: Free plans up to freeMaxPlanDays, Premium up to premiumMaxPlanDays, ch.166: the 12-month plan up to
+  // yearMaxPlanDays (all from the Backend; maxPlanDays is this account's).
   const tierData = allowance.data;
-  const accountMaxDays = tierData
-    ? (tierData.tier === 'premium' ? tierData.premiumMaxPlanDays : tierData.freeMaxPlanDays)
-    : 7;
+  const accountMaxDays = tierData?.maxPlanDays ?? 7;
   const daysHint = isGuest
     ? t('Up to {n} days in the trial, 7 with an account.', { n: GUEST_MAX_PLAN_DAYS })
     : !tierData ? undefined
       : tierData.tier === 'premium'
-        ? t('Up to {n} days with Premium.', { n: num(tierData.premiumMaxPlanDays) })
+        ? (accountMaxDays >= tierData.yearMaxPlanDays
+          ? t('Up to {n} days with your 12-month plan.', { n: num(accountMaxDays) })
+          : t('Up to {n} days with Premium; {m} with the 12-month plan.', { n: num(accountMaxDays), m: num(tierData.yearMaxPlanDays) }))
         : t('Up to {n} days; Premium plans can have up to {m}.', {
-          n: num(tierData.freeMaxPlanDays), m: num(tierData.premiumMaxPlanDays),
+          n: num(accountMaxDays), m: num(tierData.premiumMaxPlanDays),
         });
 
   const live = useLiveMetrics(health, isGuest);
@@ -1100,14 +1101,48 @@ export function DayPager({ days, index, onSelect }: {
   );
 }
 
+/** Ch.166: above this many days the tabs are grouped by week (up to 14, all of them are shown as before). */
+const WEEKS_FROM_DAYS = 14;
+
+/** Ch.166: the weeks of a long plan, counted from its first day; choosing one shows that week's first day. */
+function WeekPicker({ days, week, onSelect }: { days: MealPlanDay[]; week: number; onSelect: (index: number) => void }) {
+  const weeks = Array.from({ length: Math.ceil(days.length / 7) }, (_, i) => days.slice(i * 7, i * 7 + 7));
+  return (
+    <div className="week-picker" role="group" aria-label={t('Weeks of the plan')} data-week-picker>
+      {weeks.map((list, i) => {
+        const missed = list.filter((day) => dayState(day).ok === false).length;
+        return (
+          <button key={list[0].dayIndex} type="button" aria-pressed={i === week} className={i === week ? 'week selected' : 'week'}
+            onClick={() => { if (i !== week) onSelect(i * 7); }}>
+            <b>{t('Week {n}', { n: i + 1 })}</b>{' '}
+            <span>
+              {list.length === 1
+                ? t('Day {n}', { n: list[0].dayIndex + 1 })
+                : t('Days {from}–{to}', { from: list[0].dayIndex + 1, to: list[list.length - 1].dayIndex + 1 })}
+            </span>
+            {missed > 0 && <span className="day-tab-state warn">{t('{n} off target', { n: missed })}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function DayTabs({ days, selected, onSelect }: {
   days: MealPlanDay[]; selected: number; onSelect: (index: number) => void;
 }) {
   const move = (index: number) => {
     const next = (index + days.length) % days.length;
     onSelect(next);
-    document.getElementById(`day-tab-${days[next].dayIndex}`)?.focus();
+    const tabId = `day-tab-${days[next].dayIndex}`;
+    const tab = document.getElementById(tabId);
+    if (tab) tab.focus();
+    else requestAnimationFrame(() => document.getElementById(tabId)?.focus()); // Ch.166: a day of another week
   };
+  // Ch.166: a plan longer than two weeks shows the tabs of one week; the weeks are chosen above them.
+  const byWeek = days.length > WEEKS_FROM_DAYS;
+  const week = byWeek ? Math.floor(selected / 7) : 0;
+  const shown = byWeek ? days.slice(week * 7, week * 7 + 7) : days;
   // Ch.145: on a phone the tabs scroll sideways; keep the chosen day in view (also when opened from a link).
   const selectedIndex = days[selected]?.dayIndex;
   useEffect(() => {
@@ -1154,15 +1189,17 @@ export function DayTabs({ days, selected, onSelect }: {
     strip.addEventListener('scroll', measure, { passive: true });
     window.addEventListener('resize', measure);
     return () => { strip.removeEventListener('scroll', measure); window.removeEventListener('resize', measure); };
-  }, [days.length]);
+  }, [days.length, week]);
   return (
     <>
+    {byWeek && <WeekPicker days={days} week={week} onSelect={onSelect} />}
     {days.length > 3 && (
       <p className="day-position" aria-hidden="true">{t('Day {n} of {all}', { n: selected + 1, all: days.length })}</p>
     )}
-    <div ref={stripRef} className={`day-tabs${edge.scrolls ? ' scrolls' : ''}${edge.atEnd ? ' at-end' : ''}`}
+    <div ref={stripRef} className={`day-tabs${byWeek ? ' by-week' : ''}${edge.scrolls ? ' scrolls' : ''}${edge.atEnd ? ' at-end' : ''}`}
       role="tablist" aria-label={t('Days of the plan')}>
-      {days.map((day, i) => {
+      {shown.map((day, k) => {
+        const i = week * 7 + k;
         const state = dayState(day);
         return (
           <button key={day.dayIndex} type="button" role="tab" id={`day-tab-${day.dayIndex}`}

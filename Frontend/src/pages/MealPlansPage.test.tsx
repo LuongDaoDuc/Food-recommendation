@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
@@ -9,7 +10,7 @@ const session = vi.hoisted(() => ({ role: 'user' }));
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => session }));
 const profile = vi.hoisted(() => ({ getHealth: vi.fn(), calculate: vi.fn() }));
 /** Ch.145: the tier of the account decides the longest plan; null = the request fails (no numbers). */
-const tier = vi.hoisted(() => ({ value: null as null | 'free' | 'premium' }));
+const tier = vi.hoisted(() => ({ value: null as null | 'free' | 'premium' | 'year' }));
 const api = vi.hoisted(() => ({
   list: vi.fn(), remove: vi.fn(), get: vi.fn(), replaceItem: vi.fn(), setServings: vi.fn(), create: vi.fn(),
   replaceSideFood: vi.fn(), itemChoices: vi.fn(), photos: async () => ({ items: [] }),
@@ -23,7 +24,8 @@ vi.mock('../api/endpoints', async (importOriginal) => ({
     mine: async () => {
       if (!tier.value) throw new Error('no subscription in this test');
       return {
-        tier: tier.value, freeMonthlyPlans: 4, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, freePlansAvoided: 2,
+        tier: tier.value === 'free' ? 'free' : 'premium', maxPlanDays: { free: 7, premium: 14, year: 28 }[tier.value],
+        freeMonthlyPlans: 4, freeMaxPlanDays: 7, premiumMaxPlanDays: 14, yearMaxPlanDays: 28, freePlansAvoided: 2,
         premiumPlansAvoided: 5, plans: [], paymentsOpen: true, current: null, usedThisMonth: 0,
         remaining: tier.value === 'free' ? 4 : null, resetsOn: '2027-01-01', history: [],
       };
@@ -34,7 +36,7 @@ vi.mock('../api/endpoints', async (importOriginal) => ({
   recipeApi: recipes,
 }));
 import { ERROR_TEXT } from '../errors';
-import { DayCard, DayPager, MealPlanDetailPage, MealPlansPage, RatingsNote, topSources } from './MealPlansPage';
+import { DayCard, DayPager, DayTabs, MealPlanDetailPage, MealPlansPage, RatingsNote, topSources } from './MealPlansPage';
 import { ADJUSTED_PORTIONS_WARNING } from '../planExport';
 import { sideFoodPhoto } from '../sideFoodPhotos';
 
@@ -346,8 +348,14 @@ describe('New meal plan: details and daily needs (ch.84)', () => {
       cleanup();
       tier.value = 'premium';
       show();
-      expect(await screen.findByText('Up to 14 days with Premium.')).toBeTruthy();
+      expect(await screen.findByText('Up to 14 days with Premium; 28 with the 12-month plan.')).toBeTruthy();
       expect((screen.getByLabelText(/^Number of days/) as HTMLInputElement).max).toBe('14');
+      cleanup();
+      // Ch.166: the 12-month plan.
+      tier.value = 'year';
+      show();
+      expect(await screen.findByText('Up to 28 days with your 12-month plan.')).toBeTruthy();
+      expect((screen.getByLabelText(/^Number of days/) as HTMLInputElement).max).toBe('28');
     } finally {
       tier.value = null;
     }
@@ -1111,5 +1119,40 @@ describe('DayPager (ch.154)', () => {
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Day 2 →']);
     rerender(<DayPager days={days} index={2} onSelect={() => {}} />);
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['← Day 2']);
+  });
+});
+
+describe('day tabs of a long plan (ch.166)', () => {
+  const plan = (n: number, missed: number[] = []) => Array.from({ length: n }, (_, dayIndex) => ({
+    dayIndex, totalCalories: 2000, withinTolerance: !missed.includes(dayIndex), nutrition: null, items: [],
+  })) as unknown as Parameters<typeof DayTabs>[0]['days'];
+  function Tabs({ days, start = 0 }: { days: ReturnType<typeof plan>; start?: number }) {
+    const [selected, setSelected] = useState(start);
+    return <DayTabs days={days} selected={selected} onSelect={setSelected} />;
+  }
+  const names = () => screen.getAllByRole('tab').map((tab) => tab.querySelector('b')!.textContent);
+
+  it('28 days: one week of tabs, weeks to choose from, and the keys go on into the next week', async () => {
+    render(<Tabs days={plan(28)} start={6} />);
+    const weeks = within(screen.getByRole('group', { name: 'Weeks of the plan' })).getAllByRole('button');
+    expect(weeks.map((b) => b.textContent)).toEqual(['Week 1 Days 1–7', 'Week 2 Days 8–14', 'Week 3 Days 15–21', 'Week 4 Days 22–28']);
+    expect(names()).toEqual(['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'Day 6', 'Day 7']);
+    fireEvent.keyDown(screen.getByRole('tab', { selected: true }), { key: 'ArrowRight' });
+    expect(names()[0]).toBe('Day 8');
+    expect(screen.getByRole('tab', { selected: true }).textContent).toContain('Day 8');
+    await waitFor(() => expect(document.activeElement?.id).toBe('day-tab-7'));
+    fireEvent.click(weeks[3]);
+    expect(names()).toEqual(['Day 22', 'Day 23', 'Day 24', 'Day 25', 'Day 26', 'Day 27', 'Day 28']);
+    expect(weeks[3].getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('up to 14 days every tab is shown, without weeks; a last week may be short', () => {
+    render(<Tabs days={plan(14)} />);
+    expect(screen.queryByRole('group', { name: 'Weeks of the plan' })).toBeNull();
+    expect(names()).toHaveLength(14);
+    cleanup();
+    render(<Tabs days={plan(15)} start={14} />);
+    expect(names()).toEqual(['Day 15']);
+    expect(screen.getByRole('button', { name: 'Week 3 Day 15' })).toBeTruthy();
   });
 });

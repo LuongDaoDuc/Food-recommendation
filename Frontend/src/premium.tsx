@@ -114,6 +114,11 @@ export function ServicePlanCard() {
               })}
             </p>
           )}
+          <p className="small" data-my-plan-days>
+            {t('One meal plan can have up to {n} days.', { n: num(data.maxPlanDays) })}
+            {data.tier === 'premium' && data.maxPlanDays < data.yearMaxPlanDays
+              && ` ${t('With the 12-month plan: up to {n}.', { n: num(data.yearMaxPlanDays) })}`}
+          </p>
           {/* Ch.164: the percentage of this account, from the campaigns running now. */}
           {data.myOfferPercent != null && (
             <p data-my-offers>
@@ -166,7 +171,11 @@ function BuyPremium({ data }: { data: MySubscription }) {
           <label key={plan.code} className="inline">
             <input type="radio" name="premium-plan" value={plan.code} checked={planCode === plan.code}
               onChange={() => { setPlanCode(plan.code); setQuote(null); }} />{' '}
-            {t(PLAN_NAME[plan.code])}: <strong>{vnd(plan.priceVnd)}</strong>
+            {t(PLAN_NAME[plan.code])}: <strong>{vnd(plan.priceVnd)}</strong>{' '}
+            {/* Ch.166: the length of a plan is what a buyer compares the two by. */}
+            <span className="muted small">
+              {t('meal plans of up to {n} days', { n: num(plan.code === 'premium_year' ? data.yearMaxPlanDays : data.premiumMaxPlanDays) })}
+            </span>
           </label>
         ))}
       </fieldset>

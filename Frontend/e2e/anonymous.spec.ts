@@ -27,7 +27,8 @@ test('ch.140: trang chủ có khối giá, /pricing có Free và hai gói Premiu
   await home.getByRole('link', { name: 'Compare the plans' }).click();
   await expect(page).toHaveURL(/\/pricing$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Plans and prices');
-  await expect(page.locator('[data-price-plan="premium_year"]')).toContainText(/Save \d+%/);
+  // Ch.164: whole months saved, from the prices.
+  await expect(page.locator('[data-price-plan="premium_year"]')).toContainText(/\d+ months free/);
   await expect(page.locator('[data-comparison]')).toBeVisible();
   facts.set('pricingPrices', await page.locator('[data-price-plan] .price').allTextContents());
   await page.locator('[data-price-plan="premium_month"]').getByRole('link', { name: 'Create account' }).click();

@@ -44,7 +44,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /(i18n|admin-outbox|devices|session|password|language|methods|user-features|privacy|reports|help|notices|feedback|activity|premium|sponsored|layout-audit)\.spec\.ts/ },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /(i18n|admin-outbox|devices|session|password|language|methods|user-features|privacy|reports|help|notices|feedback|activity|premium|sponsored|share|layout-audit)\.spec\.ts/ },
     // Runs after the main project: each anonymous page load calls /auth/refresh,
     // and the Backend allows 30 refreshes/min per IP (PostgreSQL since ch.47). Run before the
     // journey, these calls used up the window of the three-tab test (one 429).
@@ -124,6 +124,14 @@ export default defineConfig({
     // Ch.138 sponsored products: Free opt-in block under a plan, Premium Offers page, sponsor admin; needs no ML.
     // Another leaf after the layout audit (beside chromium-premium), so neither skips the other.
     // Alone: UI_NO_ML=1 UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-sponsored --no-deps
+    // Ch.150 share link: make, open signed out (no health data), stop; another leaf after the layout audit.
+    // Alone: UI_RATE_WAIT_MS=0 npx playwright test --project=chromium-share --no-deps
+    {
+      name: 'chromium-share',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /share\.spec\.ts/,
+      dependencies: ['chromium-layout'],
+    },
     {
       name: 'chromium-sponsored',
       use: { ...devices['Desktop Chrome'] },

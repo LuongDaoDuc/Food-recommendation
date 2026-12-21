@@ -881,6 +881,20 @@ export interface PlanFeedback {
   updatedAt: string;
 }
 
+export interface PlanShare {
+  shared: boolean;
+  token: string | null;
+  createdAt: string | null;
+  expiresAt: string | null;
+}
+
+/** Ch.150 (U20): a plan someone shared; no sign-in. */
+export const sharedPlanApi = {
+  get: (token: string) => api<MealPlan>(`/shared-plans/${encodeURIComponent(token)}`),
+  photos: (token: string) =>
+    api<Awaited<ReturnType<typeof mealPlanApi.photos>>>(`/shared-plans/${encodeURIComponent(token)}/photos`),
+};
+
 export const mealPlanApi = {
   list: (page: number) =>
     api<{ items: MealPlanSummary[]; page: number; limit: number; total: number }>(
@@ -910,6 +924,10 @@ export const mealPlanApi = {
   setFeedback: (id: string, input: { satisfied: boolean; reasons: PlanFeedbackReason[] }) =>
     api<PlanFeedback>(`/meal-plans/${id}/feedback`, { method: 'PUT', body: input }),
   removeFeedback: (id: string) => api<void>(`/meal-plans/${id}/feedback`, { method: 'DELETE' }),
+  /** Ch.150 (U20): read-only link; `token` only in the answer to `createShare`. */
+  share: (id: string) => api<PlanShare>(`/meal-plans/${id}/share`),
+  createShare: (id: string) => api<PlanShare>(`/meal-plans/${id}/share`, { method: 'POST' }),
+  stopShare: (id: string) => api<void>(`/meal-plans/${id}/share`, { method: 'DELETE' }),
   rebuild: (id: string, keepItemIds: string[], dayIndex?: number) =>
     api<RebuiltMealPlan>(`/meal-plans/${id}/rebuild`, {
       method: 'POST', body: dayIndex === undefined ? { keepItemIds } : { keepItemIds, dayIndex },

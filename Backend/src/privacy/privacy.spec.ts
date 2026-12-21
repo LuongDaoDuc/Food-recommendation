@@ -69,7 +69,7 @@ describe('chapter 130: download of my data (U8)', () => {
       healthSharingConsent: { findMany: read([]) }, mealPlan: { findMany: read([]) }, recipeRating: { findMany: read([]) },
       userRecipeMark: { findMany: read([]) }, userRecipeNote: { findMany: read([]) }, recipeReport: { findMany: read([]) },
       supportTicket: { findMany: read([]) }, session: { findMany: read([]) },
-      notification: { findMany: read([]) }, announcementRead: { findMany: read([]) }, planFeedback: { findMany: read([]) },
+      notification: { findMany: read([]) }, announcementRead: { findMany: read([]) }, planFeedback: { findMany: read([]) }, planShare: { findMany: read([]) },
       subscription: { findMany: read([]) }, planUsage: { findMany: read([]) }, payment: { findMany: read([]) }, sponsoredOptIn: { findUnique: read(null) },
       auditEvent: {
         findMany: read([

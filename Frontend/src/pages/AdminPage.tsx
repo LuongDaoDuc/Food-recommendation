@@ -162,6 +162,7 @@ const EVENT_TEXT: Record<string, string> = {
   'auth.refresh_reuse_detected': 'Old session key reused (sessions ended)', 'auth.session_revoked': 'Session ended',
   'auth.sessions_revoked_others': 'Other sessions ended', 'auth.account_delete': 'Account deletion requested',
   'auth.account_deleted': 'Account deleted', 'account.provisioned_by_operator': 'Account created by script',
+  'plan.share_created': 'Meal plan link made', 'plan.share_revoked': 'Meal plan link stopped',
   'privacy.data_exported': 'Data downloaded', 'privacy.health_sharing_granted': 'Health sharing allowed',
   'privacy.health_sharing_withdrawn': 'Health sharing withdrawn', 'payment.created': 'Payment started',
   'payment.paid': 'Payment received', 'payment.failed': 'Payment failed', 'subscription.cancelled': 'Premium cancelled',

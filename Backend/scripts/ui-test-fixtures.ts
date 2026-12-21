@@ -181,6 +181,27 @@ async function main() {
           ("id","user_id","start_date","days","meals_per_day","target_daily_calories","goal","strategy")
         VALUES (${planId}::uuid, ${user.id}::uuid, CURRENT_DATE, 1, 3, 2000, 'custom', 'test')`;
       console.log(JSON.stringify({ planId }));
+    } else if (command === 'user-plan-private') {
+      // Ch.150: a plan with a note, health conditions, blood type and a potassium limit, to check that
+      // a share link shows none of them. One dish (Food.com 38), so the page has a dish row.
+      const user = await prisma.user.findUnique({ where: { emailNormalized: demoEmail(args[0]) }, select: { id: true } });
+      if (!user) throw new Error('no such demo account');
+      const planId = randomUUID();
+      await prisma.mealPlan.create({
+        data: {
+          id: planId, userId: user.id, startDate: new Date(new Date().toISOString().slice(0, 10)), days: 1, mealsPerDay: 3,
+          targetDailyCalories: 2000, goal: 'maintain', strategy: 'test', name: 'Shared week',
+          note: 'Private note after my check-up',
+          preferenceFilters: { cuisines: [], dietary: [], bloodType: 'A', conditions: ['hypertension'], potassiumLimitMg: 2000 },
+          items: {
+            create: [{
+              id: randomUUID(), dayIndex: 0, position: 0, slot: 'lunch', recipeId: 38, recipeName: 'Low-Fat Berry Blue Frozen Dessert',
+              calories: 170.9, servings: 1, suggestedServings: 1, targetCalories: 2000, fiberG: 3.6, sugarG: 30,
+            }],
+          },
+        },
+      });
+      console.log(JSON.stringify({ planId }));
     } else if (command === 'premium') {
       const user = await prisma.user.findUnique({ where: { emailNormalized: demoEmail(args[0]) }, select: { id: true } });
       if (!user) throw new Error('no such demo account');

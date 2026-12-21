@@ -11,11 +11,13 @@ import { OverviewController } from './overview.controller';
 import { OverviewService } from './overview.service';
 import { PlanFeedbackController } from './plan-feedback.controller';
 import { PlanFeedbackService } from './plan-feedback.service';
+import { PlanShareController, SharedPlanController } from './plan-share.controller';
+import { PlanShareService } from './plan-share.service';
 
 @Module({
   imports: [PrismaModule, AuthModule, MlModule, ProfilesModule, RecipesModule, SubscriptionsModule],
-  controllers: [MealPlansController, OverviewController, PlanFeedbackController],
-  providers: [MealPlansService, OverviewService, PlanFeedbackService],
+  controllers: [MealPlansController, OverviewController, PlanFeedbackController, PlanShareController, SharedPlanController],
+  providers: [MealPlansService, OverviewService, PlanFeedbackService, PlanShareService],
   exports: [MealPlansService, OverviewService],
 })
 export class MealPlansModule {}

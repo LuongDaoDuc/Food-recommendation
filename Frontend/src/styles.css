@@ -1095,6 +1095,12 @@ fieldset, [data-conditions-field], .condition-subtypes > * { min-width: 0; }
 .plan-feedback { margin: 28px 0 0; padding: 16px 20px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
 .plan-feedback h3 { margin: 0 0 4px; }
 .plan-feedback > p { margin: 0 0 10px; max-width: 70ch; }
+.plan-share { margin: 16px 0 0; padding: 16px 20px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.plan-share h3 { margin: 0 0 4px; }
+.plan-share > p { margin: 0 0 10px; max-width: 70ch; }
+.share-link { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
+.share-link input { flex: 1 1 28ch; min-width: 0; font-family: ui-monospace, monospace; font-size: 14px; }
+.shared-banner { margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); max-width: 80ch; }
 .plan-feedback .actions { margin: 0; gap: 8px 12px; }
 .feedback-reasons { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 20px; margin: 4px 0 12px; padding: 10px 0 0; }
 .feedback-reasons legend { font-size: var(--fs-sm); font-weight: 650; }
@@ -1371,7 +1377,7 @@ nav.subnav a.active { color: inherit; font-weight: 600; border-bottom-color: cur
 .print-only { display: none; }
 @media print {
   .topbar, .site-footer, .skip-link, .banner, .day-tabs, .day-position, .plan-glance, .plan-toolbar, .plan-export,
-  .adjust-others, .dish-links, .dish-actions-cell, .servings-select, .sponsored-block, .plan-feedback, .plan-tools,
+  .adjust-others, .dish-links, .dish-actions-cell, .servings-select, .sponsored-block, .plan-feedback, .plan-share, .shared-banner, .plan-tools,
   .day-micronutrients summary, button, .back { display: none !important; }
   .print-only { display: inline; }
   .day-panel[hidden] { display: block !important; }

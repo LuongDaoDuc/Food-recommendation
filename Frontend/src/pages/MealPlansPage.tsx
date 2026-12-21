@@ -9,7 +9,7 @@ import {
 import {
   BloodTypeFoods,
   CreateMealPlanInput, HealthInput, CuisineMatches, DayFiberSugar, DayPotassium, DishPhoto, ItemNutrition, LimitedFoods, MealPlan, MealPlanDay, mealPlanApi, MealPlanItem, MealPlanItemChoice, MicronutrientNeed, OffTarget, PlanDayMicronutrients, profileApi,
-  RebuiltMealPlan, RecipeDetail, recipeApi, SERVING_OPTIONS, SideFood, SideFoodAlternative,
+  RebuiltMealPlan, RecipeDetail, recipeApi, SERVING_OPTIONS, sharedPlanApi, SideFood, SideFoodAlternative,
 } from '../api/endpoints';
 import { useAuth } from '../auth/AuthProvider';
 import { DishThumb } from '../dishThumb';
@@ -33,6 +33,7 @@ import { planToIcs } from '../planCalendar';
 import { ConfirmButton, dateText, dateTime, dayMonthText, ErrorBox, Field, kcal, label, planTitle, rangeText, servingsText, signedPct, todayIso } from '../ui';
 import { DishIngredients } from './DishIngredients';
 import { PlanFeedbackBox } from '../planFeedback';
+import { PlanShareBox } from '../planShare';
 import { SponsoredPlanBlock } from '../sponsored';
 import { PlanAllowance, SUBSCRIPTION_KEY, useSubscription } from '../premium';
 import { DescribePanel, PlanTool, PlanToolbar, RebuildNote, RebuildPanel, ReuseNote, ReusePanel, ReuseResult } from './PlanTools';
@@ -407,12 +408,14 @@ function DishChoices({ planId, item, dishName, busy, onChoose }: {
 }
 
 export function DayCard({
-  plan, day, photos, micronutrients, micronutrientNeeds, bloodTypeFoods, limitedFoods, onReplace, onChoose, onReplaceSide, replacing, onServings, nameVi, keep, marks = false,
+  plan, day, photos, micronutrients, micronutrientNeeds, bloodTypeFoods, limitedFoods, onReplace, onChoose, onReplaceSide, replacing, onServings, nameVi, keep, marks = false, readOnly = false,
 }: {
   /** Ch.125: while dishes to keep are being picked; it takes the place of the actions of each dish. */
   keep?: { ids: readonly string[]; toggle: (itemId: string) => void };
   /** Ch.124: offer to save a dish or not be suggested it again (accounts). */
   marks?: boolean;
+  /** Ch.150: a shared plan: no servings to change and links that do not point back to the plan. */
+  readOnly?: boolean;
   /** Ch.122: loaded with the photos; null when the plan was made without a blood type. */
   bloodTypeFoods?: BloodTypeFoods | null;
   limitedFoods?: LimitedFoods[] | null;
@@ -464,7 +467,7 @@ export function DayCard({
         ) : (
           <p className="small warn day-verdict">
             {t('Not all targets met: {targets}.', { targets: missed.join(', ') })}{' '}
-            {plan.swapAvailable ? t('Swap a dish or change servings.') : t('Change servings.')}
+            {readOnly ? null : plan.swapAvailable ? t('Swap a dish or change servings.') : t('Change servings.')}
           </p>
         ))}
       </header>
@@ -483,7 +486,7 @@ export function DayCard({
                   <div>
                     <span className="slot">{label(item.slot)}</span>
                     <Link to={`/recipes/${item.recipeId}`}
-                      state={{ fromPlan: plan.id, planDay: day.dayIndex + 1, planSlot: item.slot, planServings: item.servings }} lang={vi === null ? 'en' : 'vi'}
+                      state={readOnly ? undefined : { fromPlan: plan.id, planDay: day.dayIndex + 1, planSlot: item.slot, planServings: item.servings }} lang={vi === null ? 'en' : 'vi'}
                       title={vi === null ? undefined : item.recipeName}>{name}</Link>
                     {item.servings !== 1 && <span className="servings"> × {servingsText(item.servings)}</span>}
                     {item.hiddenByAdmin && (
@@ -524,11 +527,11 @@ export function DayCard({
                 )}
                 <span className="print-only"> {servingsText(item.servings)}</span>
                 {/* Ch.148 (round 2): servings under the calories, so the dish name keeps the width. */}
-                <select aria-label={t('Servings: {name}', { name })} className="servings-select"
+                {!readOnly && <select aria-label={t('Servings: {name}', { name })} className="servings-select"
                   value={item.servings} disabled={replacing !== null || keep !== undefined}
                   onChange={(e) => onServings(item.id, Number(e.target.value), item.recipeId)}>
                   {SERVING_OPTIONS.map((s) => <option key={s} value={s}>{servingsText(s)}</option>)}
-                </select>
+                </select>}
               </td>
               {plan.swapAvailable && (
                 <td className="dish-actions-cell">
@@ -1301,6 +1304,8 @@ function PlanDetail({ id }: { id: string }) {
       ))}
       {/* Ch.147: the downloads after the days, so the plan itself starts on the first screen. */}
       <PlanExport plan={p} />
+      {/* Ch.150 (U20): a read-only link; accounts only (a Guest's plans stay with the Guest). */}
+      {role === 'user' && <PlanShareBox planId={p.id} />}
       {/* Ch.134: after the days, once the plan has been looked at. */}
       {isAccount && <PlanFeedbackBox planId={p.id} />}
       {/* Ch.138: Free accounts that turned it on; the Backend answers "premium"/"off" otherwise and nothing is drawn. */}
@@ -1328,6 +1333,80 @@ function PlanDetail({ id }: { id: string }) {
         <p className="small">
           {t('Food.com nutrition is per serving. A meal plan can use 0.25–2 servings per dish to get closer to the target (change it under the calories of each dish). Errors can be large for recipes with missing data.')}
         </p>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Ch.150 (U20): a meal plan someone shared, read without signing in. The Backend leaves out the
+ * owner's note, health conditions, potassium limit and blood type; nothing here can change the plan.
+ */
+export function SharedPlanPage() {
+  const { token = '' } = useParams();
+  const plan = useQuery({ queryKey: ['shared-plan', token], queryFn: () => sharedPlanApi.get(token), retry: false });
+  const photoList = useQuery({
+    queryKey: ['shared-plan-photos', token],
+    queryFn: () => sharedPlanApi.photos(token),
+    enabled: plan.isSuccess,
+    retry: false,
+  });
+  const photos = photoList.isError ? undefined : new Map(photoList.data?.items.map((photo) => [photo.recipeId, photo]));
+  const nameVi = useRecipeNames((plan.data?.dayPlans ?? []).flatMap((day) => day.items.map((item) => item.recipeId)));
+  const [selectedDay, setSelectedDay] = useState(0);
+
+  if (plan.isLoading) return <p className="muted">{t('Loading…')}</p>;
+  if (plan.error || !plan.data) return <ErrorBox error={plan.error ?? new Error('Meal plan not found.')} />;
+  const p = plan.data;
+  const shownDay = Math.min(selectedDay, p.dayPlans.length - 1);
+  const tabs = p.dayPlans.length > 1;
+  return (
+    <section className="plan-detail shared-plan" data-shared-plan>
+      <p className="shared-banner small" role="note">
+        {t('Someone shared this meal plan with you. You can read it, print it or add it to a calendar; it cannot be changed here.')}{' '}
+        <Link to="/meal-plans">{t('Make your own meal plan')}</Link>
+      </p>
+      <div className="plan-head">
+        <div className="plan-head-main">
+          <PageTitle>{p.name ?? t('Meal plan from {date}', { date: dateText(p.startDate) })}</PageTitle>
+          <p className="meta">
+            {p.name && <><span>{t('From {date}', { date: dateText(p.startDate) })}</span>{' '}</>}
+            <span>{plural(p.days, '{n} day', '{n} days')} × {plural(p.mealsPerDay, '{n} meal', '{n} meals')}</span>
+          </p>
+          <PlanSummary plan={p} />
+        </div>
+        <div className="plan-head-side">
+          <p className="plan-kcal">
+            <b>{num(p.targetDailyCalories)}</b>
+            <span>{t('kcal a day, within ±5%')}</span>
+          </p>
+        </div>
+      </div>
+      {p.dayPlans.length > 3 && <PlanGlance days={p.dayPlans} onSelect={setSelectedDay} />}
+      {tabs && <DayTabs days={p.dayPlans} selected={shownDay} onSelect={setSelectedDay} />}
+      {p.dayPlans.map((day) => (
+        <div key={day.dayIndex} className="day-panel" id={`day-panel-${day.dayIndex}`}
+          {...(tabs ? { role: 'tabpanel', 'aria-labelledby': `day-tab-${day.dayIndex}`, hidden: day.dayIndex !== p.dayPlans[shownDay].dayIndex } : {})}>
+          <DayCard plan={p} day={day} photos={photos} replacing={null} nameVi={nameVi} readOnly
+            micronutrients={photoList.isError ? undefined : photoList.data?.micronutrients?.find((m) => m.dayIndex === day.dayIndex)}
+            micronutrientNeeds={photoList.isError ? undefined : photoList.data?.micronutrientNeeds}
+            onReplace={() => undefined} onServings={() => undefined} />
+        </div>
+      ))}
+      <PlanExport plan={p} />
+      <div className="plan-notes">
+        <h2>{t('About this plan')}</h2>
+        <div className="plan-tools">
+          <InfoToggle topic="plan-check" label={t('How each day is checked')} />
+          <InfoToggle topic="fiber" label={t('Fibre advice')} />
+          <InfoToggle topic="sugar" label={t('Sugar advice')} />
+        </div>
+        <p className="small">
+          {t('This plan was made for one person’s calorie target. Your own needs may differ: make your own plan to get yours.')}
+        </p>
+        {p.notes.length > 0 && (
+          <ul className="notes">{planNotes(p.noteCodes, p.notes).map((note) => <li key={note}>{note}</li>)}</ul>
+        )}
       </div>
     </section>
   );

@@ -40,6 +40,7 @@ model User {
   notifications           Notification[]
   announcementReads       AnnouncementRead[]
   planFeedback            PlanFeedback[]
+  planShares              PlanShare[]
   subscriptions           Subscription[]
   planUsage               PlanUsage[]
   payments                Payment[]
@@ -501,6 +502,7 @@ model MealPlan {
   guestSession        GuestSession?  @relation(fields: [guestSessionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   items               MealPlanItem[]
   feedback            PlanFeedback?
+  share               PlanShare?
 
   @@index([userId, createdAt(sort: Desc)], map: "meal_plans_user_created_idx")
   @@index([guestSessionId, createdAt(sort: Desc)], map: "meal_plans_guest_created_idx")
@@ -570,6 +572,21 @@ model PlanFeedback {
 
   @@index([userId], map: "plan_feedback_user_idx")
   @@map("plan_feedback")
+  @@schema("app")
+}
+
+/// Ch.150 (U20): read-only link to one account meal plan; only the SHA-256 of the token is kept.
+model PlanShare {
+  mealPlanId String   @id @map("meal_plan_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  tokenHash  String   @unique(map: "plan_shares_token_hash_key") @map("token_hash") @db.Char(64)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(6)
+  mealPlan   MealPlan @relation(fields: [mealPlanId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId], map: "plan_shares_user_idx")
+  @@map("plan_shares")
   @@schema("app")
 }
 

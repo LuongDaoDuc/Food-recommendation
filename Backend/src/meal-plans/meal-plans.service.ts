@@ -734,15 +734,33 @@ export class MealPlansService {
 
   /** Not part of the plan itself, so a plan can be shown while the ML service is down. */
   async photos(principal: Principal, planId: string): Promise<MealPlanPhotosDto> {
-    const plan = await this.findOwned(principal, planId);
+    return this.photosOf(await this.findOwned(principal, planId), true);
+  }
+
+  /**
+   * Ch.150 (U20): the plan as a share link shows it. Nothing that names the owner's health:
+   * no note, health conditions or potassium limit (blood type is only in the photos part).
+   */
+  async sharedPlan(planId: string): Promise<MealPlanDto> {
+    const dto = await this.toDto(await this.findById(planId));
+    return { ...dto, note: null, healthConditions: [], potassiumLimitMg: null, swapAvailable: false };
+  }
+
+  /** Ch.150: photos and vitamins for a share link, without blood type or condition foods. */
+  async sharedPhotos(planId: string): Promise<MealPlanPhotosDto> {
+    return this.photosOf(await this.findById(planId), false);
+  }
+
+  private async photosOf(plan: PlanWithItems, personal: boolean): Promise<MealPlanPhotosDto> {
     const recipes = await this.mlClient.recipesByIds(
       [...new Set(plan.items.map((item) => item.recipeId))],
       { includeMicronutrients: true },
     );
     const preferences = parsePlanPreferences(plan.preferenceFilters);
     const cuisines = preferences?.cuisines ?? [];
-    const bloodType = preferences?.bloodType ?? null;
-    const conditions = preferences?.conditions ?? [];
+    const bloodType = personal ? (preferences?.bloodType ?? null) : null;
+    const conditions = personal ? (preferences?.conditions ?? []) : [];
+    const potassiumLimitMg = personal ? (preferences?.potassiumLimitMg ?? null) : null;
     return {
       limitedFoods: conditionsLimitFoods(conditions)
         ? recipes.flatMap((recipe) => limitedFoodsByCondition(recipe.ingredients, conditions)
@@ -757,7 +775,7 @@ export class MealPlansService {
           }
         : null,
       micronutrients: planDayMicronutrients(
-        plan.items, recipes, parseSideFoods(plan.sideFoods), preferences?.potassiumLimitMg ?? null,
+        plan.items, recipes, parseSideFoods(plan.sideFoods), potassiumLimitMg,
       ),
       micronutrientNeeds: planMicronutrientNeeds(parseSideFoods(plan.sideFoods)),
       cuisineMatches: cuisines.length > 0 ? cuisineMatches(plan.items, recipes, cuisines) : null,
@@ -1694,6 +1712,16 @@ export class MealPlansService {
   private micronutrientRichCandidates(): number {
     const value = Number(this.config.get<string>('PLAN_MICRONUTRIENT_CANDIDATES', String(MICRONUTRIENT_RICH_CANDIDATES)));
     return Number.isInteger(value) && value >= 0 && value <= 200 ? value : MICRONUTRIENT_RICH_CANDIDATES;
+  }
+
+  private async findById(planId: string): Promise<PlanWithItems> {
+    const plan = await withDatabase(() =>
+      this.prisma.mealPlan.findUnique({ where: { id: planId }, include: { items: true } }),
+    );
+    if (!plan) {
+      throw new NotFoundException({ code: 'meal_plan_not_found', message: 'Meal plan not found.' });
+    }
+    return plan;
   }
 
   private async findOwned(principal: Principal, planId: string): Promise<PlanWithItems> {

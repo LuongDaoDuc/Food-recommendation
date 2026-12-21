@@ -28,6 +28,7 @@ const RecipeDetailPage = page(() => import('./pages/RecipesPage'), 'RecipeDetail
 const RecommendationsPage = page(() => import('./pages/RecommendationsPage'), 'RecommendationsPage');
 const MealPlansPage = page(() => import('./pages/MealPlansPage'), 'MealPlansPage');
 const MealPlanDetailPage = page(() => import('./pages/MealPlansPage'), 'MealPlanDetailPage');
+const SharedPlanPage = page(() => import('./pages/MealPlansPage'), 'SharedPlanPage');
 const ProfilePage = page(() => import('./pages/ProfilePage'), 'ProfilePage');
 const AccountPage = page(() => import('./pages/AccountPage'), 'AccountPage');
 const AdminPage = page(() => import('./pages/AdminPage'), 'AdminPage');
@@ -291,6 +292,7 @@ export function App() {
         <Route path="recommendations" element={<RequireRole allow={ANY_SESSION}><RecommendationsPage /></RequireRole>} />
         <Route path="meal-plans" element={<RequireRole allow={ANY_SESSION}><MealPlansPage /></RequireRole>} />
         <Route path="meal-plans/:id" element={<RequireRole allow={ANY_SESSION}><MealPlanDetailPage /></RequireRole>} />
+        <Route path="shared/:token" element={<SharedPlanPage />} />
         <Route path="reports" element={<RequireRole allow={ANY_SESSION}><MyReportsPage /></RequireRole>} />
         <Route path="support" element={<RequireRole allow={ANY_SESSION}><SupportPage /></RequireRole>} />
         <Route path="support/:id" element={<RequireRole allow={ANY_SESSION}><SupportTicketPage /></RequireRole>} />

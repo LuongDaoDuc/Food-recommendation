@@ -64,6 +64,10 @@ function open(path: string) {
   return queryClient;
 }
 
+// A test here chains several waits of up to 5 s (lazy pages); the default 5 s for the whole test ran out when the
+// machine was busy (22/12/2026: "sign in again instead of making them a Guest" took 5.06 s in a full run, 15/15 alone).
+vi.setConfig({ testTimeout: 15_000 });
+
 const count = (call: string) => calls.filter((c) => c === call).length;
 const button = (name: string | RegExp) => screen.findByRole('button', { name }, { timeout: 5000 });
 /** Sign out is in the account menu of the top bar (ch.139). */

@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { BLOOD_TYPE_FOOD_NAMES, BLOOD_TYPE_LIST, bloodTypeList, BloodTypeNote, DishBloodType } from './bloodType';
+import { BLOOD_TYPE_FOOD_NAMES, BLOOD_TYPE_LIST, BLOOD_TYPE_STUDY, bloodTypeList, BloodTypeNote, DishBloodType } from './bloodType';
 import { compactPreferences, DEFAULT_HEALTH, EMPTY_PREFERENCES, HealthFields, PreferencesFields } from './forms';
 import { setLang } from './i18n';
 import { VI } from './locales/vi';
@@ -62,6 +62,32 @@ describe('Blood type food list (ch.122)', () => {
     expect(bloodTypeList('A').recommended).toContain('Tofu');
     expect(bloodTypeList('A').avoid).toContain('Beef');
     expect(bloodTypeList('O').recommended).not.toContain('Hot dogs');
+  });
+
+  it('says why the book gives the list and what Wang 2014 measured, with its numbers (ch.167)', () => {
+    const { container } = render(<Form onValue={() => {}} />);
+    const select = screen.getByLabelText('Prefer foods by blood type (optional)');
+    fireEvent.change(select, { target: { value: 'A' } });
+    const study = container.querySelector('[data-blood-type-study]')!.textContent!;
+    expect(study).toContain('vegetarian diet');
+    expect(study).toContain('1,455 young adults');
+    expect(study).toContain('no extra benefit');
+    const rows = () => [...container.querySelectorAll('[data-blood-type-study-table] tbody tr')].map((row) => row.textContent);
+    expect(rows()).toHaveLength(9);
+    expect(rows()).toContain('Systolic blood pressure (mm Hg)117.6115.4< 0.001');
+    fireEvent.change(select, { target: { value: 'O' } });
+    expect(rows()).toEqual(['Triglycerides (mmol/L)1.040.91< 0.001']);
+    fireEvent.change(select, { target: { value: 'B' } });
+    expect(container.querySelector('[data-blood-type-study]')!.textContent).toContain('not clearly linked');
+    expect(Object.keys(BLOOD_TYPE_STUDY)).toEqual(['A', 'B', 'AB', 'O']);
+  });
+
+  it('writes the numbers of the study the Vietnamese way', () => {
+    setLang('vi');
+    const { container } = render(<Form onValue={() => {}} />);
+    fireEvent.change(container.querySelector('[data-blood-type-field] select')!, { target: { value: 'O' } });
+    const rows = [...container.querySelectorAll('[data-blood-type-study-table] tbody tr')].map((row) => row.textContent);
+    expect(rows).toEqual([`${VI['Triglycerides (mmol/L)']}1,040,91< 0,001`]);
   });
 
   it('has the same marks as the Backend list', () => {

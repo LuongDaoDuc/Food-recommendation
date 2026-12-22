@@ -156,6 +156,23 @@ test('profile: blood type above the conditions, its list, saved with the health 
   const list = page.locator('[data-blood-type-list]');
   await expect(list).toContainText('Preferred for type A:');
   await expect(list).toContainText('Limited for type A:');
+  // Ch.167: why the book gives the list, what Wang 2014 measured, and its numbers one click away.
+  await expect(list.locator('[data-blood-type-study]')).toContainText('vegetarian diet');
+  await expect(list.locator('[data-blood-type-study]')).toContainText('no extra benefit');
+  await list.getByText('Study results for type A, for reference').click();
+  const table = list.locator('[data-blood-type-study-table] table');
+  await expect(table.locator('tbody tr')).toHaveCount(9);
+  const fits = await table.evaluate((el) => el.getBoundingClientRect().right <= document.documentElement.clientWidth);
+  expect(fits).toBe(true);
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 812 });
+  const phone = await table.evaluate((el) => ({
+    tableFits: el.getBoundingClientRect().right <= document.documentElement.clientWidth,
+    pageScrollsSideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  }));
+  await page.setViewportSize(desktop);
+  expect(phone).toEqual({ tableFits: true, pageScrollsSideways: false });
+  facts.set('bloodTypeStudy', { rowsTypeA: await table.locator('tbody tr').count(), tableFitsWidth: fits, phone375: phone });
   await page.getByRole('button', { name: 'Save profile' }).click();
   await expect(page.getByText('Health profile saved.')).toBeVisible();
   await page.reload();

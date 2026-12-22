@@ -1214,6 +1214,10 @@ export class MealPlansService {
     return this.swaps.run(planId, async () => {
       for (let attempt = 1; attempt <= SWAP_ATTEMPTS; attempt += 1) {
         const plan = await this.findOwned(principal, planId);
+        // Ch.168 (user decision 22/12/2026): rebuilding counts as a plan, so like making one again (ch.158) it keeps
+        // to the length of the tier now; a 28-day plan from the 12-month plan stays readable and its dishes can still
+        // be swapped one by one, which is not counted. Refused before anything is made; the plan is given back.
+        await this.checkPlanLength(principal, plan.days);
         // The person chose among dishes that are no longer all there.
         if (input.keepItemIds.some((id) => !plan.items.some((item) => item.id === id))) throw planChanged();
         const keep = new Set(input.keepItemIds);

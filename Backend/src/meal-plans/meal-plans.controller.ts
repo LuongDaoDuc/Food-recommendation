@@ -156,6 +156,10 @@ export class MealPlansController {
   })
   @ApiOkResponse({ type: RebuiltMealPlanDto })
   @ApiBadRequestResponse({ description: 'nothing_to_rebuild: every dish is kept.' })
+  @ApiForbiddenResponse({
+    description: 'plan_limit_reached: Free plans of this month used. plan_too_long: the plan has more days than this '
+      + 'account\'s tier allows now (ch.158 reuse, ch.168 rebuild).',
+  })
   @ApiNotFoundResponse({ description: 'Meal plan not found.' })
   @ApiUnprocessableEntityResponse({
     description: 'no_rebuild_keeps_targets: no day could change. not_enough_recipes: too few recipes match.',
@@ -182,6 +186,10 @@ export class MealPlansController {
       + 'restrictions, recipes not suggested. Dishes that no longer fit are replaced and listed.',
   })
   @ApiCreatedResponse({ type: ReusedMealPlanDto })
+  @ApiForbiddenResponse({
+    description: 'plan_limit_reached: Free plans of this month used. plan_too_long: the plan has more days than this '
+      + 'account\'s tier allows now (ch.158 reuse, ch.168 rebuild).',
+  })
   @ApiNotFoundResponse({ description: 'Meal plan not found.' })
   @ApiUnprocessableEntityResponse({ description: 'No health profile, or not enough recipes match the preferences.' })
   reuse(

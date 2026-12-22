@@ -2554,6 +2554,12 @@ describe('Menu recommendation API (e2e)', () => {
       const reuseRefused = await http().post(`/api/v1/meal-plans/${longPlan.id}/reuse`).set(auth(user)).send({}).expect(403);
       expect(reuseRefused.body.error).toMatchObject({ code: 'plan_too_long', details: { maxDays: 7 } });
       expect((await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body.usedThisMonth).toBe(usedBefore);
+      // Ch.168: rebuilding it is refused the same way (whole plan or one day), and nothing is counted.
+      const rebuildRefused = await http().post(`/api/v1/meal-plans/${longPlan.id}/rebuild`).set(auth(user))
+        .send({ keepItemIds: [] }).expect(403);
+      expect(rebuildRefused.body.error).toMatchObject({ code: 'plan_too_long', details: { maxDays: 7 } });
+      await http().post(`/api/v1/meal-plans/${longPlan.id}/rebuild`).set(auth(user)).send({ keepItemIds: [], dayIndex: 0 }).expect(403);
+      expect((await http().get('/api/v1/subscription').set(auth(user)).expect(200)).body.usedThisMonth).toBe(usedBefore);
     }, 60_000);
 
     it('ch.166: the 12-month plan makes plans of up to 28 days; without it they stay but cannot be made again', async () => {
@@ -2577,6 +2583,9 @@ describe('Menu recommendation API (e2e)', () => {
         await http().get(`/api/v1/meal-plans/${id}`).set(auth(user)).expect(200);
         const refused = await http().post(`/api/v1/meal-plans/${id}/reuse`).set(auth(user)).send({}).expect(403);
         expect(refused.body.error).toMatchObject({ code: 'plan_too_long', details: { maxDays: 14, yearMaxDays: 28 } });
+        // Ch.168: nor rebuilt.
+        const noRebuild = await http().post(`/api/v1/meal-plans/${id}/rebuild`).set(auth(user)).send({ keepItemIds: [] }).expect(403);
+        expect(noRebuild.body.error).toMatchObject({ code: 'plan_too_long', details: { maxDays: 14 } });
       } finally {
         premiumUsers.delete(user);
       }

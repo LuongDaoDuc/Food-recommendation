@@ -128,7 +128,9 @@ export function Comparison({ title }: { title?: string }) {
 
 /** What the app does, for visitors and Guests. */
 function Landing() {
-  const longest = usePlans().data?.premiumMaxPlanDays;
+  // Ch.167: the longest plan is now the 12-month plan's (ch166), not Premium's 14 days.
+  const plansData = usePlans().data;
+  const longest = plansData && Math.max(plansData.premiumMaxPlanDays, plansData.yearMaxPlanDays ?? 0);
   const { role, trial, startGuest, continueGuest } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState<unknown>(null);
@@ -206,7 +208,7 @@ function Landing() {
         <dl>
           <div><dt>{t('Food.com recipes')}</dt><dd>{num(500000)}+</dd></div>
           <div><dt>{t('Calories each day')}</dt><dd>±5%</dd></div>
-          {/* Ch.145: the longest plan (Premium) comes from GET /service-plans. */}
+          {/* Ch.145/167: the longest plan (12-month plan) comes from GET /service-plans. */}
           <div><dt>{t('Days in a plan')}</dt><dd>{longest ? `1–${num(longest)}` : '…'}</dd></div>
         </dl>
       </section>

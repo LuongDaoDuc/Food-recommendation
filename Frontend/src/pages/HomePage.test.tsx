@@ -58,6 +58,6 @@ describe('HomePage D+ (ch.119)', () => {
     expect(await row('New plans avoid the dishes of your latest plans')).toContain('Your 2 latest plansYour 5 latest plans');
     expect(await row('Offers from sponsors')).toContain('deeper coupons on the 12-month plan');
     expect(await row('Ask for help')).toContain('Conversation on the site, answered first');
-    expect(await screen.findByText('1–14')).toBeTruthy();
+    expect(await screen.findByText('1–28')).toBeTruthy();
   });
 });

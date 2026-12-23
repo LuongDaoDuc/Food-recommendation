@@ -136,6 +136,7 @@ export class AdminPaymentsService {
           where: { id }, data: { status: 'refunded', refundedAt: now, refundedBy: actorId, refundTxnNo: result.transactionNo },
         });
         const moved = payment.subscriptionId ? await endRefundedPeriod(tx, payment.subscriptionId, now) : { periods: 0, ms: 0 };
+        const codeGivenBack = await giveCodeBack(tx, payment.discountCodeId);
         await tx.auditEvent.create({
           data: {
             id: randomUUID(), actorUserId: actorId, targetUserId: payment.userId, occurredAt: now,
@@ -143,7 +144,7 @@ export class AdminPaymentsService {
             metadata: {
               reason, paymentId: id, amountVnd: payment.amountVnd, refundVnd, partial: refundVnd < payment.amountVnd,
               suggestedVnd: quote?.suggestedVnd ?? null, usedDays: quote?.usedDays ?? null, periodDays: quote?.periodDays ?? null,
-              transactionStatus: result.transactionStatus,
+              transactionStatus: result.transactionStatus, codeGivenBack,
               laterPeriodsMoved: moved.periods, laterPeriodsMovedMs: moved.ms,
             },
           },
@@ -174,11 +175,13 @@ export class AdminPaymentsService {
         throw new ConflictException({ code: 'payment_not_refunding', message: 'Only a payment whose refund is unsettled can be settled by hand.' });
       }
       let moved = { periods: 0, ms: 0 };
+      let codeGivenBack = false;
       if (outcome === 'refunded') {
         await tx.payment.update({
           where: { id }, data: { status: 'refunded', refundedAt: now, refundedBy: actorId, refundTxnNo: refundTxnNo ?? null },
         });
         if (payment.subscriptionId) moved = await endRefundedPeriod(tx, payment.subscriptionId, now);
+        codeGivenBack = await giveCodeBack(tx, payment.discountCodeId);
       } else {
         await tx.payment.update({ where: { id }, data: { status: 'paid', refundAmountVnd: null } });
       }
@@ -188,7 +191,7 @@ export class AdminPaymentsService {
           eventType: PAYMENT_REFUND_SETTLED_EVENT, outcome: 'success',
           metadata: {
             reason, paymentId: id, outcome, amountVnd: payment.amountVnd, refundVnd: payment.refundAmountVnd ?? payment.amountVnd,
-            refundTxnNo: refundTxnNo ?? null,
+            refundTxnNo: refundTxnNo ?? null, codeGivenBack,
             laterPeriodsMoved: moved.periods, laterPeriodsMovedMs: moved.ms,
           },
         },
@@ -283,6 +286,16 @@ export class AdminPaymentsService {
       rethrowDatabaseError(error);
     }
   }
+}
+
+/**
+ * Ch.171 (user decision 2026-12-23): a refunded payment gives its discount code back: one use less, and the person may
+ * use the code again (PaymentsService.price no longer counts refunded payments).
+ */
+async function giveCodeBack(tx: Prisma.TransactionClient, discountCodeId: string | null): Promise<boolean> {
+  if (!discountCodeId) return false;
+  const done = await tx.discountCode.updateMany({ where: { id: discountCodeId, usedCount: { gt: 0 } }, data: { usedCount: { decrement: 1 } } });
+  return done.count > 0;
 }
 
 function toAdminDto(row: AdminRow, now: Date): AdminPaymentDto {

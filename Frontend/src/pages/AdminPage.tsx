@@ -7,7 +7,8 @@ import { locale, num, t } from '../i18n';
 import { PageTitle } from '../pageTitle';
 import { Pager } from '../paging';
 import { useStepUp } from '../stepUp';
-import { dateTime, ErrorBox, label } from '../ui';
+import { dateTime, dayOfTime, ErrorBox, label } from '../ui';
+import { vnd } from '../premium';
 import { PersonHealth } from './AdminHealth';
 
 const STATUS_FILTERS = ['active', 'disabled', 'locked', 'unverified'] as const;
@@ -440,6 +441,26 @@ const ACTION_TEXT: Record<Action, string> = {
   'make-user': 'Demote to user', unlock: 'Remove sign-in lock', revoke: 'Sign out all sessions',
 };
 
+/**
+ * Ch.171: disabling an account or making it an administrator leaves its Premium unused (it keeps running out, and
+ * administrators have no user features), so the confirmation says so and points to the refund, which the
+ * administrator decides on Plans and prices.
+ */
+function PremiumLeft({ premium, action }: { premium: { until: string; refundableVnd: number }; action: 'disable' | 'make-admin' }) {
+  const date = dayOfTime(premium.until);
+  const what = action === 'disable'
+    ? t('This account has Premium until {date}. Disabling it does not stop or refund that time.', { date })
+    : t('This account has Premium until {date}. An administrator account cannot use it, and the time is not stopped or refunded.', { date });
+  const refund = premium.refundableVnd === 0
+    ? t('Nothing was paid for the time left, so there is nothing to refund.')
+    : t('The unused part of what was paid is {amount}; refund it first on Plans and prices if you decide to.', { amount: vnd(premium.refundableVnd) });
+  return (
+    <p className="warn" data-premium-left>
+      {what} {refund} <Link to="/admin/plans">{t('Plans and prices')}</Link>
+    </p>
+  );
+}
+
 export function AdminUserPage() {
   const id = useParams().id ?? '';
   // A new account starts with no action, reason or password prompt from the previous one.
@@ -515,6 +536,9 @@ function AdminUserDetail({ id }: { id: string }) {
         {action && (
           <form onSubmit={submit} className="confirm">
             <p><b>{t(ACTION_TEXT[action])}</b>{' — '}{t('the reason will be written to the audit log.')}</p>
+            {(action === 'disable' || action === 'make-admin') && u.premium && (
+              <PremiumLeft premium={u.premium} action={action} />
+            )}
             <input disabled={run.isPending} required minLength={3} maxLength={200} aria-label={t('Reason')}
               placeholder={t('Reason (3–200 characters)')} value={reason} onChange={(e) => setReason(e.target.value)} />
             <div className="row">

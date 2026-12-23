@@ -636,6 +636,8 @@ export interface AdminUser {
   sharesHealth: boolean;
   /** Ch.144: a Premium period in force now. */
   tier: 'free' | 'premium';
+  /** Ch.171: Premium not over yet (in force or bought ahead) and the unused part of its paid periods. */
+  premium: { until: string; refundableVnd: number } | null;
   lockedUntil: string | null;
   activeSessions: number;
   createdAt: string;

@@ -12,6 +12,11 @@ export const MAX_PENDING_PAYMENTS = 3;
  * an amount; checked again in the chapter 137 live run).
  */
 export const MIN_PAYMENT_VND = 5_000;
+/**
+ * Ch.171 (user request 2026-12-23): Premium periods bought ahead (not started yet) an account may have; a new payment
+ * is refused beyond it, before going to VNPay, so a few clicks too many cannot buy years ahead. A team choice.
+ */
+export const MAX_PERIODS_AHEAD = 2;
 
 export const PAYMENT_STATUSES = ['pending', 'paid', 'failed', 'refunding', 'refunded'] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];

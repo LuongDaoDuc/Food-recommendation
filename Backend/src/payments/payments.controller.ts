@@ -45,7 +45,7 @@ export class PaymentsController {
   @ApiOperation({ summary: 'Price of a Premium plan with an optional discount code (nothing is started)' })
   @ApiOkResponse({ type: QuoteResultDto })
   @ApiBadRequestResponse({ description: 'discount_code_invalid, payment_amount_too_low' })
-  @ApiConflictResponse({ description: 'service_plan_not_on_sale, discount_code_already_used' })
+  @ApiConflictResponse({ description: 'service_plan_not_on_sale, discount_code_already_used, premium_too_far_ahead' })
   quote(@CurrentUser() user: AuthenticatedUser, @Body() input: QuoteDto): Promise<QuoteResultDto> {
     return this.payments.quote(user.id, input);
   }
@@ -59,7 +59,7 @@ export class PaymentsController {
   @ApiOperation({ summary: 'Start paying for Premium; returns the VNPay sandbox address to open (ch.137)' })
   @ApiCreatedResponse({ type: CreatedPaymentDto })
   @ApiBadRequestResponse({ description: 'discount_code_invalid, payment_amount_too_low' })
-  @ApiConflictResponse({ description: 'service_plan_not_on_sale, discount_code_already_used' })
+  @ApiConflictResponse({ description: 'service_plan_not_on_sale, discount_code_already_used, premium_too_far_ahead' })
   @ApiTooManyRequestsResponse({ description: 'payment_too_many_pending, rate_limited' })
   create(@CurrentUser() user: AuthenticatedUser, @Body() input: CreatePaymentDto, @Req() req: Request): Promise<CreatedPaymentDto> {
     return this.payments.create(user.id, input, req.ip);

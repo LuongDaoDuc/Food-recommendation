@@ -8,7 +8,8 @@ import { PolicySections, PrivacySection } from './PrivacyPage';
  * them together with the code. Numbers that an administrator can change (prices, monthly plans, days) are not
  * written here: the Pricing page reads them from GET /service-plans.
  * Sources in the code: Backend src/subscriptions/subscriptions.ts (Free and Premium), src/payments/payments.ts
- * (15-minute payments), payments.service.ts (a new period starts after the latest one, one code per account),
+ * (15-minute payments), payments.service.ts (a new period starts after the latest one, one code per account;
+ * ch.171: at most MAX_PERIODS_AHEAD periods ahead, a refunded payment gives its code back),
  * admin-payments.service.ts (refund through VNPay, once, the period ends at once; ch.170: by default the unused
  * part of the period, payments.ts refundQuote).
  * Refunds (user decision 2026-12-20): an administrator decides each request; no time limit is promised.
@@ -56,8 +57,8 @@ export const TERMS: PrivacySection[] = [
     title: 'Paying for Premium',
     rows: [
       ['How', 'Through VNPay, from the Account page. One payment buys one period of Premium.'],
-      ['No automatic renewal', 'Premium does not renew by itself, and nothing is charged later. Paying again adds a new period after the one you have.'],
-      ['Discount codes', 'A code lowers the price of one payment. Each account can use a code once.'],
+      ['No automatic renewal', 'Premium does not renew by itself, and nothing is charged later. Paying again adds a new period after the one you have. You can have at most 2 periods bought ahead that have not started yet.'],
+      ['Discount codes', 'A code lowers the price of one payment. Each account can use a code once; a refunded payment gives its code back.'],
       ['Unfinished payments', 'A payment not finished within 15 minutes is shown as expired. If money left your account anyway, press "Check with VNPay" next to the payment on the Account page, or ask support.'],
       ['Test environment', 'This version uses the VNPay test environment, so no real money is taken.'],
     ],
@@ -102,6 +103,7 @@ export const REFUNDS: PrivacySection[] = [
       ['Where the money goes', 'Back through VNPay to the card or account you paid with. How soon it arrives depends on your bank.'],
       ['Premium', 'The period that payment bought ends at once. A period bought with another payment keeps its own dates.'],
       ['Once', 'A payment can be refunded only once.'],
+      ['Discount code', 'A code used for that payment is given back, so you can use it again.'],
       ['Meal plans', 'Plans you made stay in your account.'],
     ],
   },

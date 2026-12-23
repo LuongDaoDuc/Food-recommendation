@@ -45,6 +45,32 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('account actions', () => {
+  it('ch.171: disabling or granting admin to an account with Premium says what is left and where to refund', async () => {
+    api.user.mockImplementation(async (id: string) => account(id, { premium: { until: '2027-01-31T00:00:00Z', refundableVnd: 37935 } }));
+    renderAt('/admin/users/bob');
+    fireEvent.click(await screen.findByRole('button', { name: 'Disable account' }));
+    const left = document.querySelector('[data-premium-left]')!;
+    expect(left.textContent).toContain('Disabling it does not stop or refund that time.');
+    expect(left.textContent).toContain('The unused part of what was paid is 37,935 VND');
+    expect(left.querySelector('a')!.getAttribute('href')).toBe('/admin/plans');
+    fireEvent.click(button('Grant admin role'));
+    expect(document.querySelector('[data-premium-left]')!.textContent).toContain('An administrator account cannot use it');
+    fireEvent.click(button('Sign out all sessions'));
+    expect(document.querySelector('[data-premium-left]')).toBeNull();
+  });
+
+  it('ch.171: Premium given without a payment has nothing to refund; no Premium, no note', async () => {
+    api.user.mockImplementation(async (id: string) => account(id, id === 'ann'
+      ? { premium: { until: '2027-01-31T00:00:00Z', refundableVnd: 0 } } : { premium: null }));
+    renderAt('/admin/users/ann');
+    fireEvent.click(await screen.findByRole('button', { name: 'Disable account' }));
+    expect(document.querySelector('[data-premium-left]')!.textContent).toContain('there is nothing to refund');
+    cleanup();
+    renderAt('/admin/users/bob');
+    fireEvent.click(await screen.findByRole('button', { name: 'Disable account' }));
+    expect(document.querySelector('[data-premium-left]')).toBeNull();
+  });
+
   it('runs the confirmed action; the others and the reason are locked during the password prompt', async () => {
     api.setStatus.mockRejectedValueOnce(new ApiError(403, 'step_up_required', 'x')).mockResolvedValueOnce({});
     renderAt('/admin/users/bob');

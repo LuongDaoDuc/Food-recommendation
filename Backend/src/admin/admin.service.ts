@@ -10,6 +10,7 @@ import { rethrowDatabaseError, withDatabase } from '../common/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { ACTIVE_HEALTH_SHARING } from '../privacy/health-sharing';
 import { activeSubscription } from '../subscriptions/subscriptions';
+import { refundQuote } from '../payments/payments';
 import {
   AdminStatsDto,
   AdminUserDto,
@@ -39,6 +40,12 @@ const USER_SELECT = (now: Date) =>
         // Ch.144: Free or Premium at `now`, for the Accounts table (a payment complaint starts there).
         subscriptions: { where: activeSubscription(now) },
       },
+    },
+    // Ch.171: periods not refunded and not over, with what was paid for them, so disabling an account or making it an
+    // administrator says what Premium it still has and the unused part that could be refunded first.
+    subscriptions: {
+      where: { refundedAt: null, endsAt: { gt: now } },
+      select: { startsAt: true, endsAt: true, payments: { where: { status: 'paid' }, select: { amountVnd: true } } },
     },
   }) satisfies Prisma.UserSelect;
 
@@ -293,6 +300,19 @@ export class AdminService {
   }
 }
 
+/**
+ * Ch.171: the end of the last period not refunded, and the unused part of the paid ones (refundQuote, as a refund
+ * would suggest). Periods given without a payment (scripts) have nothing to refund.
+ */
+export function premiumLeft(periods: UserRow['subscriptions'], now: Date): AdminUserDto['premium'] {
+  if (periods.length === 0) return null;
+  const until = new Date(Math.max(...periods.map((p) => p.endsAt.getTime())));
+  const refundableVnd = periods.reduce(
+    (sum, p) => sum + p.payments.reduce((s, pay) => s + refundQuote(pay.amountVnd, p, now).suggestedVnd, 0), 0,
+  );
+  return { until: until.toISOString(), refundableVnd };
+}
+
 function toDto(row: UserRow, now: Date): AdminUserDto {
   return {
     id: row.id,
@@ -305,6 +325,7 @@ function toDto(row: UserRow, now: Date): AdminUserDto {
     activeSessions: row._count.sessions,
     sharesHealth: row._count.healthSharing > 0,
     tier: row._count.subscriptions > 0 ? 'premium' : 'free',
+    premium: premiumLeft(row.subscriptions, now),
     createdAt: row.createdAt.toISOString(),
     lastLoginAt: row.lastLoginAt?.toISOString() ?? null,
   };

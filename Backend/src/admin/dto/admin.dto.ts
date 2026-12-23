@@ -121,6 +121,12 @@ export class AuditQueryDto {
   limit?: number;
 }
 
+/** Ch.171: what disabling an account or making it an administrator leaves unused. */
+export class AdminUserPremiumDto {
+  @ApiProperty({ format: 'date-time', description: 'End of the last period not refunded.' }) until!: string;
+  @ApiProperty({ description: 'Unused part of the paid periods, as refunds suggest (whole days, rounded down).' }) refundableVnd!: number;
+}
+
 export class AdminUserDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() email!: string;
@@ -132,6 +138,11 @@ export class AdminUserDto {
   @ApiProperty() activeSessions!: number;
   @ApiProperty({ description: 'The person lets administrators view their health data (ch.130).' }) sharesHealth!: boolean;
   @ApiProperty({ enum: ['free', 'premium'], description: 'A Premium period in force now (ch.144).' }) tier!: 'free' | 'premium';
+  @ApiProperty({
+    nullable: true, type: AdminUserPremiumDto,
+    description: 'Ch.171: Premium not over yet (in force or bought ahead); null when there is none.',
+  })
+  premium!: AdminUserPremiumDto | null;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ nullable: true, type: String, format: 'date-time' }) lastLoginAt!: string | null;
 }

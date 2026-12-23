@@ -1,7 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { AdminService, statusWhere } from './admin.service';
+import { AdminService, premiumLeft, statusWhere } from './admin.service';
 
 const ADMIN = '11111111-1111-4111-8111-111111111111';
 const OTHER_ADMIN = '22222222-2222-4222-8222-222222222222';
@@ -11,7 +11,7 @@ const NOW = new Date('2026-11-25T12:00:00.000Z');
 function row(id: string, role: string, isActive = true) {
   return {
     id, emailNormalized: `${id.slice(0, 4)}@example.com`, emailDisplay: null, role, isActive,
-    emailVerifiedAt: NOW, lockedUntil: null, createdAt: NOW, lastLoginAt: null, _count: { sessions: 2 },
+    emailVerifiedAt: NOW, lockedUntil: null, createdAt: NOW, lastLoginAt: null, _count: { sessions: 2 }, subscriptions: [],
   };
 }
 
@@ -197,7 +197,18 @@ describe('AdminService', () => {
     const { service } = setup({ [USER]: { role: 'user', isActive: true } });
     const dto = await service.getUser(USER);
     expect(Object.keys(dto).sort()).toEqual(
-      ['activeSessions', 'createdAt', 'email', 'emailVerified', 'id', 'isActive', 'lastLoginAt', 'lockedUntil', 'role', 'sharesHealth', 'tier'],
+      ['activeSessions', 'createdAt', 'email', 'emailVerified', 'id', 'isActive', 'lastLoginAt', 'lockedUntil', 'premium', 'role', 'sharesHealth', 'tier'],
     );
+    expect(dto.premium).toBeNull();
+  });
+
+  it('ch.171: says until when Premium lasts and the unused part of the paid periods', () => {
+    const now = new Date('2026-12-29T00:00:00Z');
+    const month = { startsAt: new Date('2026-12-01T00:00:00Z'), endsAt: new Date('2027-01-01T00:00:00Z'), payments: [{ amountVnd: 49000 }] };
+    const ahead = { startsAt: month.endsAt, endsAt: new Date('2027-02-01T00:00:00Z'), payments: [{ amountVnd: 49000 }] };
+    const given = { startsAt: ahead.endsAt, endsAt: new Date('2027-03-01T00:00:00Z'), payments: [] };
+    // 3 of 31 days unused (4,741) + the period bought ahead in full (49,000); the period given by a script has no payment.
+    expect(premiumLeft([month, ahead, given], now)).toEqual({ until: '2027-03-01T00:00:00.000Z', refundableVnd: 4741 + 49000 });
+    expect(premiumLeft([], now)).toBeNull();
   });
 });

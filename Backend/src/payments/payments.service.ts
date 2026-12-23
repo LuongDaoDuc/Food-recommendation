@@ -10,7 +10,7 @@ import { codeDto } from '../subscriptions/admin-plans.service';
 import { ServicePlanCode } from '../subscriptions/subscriptions';
 import { CreatePaymentDto, CreatedPaymentDto, PaymentDto, QuoteDto, QuoteResultDto } from './dto/payment.dto';
 import {
-  MAX_PENDING_PAYMENTS, MIN_PAYMENT_VND, PAYMENT_CREATED_EVENT, PAYMENT_FAILED_EVENT, PAYMENT_PAID_EVENT,
+  MAX_PENDING_PAYMENTS, MAX_PERIODS_AHEAD, MIN_PAYMENT_VND, PAYMENT_CREATED_EVENT, PAYMENT_FAILED_EVENT, PAYMENT_PAID_EVENT,
   PAYMENT_TTL_MINUTES, SettledBy, addMonths, discounted, orderInfo, shownStatus,
 } from './payments';
 import {
@@ -21,7 +21,8 @@ import { VnpayClient, VnpayError } from './vnpay-client.service';
 
 const SERIALIZABLE = { isolationLevel: Prisma.TransactionIsolationLevel.Serializable };
 /** Statuses in which a discount code counts as used by the account. */
-const USED_STATUSES = ['paid', 'refunding', 'refunded'];
+/** A code counts as used by these payments; ch.171: not by a refunded one, which gave the code back. */
+const USED_STATUSES = ['paid', 'refunding'];
 
 type PaymentWithEnd = Payment & { subscription?: { endsAt: Date } | null };
 
@@ -216,6 +217,16 @@ export class PaymentsService {
     const plan = await tx.servicePlan.findUnique({ where: { code: input.planCode } });
     if (!plan || !plan.active) {
       throw new ConflictException({ code: 'service_plan_not_on_sale', message: 'This plan is not on sale.' });
+    }
+    const ahead = await tx.subscription.findMany({
+      where: { userId, refundedAt: null, startsAt: { gt: now } }, orderBy: { endsAt: 'desc' }, select: { endsAt: true },
+    });
+    if (ahead.length >= MAX_PERIODS_AHEAD) {
+      throw new ConflictException({
+        code: 'premium_too_far_ahead',
+        message: `You already have ${ahead.length} Premium periods bought ahead; buy again after the next one starts.`,
+        details: { limit: MAX_PERIODS_AHEAD, premiumUntil: ahead[0].endsAt.toISOString() },
+      });
     }
     let percent = 0;
     if (input.discountCode) {

@@ -62,6 +62,8 @@ const prismaMock = {
       {
         id: USER, emailNormalized: 'bob@example.com', emailDisplay: 'Bob@Example.com', role: 'user', isActive: true,
         emailVerifiedAt: NOW, lockedUntil: null, createdAt: NOW, lastLoginAt: null, _count: { sessions: 1, healthSharing: 1, subscriptions: 1 },
+        // Ch.171: the Premium period behind tier 'premium' (given by a script, so nothing paid to refund).
+        subscriptions: [{ startsAt: new Date('2026-01-01T00:00:00Z'), endsAt: new Date('2099-01-01T00:00:00Z'), payments: [] }],
       },
     ]),
   },
@@ -329,6 +331,7 @@ describe('Admin API authorization (e2e)', () => {
     expect(res.body.items[0]).toEqual({
       id: USER, email: 'Bob@Example.com', role: 'user', isActive: true, emailVerified: true,
       lockedUntil: null, activeSessions: 1, sharesHealth: true, tier: 'premium', createdAt: NOW.toISOString(), lastLoginAt: null,
+      premium: { until: '2099-01-01T00:00:00.000Z', refundableVnd: 0 },
     });
     expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|weight|bmi|condition/i);
   });

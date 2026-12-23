@@ -62,6 +62,11 @@ function fakeDb() {
     discountCode: {
       findUnique: jest.fn(async ({ where }: Row) => db.codes.find((c) => matches(c, where)) ?? null),
       findUniqueOrThrow: jest.fn(async ({ where }: Row) => db.codes.find((c) => matches(c, where))),
+      updateMany: jest.fn(async ({ where, data }: Row) => {
+        const rows = db.codes.filter((c) => matches(c, where));
+        rows.forEach((c) => { c.usedCount -= data.usedCount.decrement; });
+        return { count: rows.length };
+      }),
       update: jest.fn(async ({ where, data }: Row) => {
         const row = db.codes.find((c) => c.id === where.id)!;
         row.usedCount += data.usedCount.increment;
@@ -446,6 +451,48 @@ describe('chapter 137: refunds and revenue (administrators)', () => {
     const settled = await unknown.admin.settleRefund(ADMIN, unknown.id, 'refunded', 'seen in the VNPay portal', undefined, NOW);
     expect(settled.refundAmountVnd).toBe(20000);
     expect(unknown.db.audits.at(-1)).toMatchObject({ metadata: expect.objectContaining({ refundVnd: 20000 }) });
+  });
+
+  it('ch.171: a refund gives the discount code back: one use less, and the person may use it again', async () => {
+    const ctx = setup({ query: (txnRef) => paid(txnRef, 41650) });
+    const row = addCode(ctx.db, { maxUses: 1 });
+    const first = await ctx.service.create(USER, { planCode: 'premium_month', discountCode: 'SAVE15' }, undefined, NOW);
+    await ctx.service.confirmReturn(USER, signedReturn(first.txnRef, 41650), NOW);
+    expect(row.usedCount).toBe(1);
+    // The one use is taken, so the code is used up (for everyone).
+    expect(await code(ctx.service.quote(USER, { planCode: 'premium_month', discountCode: 'SAVE15' }, NOW))).toBe('discount_code_invalid');
+    await ctx.admin.refund(ADMIN, first.id, 'customer asked', NOW);
+    expect(row.usedCount).toBe(0);
+    expect(ctx.db.audits.at(-1)).toMatchObject({ metadata: expect.objectContaining({ codeGivenBack: true }) });
+    expect(await ctx.service.quote(USER, { planCode: 'premium_month', discountCode: 'SAVE15' }, NOW)).toMatchObject({ discountPercent: 15 });
+  });
+
+  it('ch.171: a refund settled by hand gives the code back too; settled as not refunded it keeps it', async () => {
+    const ctx = setup({ query: (txnRef) => paid(txnRef, 41650), refund: () => new VnpayError('network', null, 'timeout') });
+    const row = addCode(ctx.db);
+    const made = await ctx.service.create(USER, { planCode: 'premium_month', discountCode: 'SAVE15' }, undefined, NOW);
+    await ctx.service.confirmReturn(USER, signedReturn(made.txnRef, 41650), NOW);
+    await code(ctx.admin.refund(ADMIN, made.id, 'customer asked', NOW));
+    await ctx.admin.settleRefund(ADMIN, made.id, 'not_refunded', 'not in the portal', undefined, NOW);
+    expect(row.usedCount).toBe(1);
+    await code(ctx.admin.refund(ADMIN, made.id, 'customer asked', NOW));
+    await ctx.admin.settleRefund(ADMIN, made.id, 'refunded', 'seen in the portal', undefined, NOW);
+    expect(row.usedCount).toBe(0);
+  });
+
+  it('ch.171: at most 2 periods bought ahead; the next payment is refused before VNPay', async () => {
+    const ctx = setup({ query: (txnRef) => paid(txnRef, 49000) });
+    for (let i = 0; i < 3; i += 1) {
+      const made = await ctx.service.create(USER, { planCode: 'premium_month' }, undefined, NOW);
+      await ctx.service.confirmReturn(USER, signedReturn(made.txnRef, 49000), NOW);
+    }
+    // The first starts now; the second and third are ahead.
+    expect(ctx.db.subs.filter((s) => s.startsAt > NOW)).toHaveLength(2);
+    expect(await code(ctx.service.quote(USER, { planCode: 'premium_month' }, NOW))).toBe('premium_too_far_ahead');
+    expect(await code(ctx.service.create(USER, { planCode: 'premium_year' }, undefined, NOW))).toBe('premium_too_far_ahead');
+    // Once the second has started, one more can be bought.
+    const later = new Date(ctx.db.subs[1].startsAt.getTime() + 1000);
+    expect((await ctx.service.quote(USER, { planCode: 'premium_month' }, later)).amountVnd).toBe(49000);
   });
 
   it('adds up paid, refunded, net and discounts by day and plan', async () => {

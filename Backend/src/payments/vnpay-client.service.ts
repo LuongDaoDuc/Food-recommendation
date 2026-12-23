@@ -79,15 +79,21 @@ export class VnpayClient {
     };
   }
 
-  /** Full refund of a paid payment. */
+  /**
+   * Refund of a paid payment: `refundVnd` (ch.170) is what goes back; less than `amountVnd` (what was paid) is sent as a
+   * partial refund. Left out, the whole payment.
+   */
   async refund(
-    payment: { txnRef: string; amountVnd: number; gatewayTxnNo: string; gatewayCreateDate: string; orderInfo: string },
+    payment: {
+      txnRef: string; amountVnd: number; refundVnd?: number; gatewayTxnNo: string; gatewayCreateDate: string; orderInfo: string;
+    },
     createBy: string,
     now = new Date(),
   ): Promise<RefundResult> {
     const config = this.require();
+    const refundVnd = payment.refundVnd ?? payment.amountVnd;
     const body = buildRefundBody(config, {
-      requestId: randomUUID().replace(/-/g, ''), txnRef: payment.txnRef, amountVnd: payment.amountVnd,
+      requestId: randomUUID().replace(/-/g, ''), txnRef: payment.txnRef, amountVnd: refundVnd, partial: refundVnd < payment.amountVnd,
       transactionNo: payment.gatewayTxnNo, transactionDate: payment.gatewayCreateDate, createBy,
       createDate: vnpayDate(now), ipAddr: SERVER_IP, orderInfo: payment.orderInfo,
     });

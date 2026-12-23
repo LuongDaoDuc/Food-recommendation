@@ -35,8 +35,8 @@ function overview(days: number): RevenueOverview {
     sponsorViews: 12, sponsorClicks: 3, commissionVnd: 3000, totalVnd: -438000, days: list,
     campaigns: [{ campaignId: 'c1', campaignName: 'Dairy sample campaign', sponsorName: 'Sample Dairy Co.', clickRateVnd: 1000, views: 12, clicks: 3, commissionVnd: 3000 }],
     transactions: [
-      { txnRef: 'T1', planCode: 'premium_month', status: 'paid', listPriceVnd: 49000, discountPercent: 0, discountCode: null, amountVnd: 49000, paidAt: '2026-12-20T03:00:00.000Z', refundedAt: null },
-      { txnRef: '=1+1', planCode: 'premium_year', status: 'refunded', listPriceVnd: 490000, discountPercent: 0, discountCode: null, amountVnd: 490000, paidAt: '2026-12-01T03:00:00.000Z', refundedAt: '2026-12-19T03:00:00.000Z' },
+      { txnRef: 'T1', planCode: 'premium_month', status: 'paid', listPriceVnd: 49000, discountPercent: 0, discountCode: null, amountVnd: 49000, paidAt: '2026-12-20T03:00:00.000Z', refundedAt: null, refundAmountVnd: null },
+      { txnRef: '=1+1', planCode: 'premium_year', status: 'refunded', listPriceVnd: 490000, discountPercent: 0, discountCode: null, amountVnd: 490000, paidAt: '2026-12-01T03:00:00.000Z', refundedAt: '2026-12-19T03:00:00.000Z', refundAmountVnd: 367000 },
     ],
     transactionCount: 2,
   };
@@ -93,7 +93,8 @@ describe('chapter 143: revenue page', () => {
     const sheets = revenueSheets(data);
     expect(sheets.map((s) => s.name)).toEqual(['Summary', 'By day', 'By plan', 'Campaigns', 'Payments']);
     expect(sheets[1].rows).toHaveLength(7);
-    expect(sheets[4].rows[0]).toEqual(['T1', 'Premium, 1 month', 'Paid', 49000, 0, null, 49000, '2026-12-20 10:00', null]);
+    expect(sheets[4].rows[0]).toEqual(['T1', 'Premium, 1 month', 'Paid', 49000, 0, null, 49000, '2026-12-20 10:00', null, null]);
+    expect(sheets[4].rows[1].at(-1)).toBe(367000); // ch.170: what went back, which may be a part of what was paid
     expect(JSON.stringify(sheets)).not.toMatch(/@/);
     expect(revenueFileName(data)).toBe('revenue_2026-12-14_2026-12-20.xlsx');
     act(() => setLang('vi'));

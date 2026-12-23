@@ -36,7 +36,7 @@ import { PlanFeedbackBox } from '../planFeedback';
 import { PlanShareBox } from '../planShare';
 import { SponsoredPlanBlock } from '../sponsored';
 import { PlanAllowance, SUBSCRIPTION_KEY, useSubscription } from '../premium';
-import { DescribePanel, PlanTool, PlanToolbar, RebuildNote, RebuildPanel, ReuseNote, ReusePanel, ReuseResult } from './PlanTools';
+import { DescribePanel, PlanTool, PlanToolbar, planTooLongNote, RebuildNote, RebuildPanel, ReuseNote, ReusePanel, ReuseResult } from './PlanTools';
 import { recipeText, RecipeText, useRecipeNames } from '../recipeText';
 import { sideText } from '../sideFoodText';
 
@@ -1348,6 +1348,8 @@ export function MealPlanDetailPage() {
 function PlanDetail({ id }: { id: string }) {
   const { role } = useAuth();
   const isAccount = role === 'user' || role === 'admin';
+  // Ch.169: the plan length of the tier now, so rebuild and reuse can say before a click that this plan is too long.
+  const subscription = useSubscription(role === 'user');
   const queryClient = useQueryClient();
   // Set by the list's links and kept in the browser history; a new plan or a direct visit has none (page 1).
   const navState = useLocation().state as { listPage?: unknown; reused?: ReuseResult } | null;
@@ -1431,6 +1433,7 @@ function PlanDetail({ id }: { id: string }) {
   const p = plan.data;
   const shownDay = Math.min(selectedDay, p.dayPlans.length - 1);
   const tabs = p.dayPlans.length > 1;
+  const tooLong = planTooLongNote(p.dayPlans.length, subscription.data);
   return (
     <section className="plan-detail">
       <p className="back"><Link to={listPage === 1 ? '/meal-plans' : `/meal-plans?page=${listPage}`}>{t('All meal plans')}</Link></p>
@@ -1457,7 +1460,7 @@ function PlanDetail({ id }: { id: string }) {
       {p.dayPlans.length > 3 && <PlanGlance days={p.dayPlans} onSelect={setSelectedDay} />}
       {isAccount && <PlanToolbar open={tool} onOpen={openTool} canRebuild={p.swapAvailable && p.nutritionTargets !== null} />}
       {tool === 'describe' && <DescribePanel plan={p} onDone={() => openTool(null)} />}
-      {tool === 'reuse' && <ReusePanel plan={p} onCancel={() => openTool(null)} />}
+      {tool === 'reuse' && <ReusePanel plan={p} tooLong={tooLong} onCancel={() => openTool(null)} />}
       {navState?.reused && <ReuseNote result={navState.reused} />}
       {!p.swapAvailable && (
         <p className="small warn">
@@ -1468,7 +1471,7 @@ function PlanDetail({ id }: { id: string }) {
       <DoctorWarning conditions={p.healthConditions ?? []} />
       {/* Right above the days: its ticks are in the tables below. */}
       {tool === 'rebuild' && (
-        <RebuildPanel plan={p} kept={kept} shownDay={p.dayPlans[shownDay].dayIndex} onCancel={() => openTool(null)}
+        <RebuildPanel plan={p} kept={kept} shownDay={p.dayPlans[shownDay].dayIndex} tooLong={tooLong} onCancel={() => openTool(null)}
           onDone={(result) => {
             queryClient.setQueryData(['meal-plan', id], result.plan);
             void queryClient.invalidateQueries({ queryKey: ['overview'] });

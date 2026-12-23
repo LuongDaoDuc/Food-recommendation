@@ -709,6 +709,8 @@ model Payment {
   failedAt          DateTime?     @map("failed_at") @db.Timestamptz(6)
   refundedAt        DateTime?     @map("refunded_at") @db.Timestamptz(6)
   refundTxnNo       String?       @map("refund_txn_no") @db.VarChar(32)
+  /// Ch.170: what is (being) refunded, 1..amount_vnd; set while "refunding" and once "refunded", otherwise null.
+  refundAmountVnd   Int?          @map("refund_amount_vnd")
   /// The administrator; no relation, never shown to people.
   refundedBy        String?       @map("refunded_by") @db.Uuid
   user              User?         @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)

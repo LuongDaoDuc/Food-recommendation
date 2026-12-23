@@ -9,7 +9,8 @@ import { PolicySections, PrivacySection } from './PrivacyPage';
  * written here: the Pricing page reads them from GET /service-plans.
  * Sources in the code: Backend src/subscriptions/subscriptions.ts (Free and Premium), src/payments/payments.ts
  * (15-minute payments), payments.service.ts (a new period starts after the latest one, one code per account),
- * admin-payments.service.ts (full refund through VNPay, once, the period ends at once).
+ * admin-payments.service.ts (refund through VNPay, once, the period ends at once; ch.170: by default the unused
+ * part of the period, payments.ts refundQuote).
  * Refunds (user decision 2026-12-20): an administrator decides each request; no time limit is promised.
  */
 export const TERMS: PrivacySection[] = [
@@ -97,7 +98,7 @@ export const REFUNDS: PrivacySection[] = [
     id: 'refund',
     title: 'What a refund does',
     rows: [
-      ['Amount refunded', 'The whole amount of that payment, never a part of it.'],
+      ['Amount refunded', 'The part of the Premium period that payment bought which is not used yet, counted in whole days: a day that has started counts as used. A period bought ahead that has not started yet is refunded in full. The administrator may decide to refund more, never more than you paid.'],
       ['Where the money goes', 'Back through VNPay to the card or account you paid with. How soon it arrives depends on your bank.'],
       ['Premium', 'The period that payment bought ends at once. A period bought with another payment keeps its own dates.'],
       ['Once', 'A payment can be refunded only once.'],

@@ -290,6 +290,8 @@ export function toPaymentDto(row: PaymentWithEnd, now: Date): PaymentDto {
     bankCode: row.bankCode, createdAt: row.createdAt.toISOString(), expiresAt: row.expiresAt.toISOString(),
     paidAt: row.paidAt?.toISOString() ?? null, refundedAt: row.refundedAt?.toISOString() ?? null,
     premiumUntil: row.status === 'paid' ? row.subscription?.endsAt.toISOString() ?? null : null,
+    // Ch.170: refunds before the column were in full (the migration fills them in; `?? amountVnd` for safety).
+    refundAmountVnd: row.status === 'refunding' || row.status === 'refunded' ? row.refundAmountVnd ?? row.amountVnd : null,
   };
 }
 

@@ -71,7 +71,7 @@ describe('chapter 143: revenue overview (administrators)', () => {
     expect(result.transactionCount).toBe(3);
     expect(result.transactions[2]).toEqual({
       txnRef: 'C', planCode: 'premium_month', status: 'paid', listPriceVnd: 49000, discountPercent: 15, discountCode: 'SAVE15',
-      amountVnd: 41650, paidAt: '2026-12-20T03:00:00.000Z', refundedAt: null,
+      amountVnd: 41650, paidAt: '2026-12-20T03:00:00.000Z', refundedAt: null, refundAmountVnd: null,
     });
     expect(Object.keys(result.transactions[0])).not.toContain('email');
   });

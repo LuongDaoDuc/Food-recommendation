@@ -222,6 +222,14 @@ function PaymentHistory() {
   );
 }
 
+/** Ch.170: a refund may be a part of the payment, so the amount is said with the date. */
+export function RefundedNote({ payment }: { payment: Payment }) {
+  if (!payment.refundedAt) return null;
+  return payment.refundAmountVnd !== null && payment.refundAmountVnd < payment.amountVnd
+    ? <> {t('Refunded {amount} on {date}.', { amount: vnd(payment.refundAmountVnd), date: dateTime(payment.refundedAt) })}</>
+    : <> {t('Refunded {date}.', { date: dateTime(payment.refundedAt) })}</>;
+}
+
 export function PaymentSummary({ payment }: { payment: Payment }) {
   return (
     <>
@@ -249,7 +257,7 @@ function PaymentRow({ payment }: { payment: Payment }) {
       <span className="muted">
         {t('Started {date}, order {ref}.', { date: dateTime(payment.createdAt), ref: payment.txnRef })}
         {payment.premiumUntil && <> {t('Premium until {date}.', { date: dayOfTime(payment.premiumUntil) })}</>}
-        {payment.refundedAt && <> {t('Refunded {date}.', { date: dateTime(payment.refundedAt) })}</>}
+        <RefundedNote payment={payment} />
       </span>
       {waiting && (
         <div className="row">

@@ -10,10 +10,13 @@ vi.mock('./auth/AuthProvider', () => ({ useAuth: () => auth.value }));
 const api = vi.hoisted(() => ({
   one: vi.fn(), mark: vi.fn(), unmark: vi.fn(), setNote: vi.fn(), removeNote: vi.fn(),
   list: vi.fn(), get: vi.fn(), photos: vi.fn(), describe: vi.fn(), rebuild: vi.fn(), reuse: vi.fn(), places: vi.fn(), place: vi.fn(),
-  overview: vi.fn(), nutrients: vi.fn(), byIngredients: vi.fn(), recipe: vi.fn(), getHealth: vi.fn(),
+  overview: vi.fn(), nutrients: vi.fn(), byIngredients: vi.fn(), recipe: vi.fn(), getHealth: vi.fn(), mine: vi.fn(),
 }));
-vi.mock('./api/endpoints', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./api/endpoints')>()),
+vi.mock('./api/endpoints', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./api/endpoints')>();
+  return {
+  ...real,
+  subscriptionApi: { ...real.subscriptionApi, mine: api.mine },
   myRecipesApi: { one: api.one, mark: api.mark, unmark: api.unmark, setNote: api.setNote, removeNote: api.removeNote },
   mealPlanApi: {
     list: api.list, get: api.get, photos: api.photos, describe: api.describe, rebuild: api.rebuild, reuse: api.reuse,
@@ -25,7 +28,8 @@ vi.mock('./api/endpoints', async (importOriginal) => ({
     myRating: async () => ({ recipeId: 7, rating: null, updatedAt: null }),
   },
   profileApi: { getHealth: api.getHealth },
-}));
+  };
+});
 import { CONDITIONS } from './conditions';
 import { errorText } from './errors';
 import { ConditionsPage } from './pages/ConditionsPage';
@@ -77,6 +81,7 @@ beforeEach(() => {
   api.recipe.mockResolvedValue(recipe);
   api.get.mockImplementation(async (id: string) => plan({ id }));
   api.photos.mockResolvedValue({ items: [] });
+  api.mine.mockRejectedValue(new Error('no subscription in this test'));
   localStorage.clear();
   window.scrollTo = vi.fn() as never;
 });
@@ -223,6 +228,23 @@ describe('Plan tools (ch.124, ch.125)', () => {
     expect(note.textContent).toContain('Day 2, lunch: old stew is on your “not suggested” list or rated 1–2 stars. Now: new stew.');
     expect(document.querySelector('[data-plan-panel]')).toBeNull();
     expect(api.reuse).toHaveBeenCalledWith('p1', '2026-12-28');
+  });
+
+  it('says before a click that a plan longer than the tier now cannot be rebuilt or used again (ch.169)', async () => {
+    api.mine.mockResolvedValue({ tier: 'free', maxPlanDays: 1, freeMaxPlanDays: 1, premiumMaxPlanDays: 14, yearMaxPlanDays: 28 });
+    api.getHealth.mockResolvedValue({ conditions: [] });
+    wrap('/meal-plans/p1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep some dishes, rebuild the rest' }));
+    const note = await waitFor(() => document.querySelector<HTMLElement>('[data-plan-too-long]') ?? Promise.reject(new Error('no note')));
+    expect(note.textContent).toContain('This plan has 2 days, more than your service plan allows now');
+    expect(note.textContent).toContain('Free meal plans can have at most 1 days.');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Keep: Dish 0a' }));
+    expect((screen.getByRole('button', { name: 'Replace 1 dish' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Use again with a new date' }));
+    await waitFor(() => expect(document.querySelector('[data-plan-panel="reuse"] [data-plan-too-long]')).not.toBeNull());
+    expect((screen.getByRole('button', { name: 'Make the new plan' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(api.rebuild).not.toHaveBeenCalled();
+    expect(api.reuse).not.toHaveBeenCalled();
   });
 
   it('gives a Guest none of these tools', async () => {

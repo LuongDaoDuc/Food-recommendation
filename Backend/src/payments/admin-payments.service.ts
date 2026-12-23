@@ -1,4 +1,4 @@
-import { ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -7,11 +7,11 @@ import { DEFAULT_TIME_ZONE, todayInTimeZone } from '../common/time-zone';
 import { PrismaService } from '../prisma/prisma.service';
 import { SERVICE_PLAN_CODES, ServicePlanCode } from '../subscriptions/subscriptions';
 import {
-  AdminPaymentDto, AdminPaymentListDto, AdminPaymentQueryDto, RevenueDayDto, RevenueDto,
+  AdminPaymentDto, AdminPaymentListDto, AdminPaymentQueryDto, RefundQuoteDto, RevenueDayDto, RevenueDto,
 } from './dto/payment.dto';
 import {
   PAYMENT_REFUNDED_EVENT, PAYMENT_REFUND_FAILED_EVENT, PAYMENT_REFUND_SETTLED_EVENT, PAYMENT_REFUND_UNKNOWN_EVENT,
-  RefundSettleOutcome, orderInfo,
+  RefundSettleOutcome, orderInfo, refundQuote,
 } from './payments';
 import { toPaymentDto } from './payments.service';
 import { VNPAY_SANDBOX_PAY_URL } from './vnpay';
@@ -21,6 +21,24 @@ const SERIALIZABLE = { isolationLevel: Prisma.TransactionIsolationLevel.Serializ
 const DAY_MS = 24 * 60 * 60_000;
 /** Ch.158: tries to record a refund VNPay already made (serialization conflicts only). */
 const REFUND_RECORD_ATTEMPTS = 3;
+/** Ch.170: the period is read with its start, for the refund quote. */
+const ADMIN_INCLUDE = {
+  subscription: { select: { startsAt: true, endsAt: true } },
+  user: { select: { emailDisplay: true, emailNormalized: true } },
+  discountCode: { select: { code: true } },
+} as const;
+type AdminRow = Prisma.PaymentGetPayload<{ include: typeof ADMIN_INCLUDE }>;
+
+/** Ch.170: the quote is shown only while a refund can be asked (paid, with its period still recorded). */
+function quoteOf(row: { status: string; amountVnd: number; subscription: { startsAt: Date; endsAt: Date } | null }, now: Date): RefundQuoteDto | null {
+  return row.status === 'paid' && row.subscription ? refundQuote(row.amountVnd, row.subscription, now) : null;
+}
+
+function invalidAmount(paidVnd: number) {
+  return new BadRequestException({
+    code: 'refund_amount_invalid', message: 'The refund must be at least 1 dong and at most what was paid.', details: { max: paidVnd },
+  });
+}
 
 /** Chapter 137 (A8 part 2): transactions, refunds and revenue for administrators. */
 @Injectable()
@@ -43,35 +61,32 @@ export class AdminPaymentsService {
       this.prisma.payment.count({ where }),
       this.prisma.payment.findMany({
         where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit,
-        include: {
-          subscription: { select: { endsAt: true } },
-          user: { select: { emailDisplay: true, emailNormalized: true } },
-          discountCode: { select: { code: true } },
-        },
+        include: ADMIN_INCLUDE,
       }),
     ]));
     return {
-      items: rows.map((row): AdminPaymentDto => ({
-        ...toPaymentDto(row, now),
-        email: row.user ? row.user.emailDisplay ?? row.user.emailNormalized : null,
-        discountCode: row.discountCode?.code ?? null, gatewayTxnNo: row.gatewayTxnNo, responseCode: row.responseCode,
-      })),
+      items: rows.map((row) => toAdminDto(row, now)),
       page, limit, total, paymentsOpen: this.vnpay.open,
     };
   }
 
   /**
-   * Full refund through the VNPay refund API; the Premium period the payment bought ends now. The payment is held as
-   * "refunding" while VNPay is asked, so two administrators cannot refund it twice.
+   * Refund through the VNPay refund API; the Premium period the payment bought ends now. Ch.170: the amount is the part
+   * of the period not used yet (refundQuote) unless the administrator gives another one, from 1 dong up to what was
+   * paid; less than what was paid is a partial refund at VNPay. The payment is held as "refunding" (with the amount)
+   * while VNPay is asked, so two administrators cannot refund it twice.
    */
-  async refund(actorId: string, id: string, reason: string, now = new Date()): Promise<AdminPaymentDto> {
+  async refund(actorId: string, id: string, reason: string, now = new Date(), amountVnd?: number): Promise<AdminPaymentDto> {
     if (!this.vnpay.open) {
       throw new HttpException({ code: 'payments_closed', message: 'Payment is not available on this server.' }, HttpStatus.SERVICE_UNAVAILABLE);
     }
-    const payment = await withDatabase(() => this.prisma.payment.findUnique({ where: { id } }));
+    const payment = await withDatabase(() => this.prisma.payment.findUnique({ where: { id }, include: ADMIN_INCLUDE }));
     if (!payment) throw new NotFoundException({ code: 'payment_not_found', message: 'Payment not found.' });
+    const quote = quoteOf(payment, now);
+    const refundVnd = amountVnd ?? quote?.suggestedVnd ?? payment.amountVnd;
+    if (!Number.isInteger(refundVnd) || refundVnd < 1 || refundVnd > payment.amountVnd) throw invalidAmount(payment.amountVnd);
     const held = await withDatabase(() => this.prisma.payment.updateMany({
-      where: { id, status: 'paid', gatewayTxnNo: { not: null } }, data: { status: 'refunding' },
+      where: { id, status: 'paid', gatewayTxnNo: { not: null } }, data: { status: 'refunding', refundAmountVnd: refundVnd },
     }));
     if (held.count === 0) {
       throw new ConflictException({ code: 'payment_not_refundable', message: 'Only a paid payment can be refunded, once.' });
@@ -81,7 +96,7 @@ export class AdminPaymentsService {
       let result: Awaited<ReturnType<VnpayClient['refund']>>;
       try {
         result = await this.vnpay.refund({
-          txnRef: payment.txnRef, amountVnd: payment.amountVnd, gatewayTxnNo: payment.gatewayTxnNo!,
+          txnRef: payment.txnRef, amountVnd: payment.amountVnd, refundVnd, gatewayTxnNo: payment.gatewayTxnNo!,
           gatewayCreateDate: payment.gatewayCreateDate, orderInfo: orderInfo(payment),
         }, actorId.replace(/-/g, ''), now);
       } catch (error) {
@@ -89,13 +104,13 @@ export class AdminPaymentsService {
         // not signed may come after VNPay refunded: the payment stays "refunding" until an administrator settles it.
         const refused = error instanceof VnpayError && error.reason === 'gateway';
         await withDatabase(() => this.prisma.$transaction([
-          ...(refused ? [this.prisma.payment.updateMany({ where: { id, status: 'refunding' }, data: { status: 'paid' } })] : []),
+          ...(refused ? [this.prisma.payment.updateMany({ where: { id, status: 'refunding' }, data: { status: 'paid', refundAmountVnd: null } })] : []),
           this.prisma.auditEvent.create({
             data: {
               id: randomUUID(), actorUserId: actorId, targetUserId: payment.userId, occurredAt: now,
               eventType: refused ? PAYMENT_REFUND_FAILED_EVENT : PAYMENT_REFUND_UNKNOWN_EVENT, outcome: 'failure',
               metadata: {
-                reason, paymentId: id,
+                reason, paymentId: id, refundVnd,
                 gatewayCode: error instanceof VnpayError ? error.gatewayCode : null,
                 cause: error instanceof VnpayError ? error.reason : 'error',
               },
@@ -126,7 +141,9 @@ export class AdminPaymentsService {
             id: randomUUID(), actorUserId: actorId, targetUserId: payment.userId, occurredAt: now,
             eventType: PAYMENT_REFUNDED_EVENT, outcome: 'success',
             metadata: {
-              reason, paymentId: id, amountVnd: payment.amountVnd, transactionStatus: result.transactionStatus,
+              reason, paymentId: id, amountVnd: payment.amountVnd, refundVnd, partial: refundVnd < payment.amountVnd,
+              suggestedVnd: quote?.suggestedVnd ?? null, usedDays: quote?.usedDays ?? null, periodDays: quote?.periodDays ?? null,
+              transactionStatus: result.transactionStatus,
               laterPeriodsMoved: moved.periods, laterPeriodsMovedMs: moved.ms,
             },
           },
@@ -163,14 +180,15 @@ export class AdminPaymentsService {
         });
         if (payment.subscriptionId) moved = await endRefundedPeriod(tx, payment.subscriptionId, now);
       } else {
-        await tx.payment.update({ where: { id }, data: { status: 'paid' } });
+        await tx.payment.update({ where: { id }, data: { status: 'paid', refundAmountVnd: null } });
       }
       await tx.auditEvent.create({
         data: {
           id: randomUUID(), actorUserId: actorId, targetUserId: payment.userId, occurredAt: now,
           eventType: PAYMENT_REFUND_SETTLED_EVENT, outcome: 'success',
           metadata: {
-            reason, paymentId: id, outcome, amountVnd: payment.amountVnd, refundTxnNo: refundTxnNo ?? null,
+            reason, paymentId: id, outcome, amountVnd: payment.amountVnd, refundVnd: payment.refundAmountVnd ?? payment.amountVnd,
+            refundTxnNo: refundTxnNo ?? null,
             laterPeriodsMoved: moved.periods, laterPeriodsMovedMs: moved.ms,
           },
         },
@@ -180,17 +198,8 @@ export class AdminPaymentsService {
   }
 
   private async adminDto(id: string, now: Date): Promise<AdminPaymentDto> {
-    const row = await withDatabase(() => this.prisma.payment.findUniqueOrThrow({
-      where: { id },
-      include: {
-        subscription: { select: { endsAt: true } }, user: { select: { emailDisplay: true, emailNormalized: true } },
-        discountCode: { select: { code: true } },
-      },
-    }));
-    return {
-      ...toPaymentDto(row, now), email: row.user ? row.user.emailDisplay ?? row.user.emailNormalized : null,
-      discountCode: row.discountCode?.code ?? null, gatewayTxnNo: row.gatewayTxnNo, responseCode: row.responseCode,
-    };
+    const row = await withDatabase(() => this.prisma.payment.findUniqueOrThrow({ where: { id }, include: ADMIN_INCLUDE }));
+    return toAdminDto(row, now);
   }
 
   /** Revenue of the last `days` days (APP_TIME_ZONE), today included. */
@@ -205,7 +214,10 @@ export class AdminPaymentsService {
     const since = new Date(now.getTime() - (days + 1) * DAY_MS);
     const rows = await withDatabase(() => this.prisma.payment.findMany({
       where: { OR: [{ createdAt: { gte: since } }, { paidAt: { gte: since } }, { refundedAt: { gte: since } }] },
-      select: { planCode: true, status: true, amountVnd: true, listPriceVnd: true, createdAt: true, paidAt: true, refundedAt: true },
+      select: {
+        planCode: true, status: true, amountVnd: true, listPriceVnd: true, refundAmountVnd: true, createdAt: true, paidAt: true,
+        refundedAt: true,
+      },
     }));
     const inRange = (at: Date | null) => (at ? dayList.includes(todayInTimeZone(timeZone, at)) : false);
     const perDay = new Map<string, RevenueDayDto>(dayList.map((day) => [day, { day, paidVnd: 0, refundedVnd: 0, payments: 0 }]));
@@ -223,8 +235,10 @@ export class AdminPaymentsService {
         if (plan) { plan.payments += 1; plan.paidVnd += row.amountVnd; }
       }
       if (row.status === 'refunded' && inRange(row.refundedAt)) {
-        perDay.get(todayInTimeZone(timeZone, row.refundedAt!))!.refundedVnd += row.amountVnd;
-        totals.refundedVnd += row.amountVnd;
+        // Ch.170: what went back, which may be a part of what was paid.
+        const refunded = row.refundAmountVnd ?? row.amountVnd;
+        perDay.get(todayInTimeZone(timeZone, row.refundedAt!))!.refundedVnd += refunded;
+        totals.refundedVnd += refunded;
         totals.refundedCount += 1;
       }
       if (inRange(row.createdAt)) {
@@ -269,6 +283,14 @@ export class AdminPaymentsService {
       rethrowDatabaseError(error);
     }
   }
+}
+
+function toAdminDto(row: AdminRow, now: Date): AdminPaymentDto {
+  return {
+    ...toPaymentDto(row, now), email: row.user ? row.user.emailDisplay ?? row.user.emailNormalized : null,
+    discountCode: row.discountCode?.code ?? null, gatewayTxnNo: row.gatewayTxnNo, responseCode: row.responseCode,
+    refundQuote: quoteOf(row, now),
+  };
 }
 
 /**

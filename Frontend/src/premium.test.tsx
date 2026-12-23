@@ -44,7 +44,7 @@ function renderWith(node: React.ReactNode, path = '/') {
 const PAYMENT: Payment = {
   id: 'p1', planCode: 'premium_month', months: 1, listPriceVnd: 49000, discountPercent: 0, amountVnd: 49000, status: 'pending',
   txnRef: 'abcdef0123456789', bankCode: null, createdAt: '2026-12-20T08:00:00.000Z', expiresAt: '2026-12-20T08:15:00.000Z',
-  paidAt: null, refundedAt: null, premiumUntil: null,
+  paidAt: null, refundedAt: null, premiumUntil: null, refundAmountVnd: null,
 };
 
 describe('chapter 136: plans left this month (U11)', () => {
@@ -223,7 +223,10 @@ describe('chapter 137: payments, refunds and revenue for the administrators (A8)
     });
     admin.payments.mockResolvedValue({
       page: 1, limit: 20, total: 1, paymentsOpen: true,
-      items: [{ ...PAYMENT, status: 'paid', email: 'a@example.com', discountCode: null, gatewayTxnNo: '14000001', responseCode: '00/00' }],
+      items: [{
+        ...PAYMENT, status: 'paid', email: 'a@example.com', discountCode: null, gatewayTxnNo: '14000001', responseCode: '00/00',
+        refundQuote: { periodDays: 31, usedDays: 28, suggestedVnd: 4741 },
+      }],
     });
     admin.refundPayment.mockResolvedValue({});
     renderWith(<AdminPlansPage />);
@@ -231,9 +234,44 @@ describe('chapter 137: payments, refunds and revenue for the administrators (A8)
     expect(screen.getByText('VNPay test environment: these amounts are not real money.')).toBeTruthy();
     const row = (await screen.findByText(/VNPay transaction 14000001/)).closest('li')!;
     fireEvent.click(within(row).getByRole('button', { name: 'Refund' }));
+    // Ch.170: the unused part is suggested and can be changed.
+    expect(row.querySelector('[data-refund-quote]')?.textContent).toMatch(/^Used 28 of 31 days, so 3 days are unused: 4,741 VND of /);
+    const amount = within(row).getByLabelText('Amount to refund (VND)') as HTMLInputElement;
+    expect(amount.value).toBe('4741');
     fireEvent.change(within(row).getByLabelText('Reason for the audit log'), { target: { value: 'customer asked' } });
-    fireEvent.click(within(row).getByRole('button', { name: 'Refund in full' }));
-    await waitFor(() => expect(admin.refundPayment).toHaveBeenCalledWith('p1', 'customer asked'));
+    fireEvent.click(within(row).getByRole('button', { name: 'Refund this amount' }));
+    await waitFor(() => expect(admin.refundPayment).toHaveBeenCalledWith('p1', 'customer asked', 4741));
+    fireEvent.click(within(row).getByRole('button', { name: 'Refund' }));
+    fireEvent.change(within(row).getByLabelText('Amount to refund (VND)'), { target: { value: '10000' } });
+    fireEvent.click(within(row).getByRole('button', { name: 'Refund this amount' }));
+    await waitFor(() => expect(admin.refundPayment).toHaveBeenLastCalledWith('p1', 'customer asked', 10000));
+  });
+
+  it('ch.170: a period that is over suggests nothing, and a partial refund shows its amount', async () => {
+    admin.servicePlans.mockResolvedValue({ freeMonthlyPlans: 4, paymentsOpen: true, items: [] });
+    admin.discountCodes.mockResolvedValue({ page: 1, limit: 20, total: 0, items: [] });
+    admin.revenue.mockResolvedValue({
+      from: '2026-11-21', to: '2026-12-20', paidVnd: 0, refundedVnd: 0, netVnd: 0, discountVnd: 0, paidCount: 0,
+      refundedCount: 0, failedCount: 0, pendingCount: 0, sandbox: true, byPlan: [], days: [],
+    });
+    const base = { ...PAYMENT, email: 'a@example.com', discountCode: null, responseCode: '00/00' };
+    admin.payments.mockResolvedValue({
+      page: 1, limit: 20, total: 2, paymentsOpen: true,
+      items: [
+        { ...base, id: 'p1', status: 'paid', gatewayTxnNo: '14000001', refundQuote: { periodDays: 30, usedDays: 30, suggestedVnd: 0 } },
+        {
+          ...base, id: 'p2', status: 'refunded', gatewayTxnNo: '14000002', refundQuote: null,
+          refundedAt: '2026-12-20T03:00:00.000Z', refundAmountVnd: 3161,
+        },
+      ],
+    });
+    renderWith(<AdminPlansPage />);
+    const over = (await screen.findByText(/VNPay transaction 14000001/)).closest('li')!;
+    fireEvent.click(within(over).getByRole('button', { name: 'Refund' }));
+    expect(within(over).getByText(/no day is unused/)).toBeTruthy();
+    expect((within(over).getByLabelText('Amount to refund (VND)') as HTMLInputElement).value).toBe('');
+    const refunded = (await screen.findByText(/VNPay transaction 14000002/)).closest('li')!;
+    expect(refunded.textContent).toMatch(/Refunded 3,161 VND on /);
   });
 
   it('ch.159: a payment left "refunding" is settled by hand, with the VNPay refund number when refunded', async () => {

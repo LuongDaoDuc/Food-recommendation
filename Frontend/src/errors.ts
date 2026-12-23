@@ -61,6 +61,7 @@ export const ERROR_TEXT: Record<string, string> = {
   payment_not_found: 'Payment not found.',
   payment_gateway_unavailable: 'VNPay did not answer. Try again in a few minutes.',
   payment_not_refundable: 'Only a paid payment can be refunded, once. Reload the page.',
+  refund_amount_invalid: 'The refund must be at least 1 dong and at most what was paid.',
   payment_refund_failed: 'VNPay did not refund this payment. Nothing was changed.',
   payment_refund_unknown: 'VNPay gave no reliable answer, so it may or may not have refunded. The payment stays "Refund in progress": check it in the VNPay portal, then record the result here.',
   payment_not_refunding: 'This payment is no longer waiting to be settled. Reload the page.',

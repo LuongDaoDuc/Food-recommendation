@@ -48,6 +48,8 @@ export class PaymentDto {
   @ApiProperty({ nullable: true, type: String }) refundedAt!: string | null;
   @ApiProperty({ nullable: true, type: String, description: 'End of the Premium period this payment bought.' })
   premiumUntil!: string | null;
+  @ApiProperty({ nullable: true, type: Number, description: 'Ch.170: what is refunded or being refunded; null otherwise.' })
+  refundAmountVnd!: number | null;
 }
 
 export class CreatedPaymentDto extends PaymentDto {
@@ -69,11 +71,21 @@ export class AdminPaymentQueryDto extends PageQueryDto {
   @ApiPropertyOptional({ enum: PAYMENT_STATUSES }) @IsOptional() @IsIn(PAYMENT_STATUSES) status?: PaymentStatus;
 }
 
+/** Ch.170: the part of the period not used yet, shown before a refund. */
+export class RefundQuoteDto {
+  @ApiProperty({ description: 'Whole days of the Premium period this payment bought.' }) periodDays!: number;
+  @ApiProperty({ description: 'Days used; a day that has started counts as used.' }) usedDays!: number;
+  @ApiProperty({ description: 'amountVnd × unused days / periodDays, rounded down; the default amount of a refund.' })
+  suggestedVnd!: number;
+}
+
 export class AdminPaymentDto extends PaymentDto {
   @ApiProperty({ nullable: true, type: String, description: 'Null when the account was deleted.' }) email!: string | null;
   @ApiProperty({ nullable: true, type: String }) discountCode!: string | null;
   @ApiProperty({ nullable: true, type: String, description: 'Transaction number at VNPay.' }) gatewayTxnNo!: string | null;
   @ApiProperty({ nullable: true, type: String }) responseCode!: string | null;
+  @ApiProperty({ nullable: true, type: RefundQuoteDto, description: 'Ch.170: only for a paid payment whose period is known.' })
+  refundQuote!: RefundQuoteDto | null;
 }
 
 export class AdminPaymentListDto {
@@ -86,6 +98,10 @@ export class AdminPaymentListDto {
 
 export class RefundPaymentDto {
   @ApiProperty({ minLength: 3, maxLength: 200 }) @Transform(trim) @IsString() @Length(3, 200) reason!: string;
+  /** Ch.170: checked against the payment (refund_amount_invalid); left out, refundQuote.suggestedVnd. */
+  @ApiPropertyOptional({ minimum: 1, description: 'Amount to refund, at most what was paid; default: the unused part of the period.' })
+  @IsOptional() @IsInt() @Min(1)
+  amountVnd?: number;
 }
 
 /** Ch.159: what VNPay did with a payment left "refunding", as the administrator read it in the merchant portal. */

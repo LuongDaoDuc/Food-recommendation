@@ -161,8 +161,12 @@ test('quản trị viên thấy doanh thu và giao dịch, yêu cầu hoàn ti�
   await expect(row).toContainText('VNPay transaction');
   await expect(row).toContainText(`Code ${CODE}.`);
   await row.getByRole('button', { name: 'Refund' }).click();
+  // Ch.170: the unused part of the period is suggested (a payment made today has used one started day).
+  await expect(row.locator('[data-refund-quote]')).toContainText(/^Used 1 of \d+ days/);
+  facts.set('refundQuote', (await row.locator('[data-refund-quote]').textContent())?.trim());
+  facts.set('refundAmount', await row.getByLabel('Amount to refund (VND)').inputValue());
   await row.getByLabel('Reason for the audit log').fill('Playwright refund');
-  await row.getByRole('button', { name: 'Refund in full' }).click();
+  await row.getByRole('button', { name: 'Refund this amount' }).click();
   await confirmStepUp(admin, adminPassword);
   // The VNPay sandbox answered every refund with 99 in chapter 137: the payment stays paid and the error is shown.
   // A pending answer leaves the row 'refunding'; all three end states are accepted and recorded.

@@ -6,9 +6,9 @@
 import { FormEvent, ReactNode, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { mealPlanApi, MealPlan, profileApi, RebuiltMealPlan, ReplacedDish, ReusedMealPlan } from '../api/endpoints';
+import { mealPlanApi, MealPlan, MySubscription, profileApi, RebuiltMealPlan, ReplacedDish, ReusedMealPlan } from '../api/endpoints';
 import { DoctorConsent, DoctorWarning, useDoctorGate } from '../conditions';
-import { t } from '../i18n';
+import { num, t } from '../i18n';
 import { SUBSCRIPTION_KEY } from '../premium';
 import { ErrorBox, Field, label, todayIso } from '../ui';
 
@@ -17,6 +17,26 @@ export type PlanTool = 'describe' | 'rebuild' | 'reuse';
 /** Must match DescribeMealPlanDto in the Backend. */
 const NAME_MAX = 80;
 const NOTE_MAX = 1000;
+
+/**
+ * Ch.169: rebuilding and reusing count as a new plan, so they keep to the plan length of the tier now
+ * (ch.158, ch.168). A plan made on a longer tier says so before anything is pressed; null when it fits.
+ */
+export function planTooLongNote(days: number, sub: MySubscription | undefined): string | null {
+  if (!sub || days <= sub.maxPlanDays) return null;
+  const tier = sub.tier === 'free'
+    ? t('Free meal plans can have at most {n} days. Premium plans can have up to {m}, or {y} with the 12-month plan.', {
+      n: num(sub.maxPlanDays), m: num(sub.premiumMaxPlanDays), y: num(sub.yearMaxPlanDays),
+    })
+    : t('Your Premium plan makes meal plans of up to {n} days. With the 12-month plan they can have up to {y}.', {
+      n: num(sub.maxPlanDays), y: num(sub.yearMaxPlanDays),
+    });
+  return `${t('This plan has {d} days, more than your service plan allows now: it can’t be rebuilt or used again, but you can still swap dishes and change servings.', { d: num(days) })} ${tier}`;
+}
+
+function TooLongNote({ text }: { text: string | null }) {
+  return text ? <p className="warn" role="note" data-plan-too-long>{text}</p> : null;
+}
 
 export function PlanToolbar({ open, onOpen, canRebuild }: {
   open: PlanTool | null; onOpen: (tool: PlanTool | null) => void; canRebuild: boolean;
@@ -83,8 +103,8 @@ export function DescribePanel({ plan, onDone }: { plan: MealPlan; onDone: () => 
  * The dishes to keep are ticked in the day tables below (`kept`); this panel
  * says what will happen to the others and starts it.
  */
-export function RebuildPanel({ plan, kept, shownDay, onDone, onCancel }: {
-  plan: MealPlan; kept: readonly string[]; shownDay: number;
+export function RebuildPanel({ plan, kept, shownDay, onDone, onCancel, tooLong = null }: {
+  plan: MealPlan; kept: readonly string[]; shownDay: number; tooLong?: string | null;
   onDone: (result: RebuiltMealPlan) => void; onCancel: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -103,7 +123,7 @@ export function RebuildPanel({ plan, kept, shownDay, onDone, onCancel }: {
     },
   });
   return (
-    <Panel name="rebuild" title={t('Keep some dishes, rebuild the rest')} onSubmit={() => rebuild.mutate()}>
+    <Panel name="rebuild" title={t('Keep some dishes, rebuild the rest')} onSubmit={() => { if (!tooLong) rebuild.mutate(); }}>
       <p>
         {t('Tick “Keep” next to the dishes you like. The others are replaced by new ones, and each day still has to meet every target. Side foods of these days are chosen again.')}
       </p>
@@ -124,9 +144,10 @@ export function RebuildPanel({ plan, kept, shownDay, onDone, onCancel }: {
         <b>{t('Keeping {kept} of {all} dishes.', { kept: keep.length, all: items.length })}</b>{' '}
         {changing === 0 && t('Leave out at least one dish.')}
       </p>
+      <TooLongNote text={tooLong} />
       <ErrorBox error={rebuild.error} />
       <div className="form-actions">
-        <button type="submit" className="primary" disabled={rebuild.isPending || changing === 0}>
+        <button type="submit" className="primary" disabled={rebuild.isPending || changing === 0 || tooLong !== null}>
           {rebuild.isPending ? t('Finding new dishes…') : t(changing === 1 ? 'Replace {n} dish' : 'Replace {n} dishes', { n: changing })}
         </button>
         <button type="button" disabled={rebuild.isPending} onClick={onCancel}>{t('Cancel')}</button>
@@ -138,7 +159,7 @@ export function RebuildPanel({ plan, kept, shownDay, onDone, onCancel }: {
 /** Kept in the address history of the new plan, so it is still there after a look at a recipe. */
 export type ReuseResult = Pick<ReusedMealPlan, 'keptDishes' | 'servingsChanged' | 'replaced'>;
 
-export function ReusePanel({ plan, onCancel }: { plan: MealPlan; onCancel: () => void }) {
+export function ReusePanel({ plan, onCancel, tooLong = null }: { plan: MealPlan; onCancel: () => void; tooLong?: string | null }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [date, setDate] = useState(todayIso());
@@ -157,7 +178,7 @@ export function ReusePanel({ plan, onCancel }: { plan: MealPlan; onCancel: () =>
     },
   });
   return (
-    <Panel name="reuse" title={t('Use again with a new date')} onSubmit={() => { if (!gate.locked) reuse.mutate(); }}>
+    <Panel name="reuse" title={t('Use again with a new date')} onSubmit={() => { if (!gate.locked && !tooLong) reuse.mutate(); }}>
       <p>
         {t('This makes a new plan from these dishes and checks them against your body metrics, food preferences and “not suggested” list of today. Dishes that no longer fit are replaced. The plan on this page stays as it is.')}
       </p>
@@ -166,9 +187,10 @@ export function ReusePanel({ plan, onCancel }: { plan: MealPlan; onCancel: () =>
       </Field>
       <DoctorWarning conditions={conditions} />
       <DoctorConsent gate={gate} />
+      <TooLongNote text={tooLong} />
       <ErrorBox error={reuse.error} />
       <div className="form-actions">
-        <button type="submit" className="primary" disabled={reuse.isPending || gate.locked || profile.isLoading}>
+        <button type="submit" className="primary" disabled={reuse.isPending || gate.locked || profile.isLoading || tooLong !== null}>
           {reuse.isPending ? t('Checking the dishes…') : t('Make the new plan')}
         </button>
         <button type="button" disabled={reuse.isPending} onClick={onCancel}>{t('Cancel')}</button>

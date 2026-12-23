@@ -17,6 +17,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiBody,
   ApiConflictResponse,
@@ -510,8 +511,12 @@ export class AdminController {
   @Post('payments/:id/refund')
   @RequireStepUp()
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Refund a paid payment in full through VNPay; the Premium period it bought ends now' })
+  @ApiOperation({
+    summary: 'Refund a paid payment through VNPay: by default the unused part of its period (ch.170), or the amount given; '
+      + 'the Premium period it bought ends now',
+  })
   @ApiOkResponse({ type: AdminPaymentDto })
+  @ApiBadRequestResponse({ description: 'refund_amount_invalid' })
   @ApiNotFoundResponse({ description: 'payment_not_found' })
   @ApiConflictResponse({ description: 'payment_not_refundable' })
   refundPayment(
@@ -519,7 +524,7 @@ export class AdminController {
     @Param('id', uuidPipe) id: string,
     @Body() input: RefundPaymentDto,
   ): Promise<AdminPaymentDto> {
-    return this.adminPayments.refund(actor.id, id, input.reason);
+    return this.adminPayments.refund(actor.id, id, input.reason, new Date(), input.amountVnd);
   }
 
   @Post('payments/:id/settle-refund')

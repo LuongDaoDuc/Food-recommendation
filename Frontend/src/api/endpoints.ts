@@ -1230,8 +1230,9 @@ export const adminApi = {
   // ch.137: payments, refunds and revenue (A8 part 2)
   payments: (page = 1, status?: string) =>
     api<AdminPaymentList>('/admin/payments', { query: { page, ...(status ? { status } : {}) } }),
-  refundPayment: (id: string, reason: string) =>
-    api<AdminPayment>(`/admin/payments/${id}/refund`, { method: 'POST', body: { reason } }),
+  /** Ch.170: `amountVnd` is what goes back (default on the server: the unused part of the period). */
+  refundPayment: (id: string, reason: string, amountVnd: number) =>
+    api<AdminPayment>(`/admin/payments/${id}/refund`, { method: 'POST', body: { reason, amountVnd } }),
   /** Ch.159: a payment left "refunding" is settled by hand after checking it in the VNPay portal. */
   settleRefund: (id: string, outcome: 'refunded' | 'not_refunded', reason: string, refundTxnNo?: string) =>
     api<AdminPayment>(`/admin/payments/${id}/settle-refund`, {
@@ -1307,13 +1308,18 @@ export interface Payment {
   id: string; planCode: ServicePlanCode; months: number; listPriceVnd: number; discountPercent: number; amountVnd: number;
   status: PaymentStatus; txnRef: string; bankCode: string | null; createdAt: string; expiresAt: string;
   paidAt: string | null; refundedAt: string | null; premiumUntil: string | null;
+  /** Ch.170: what is refunded or being refunded; null otherwise. */
+  refundAmountVnd: number | null;
 }
 export interface CreatedPayment extends Payment { paymentUrl: string }
 export interface PaymentQuote {
   planCode: ServicePlanCode; months: number; listPriceVnd: number; discountCode: string | null; discountPercent: number; amountVnd: number;
 }
+/** Ch.170: whole days of the period bought, days used (a started day counts), and the unused part of the amount. */
+export interface RefundQuote { periodDays: number; usedDays: number; suggestedVnd: number }
 export interface AdminPayment extends Payment {
   email: string | null; discountCode: string | null; gatewayTxnNo: string | null; responseCode: string | null;
+  refundQuote: RefundQuote | null;
 }
 export interface AdminPaymentList { items: AdminPayment[]; page: number; limit: number; total: number; paymentsOpen: boolean }
 export interface Revenue {
@@ -1335,6 +1341,7 @@ export interface RevenueCampaign {
 export interface RevenueTransaction {
   txnRef: string; planCode: ServicePlanCode; status: string; listPriceVnd: number; discountPercent: number;
   discountCode: string | null; amountVnd: number; paidAt: string | null; refundedAt: string | null;
+  refundAmountVnd: number | null;
 }
 export interface RevenueOverview {
   from: string; to: string; timeZone: string; premium: Revenue;

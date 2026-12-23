@@ -78,6 +78,15 @@ describe('chapter 137: VNPay signing (docs, API 2.1.0)', () => {
     expect(refund.vnp_SecureHash).toBe(hmac('r2|2.1.0|refund|TESTTMN1|02|t1|4900000|14000001|20261221003005|admin1|20261221020000|127.0.0.1|o'));
   });
 
+  it('ch.170: a partial refund is vnp_TransactionType 03, signed the same way', () => {
+    const refund = buildRefundBody(CONFIG, {
+      requestId: 'r3', txnRef: 't1', amountVnd: 4741, transactionNo: '14000001', transactionDate: '20261221003005',
+      createBy: 'admin1', createDate: '20261221020000', ipAddr: '127.0.0.1', orderInfo: 'o', partial: true,
+    });
+    expect(refund).toMatchObject({ vnp_TransactionType: '03', vnp_Amount: '474100' });
+    expect(refund.vnp_SecureHash).toBe(hmac('r3|2.1.0|refund|TESTTMN1|03|t1|474100|14000001|20261221003005|admin1|20261221020000|127.0.0.1|o'));
+  });
+
   it('checks the checksum of querydr and refund replies', () => {
     const reply: Record<string, string> = {
       vnp_ResponseId: 'id', vnp_Command: 'querydr', vnp_ResponseCode: '00', vnp_Message: 'ok', vnp_TmnCode: 'TESTTMN1',

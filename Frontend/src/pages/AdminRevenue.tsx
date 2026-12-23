@@ -93,12 +93,13 @@ export function revenueSheets(data: RevenueOverview): Sheet[] {
     rows: data.campaigns.map((c) => [c.campaignName, c.sponsorName, c.clickRateVnd, c.views, c.clicks, c.commissionVnd]),
   };
   const payments: Sheet = {
-    name: t('Payments'), widths: [22, 22, 14, 16, 10, 14, 16, 18, 18],
+    name: t('Payments'), widths: [22, 22, 14, 16, 10, 14, 16, 18, 18, 16],
     header: [t('Transaction reference'), t('Service plan'), t('Status'), t('List price (VND)'), t('Discount (%)'), t('Discount code'),
-      t('Amount (VND)'), t('Paid at'), t('Refunded at')],
+      t('Amount (VND)'), t('Paid at'), t('Refunded at'), t('Refunded (VND)')],
     rows: data.transactions.map((x) => [
       x.txnRef, t(PLAN_NAME[x.planCode]), t(PAYMENT_STATUS_TEXT[x.status as PaymentStatus] ?? x.status), x.listPriceVnd,
       x.discountPercent, x.discountCode, x.amountVnd, localTime(x.paidAt, data.timeZone), localTime(x.refundedAt, data.timeZone),
+      x.refundAmountVnd,
     ]),
   };
   return [summary, byDay, byPlan, campaigns, payments];

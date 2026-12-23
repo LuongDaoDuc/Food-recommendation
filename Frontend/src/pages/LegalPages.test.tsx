@@ -31,7 +31,7 @@ describe('Terms of use and Refund policy (ch.147)', () => {
     const text = document.body.textContent ?? '';
     expect(text).toContain('An administrator reads each request and decides.');
     expect(text).toContain('There is no fixed time limit');
-    expect(text).toContain('never a part of it');
+    expect(text).toContain('not used yet, counted in whole days'); // ch.170: the unused part, not always all of it
     expect(text).not.toMatch(/within \d+ days/);
   });
 });

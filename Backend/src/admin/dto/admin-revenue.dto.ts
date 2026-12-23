@@ -37,6 +37,8 @@ export class RevenueTransactionDto {
   @ApiProperty() amountVnd!: number;
   @ApiPropertyOptional({ type: String, nullable: true, description: 'ISO time.' }) paidAt!: string | null;
   @ApiPropertyOptional({ type: String, nullable: true, description: 'ISO time.' }) refundedAt!: string | null;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Ch.170: what went back, for a refunded payment.' })
+  refundAmountVnd!: number | null;
 }
 
 export class RevenueOverviewDto {

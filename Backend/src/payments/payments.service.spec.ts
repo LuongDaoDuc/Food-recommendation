@@ -3,6 +3,7 @@ import { HttpException } from '@nestjs/common';
 import { createHmac } from 'node:crypto';
 import { AdminPaymentsService } from './admin-payments.service';
 import { PaymentsService } from './payments.service';
+import { refundQuote } from './payments';
 import { GatewayResult, VnpayConfig, signedQuery } from './vnpay';
 import { VnpayError } from './vnpay-client.service';
 
@@ -271,9 +272,11 @@ describe('chapter 137: refunds and revenue (administrators)', () => {
   it('refunds in full, ends the Premium period and refuses a second refund', async () => {
     const { admin, db, id, vnpay } = await paidPayment();
     const later = new Date(NOW.getTime() + 3_600_000);
-    const result = await admin.refund(ADMIN, id, 'customer asked', later);
-    expect(result).toMatchObject({ status: 'refunded', refundedAt: later.toISOString(), email: 'u@example.com' });
-    expect(vnpay.refund).toHaveBeenCalledWith(expect.objectContaining({ amountVnd: 490000, gatewayTxnNo: '14000001' }), ADMIN.replace(/-/g, ''), later);
+    const result = await admin.refund(ADMIN, id, 'customer asked', later, 490000);
+    expect(result).toMatchObject({ status: 'refunded', refundedAt: later.toISOString(), email: 'u@example.com', refundAmountVnd: 490000 });
+    expect(vnpay.refund).toHaveBeenCalledWith(
+      expect.objectContaining({ amountVnd: 490000, refundVnd: 490000, gatewayTxnNo: '14000001' }), ADMIN.replace(/-/g, ''), later,
+    );
     expect(db.subs[0].refundedAt).toEqual(later);
     expect(db.audits.at(-1)).toMatchObject({ eventType: 'admin.payment_refunded', actorUserId: ADMIN, metadata: expect.objectContaining({ reason: 'customer asked' }) });
     expect(await code(admin.refund(ADMIN, id, 'again', later))).toBe('payment_not_refundable');
@@ -316,7 +319,7 @@ describe('chapter 137: refunds and revenue (administrators)', () => {
     db.subs.push({ id: 'next', userId: USER, startsAt: db.subs[0].endsAt, endsAt: new Date(db.subs[0].endsAt.getTime() + 86_400_000), refundedAt: null });
     const after = new Date(db.subs[0].endsAt.getTime() + 3_600_000);
     const start = db.subs[1].startsAt;
-    await admin.refund(ADMIN, id, 'customer asked', after);
+    await admin.refund(ADMIN, id, 'customer asked', after, 1000); // ch.170: nothing is unused, so an amount is given
     expect(db.subs[1].startsAt).toEqual(start);
   });
 
@@ -380,6 +383,69 @@ describe('chapter 137: refunds and revenue (administrators)', () => {
     expect(await code(admin.settleRefund(ADMIN, id, 'not_refunded', 'meanwhile'))).toBe('payment_refund_in_progress');
     release();
     expect((await running).status).toBe('refunded');
+  });
+
+  it('ch.170: the quote counts whole days, a started day as used, and rounds down', () => {
+    const start = new Date('2026-12-01T00:00:00Z');
+    const month = { startsAt: start, endsAt: new Date('2027-01-01T00:00:00Z') };
+    // A month of 31 days, cancelled on day 29 (28 days and a bit used): 3 of 31 days back.
+    expect(refundQuote(49000, month, new Date('2026-12-29T08:00:00Z'))).toEqual({ periodDays: 31, usedDays: 29, suggestedVnd: 3161 });
+    expect(refundQuote(49000, month, new Date('2026-12-29T00:00:00Z'))).toEqual({ periodDays: 31, usedDays: 28, suggestedVnd: 4741 });
+    // 12 months (365 days), cancelled after 3 months (90 days): 275 of 365 days back.
+    const year = { startsAt: start, endsAt: new Date('2027-12-01T00:00:00Z') };
+    expect(refundQuote(490000, year, new Date('2027-03-01T00:00:00Z'))).toEqual({ periodDays: 365, usedDays: 90, suggestedVnd: 369178 });
+    // Bought ahead and not started: all of it; over: nothing.
+    expect(refundQuote(490000, year, new Date('2026-11-20T00:00:00Z'))).toMatchObject({ usedDays: 0, suggestedVnd: 490000 });
+    expect(refundQuote(490000, year, new Date('2028-01-01T00:00:00Z'))).toMatchObject({ usedDays: 365, suggestedVnd: 0 });
+  });
+
+  it('ch.170: by default the unused part goes back as a partial refund, and revenue counts only that', async () => {
+    const { admin, db, id, vnpay } = await paidPayment();
+    const after90 = new Date(NOW.getTime() + 90 * 86_400_000);
+    const listed = (await admin.list({}, after90)).items[0];
+    const quote = refundQuote(490000, db.subs[0] as never, after90);
+    expect(listed.refundQuote).toEqual(quote);
+    expect(quote.suggestedVnd).toBeLessThan(490000);
+    const result = await admin.refund(ADMIN, id, 'customer asked', after90);
+    expect(result).toMatchObject({ status: 'refunded', refundAmountVnd: quote.suggestedVnd, refundQuote: null });
+    expect(vnpay.refund).toHaveBeenCalledWith(expect.objectContaining({ amountVnd: 490000, refundVnd: quote.suggestedVnd }), expect.any(String), after90);
+    expect(db.subs[0].refundedAt).toEqual(after90);
+    expect(db.audits.at(-1)).toMatchObject({
+      eventType: 'admin.payment_refunded',
+      metadata: expect.objectContaining({ refundVnd: quote.suggestedVnd, partial: true, usedDays: 90, periodDays: 365 }),
+    });
+    expect((await admin.revenue(1, after90)).refundedVnd).toBe(quote.suggestedVnd);
+  });
+
+  it('ch.170: the administrator may give another amount, from 1 dong up to what was paid', async () => {
+    const { admin, db, id, vnpay } = await paidPayment();
+    const later = new Date(NOW.getTime() + 30 * 86_400_000);
+    for (const bad of [0, -5, 490001, 1.5]) {
+      expect(await code(admin.refund(ADMIN, id, 'customer asked', later, bad))).toBe('refund_amount_invalid');
+    }
+    expect(db.payments[0]).toMatchObject({ status: 'paid' });
+    expect(vnpay.refund).not.toHaveBeenCalled();
+    expect((await admin.refund(ADMIN, id, 'goodwill', later, 490000)).refundAmountVnd).toBe(490000);
+    expect(vnpay.refund).toHaveBeenCalledWith(expect.objectContaining({ refundVnd: 490000 }), expect.any(String), later);
+  });
+
+  it('ch.170: a period that is over has nothing unused, so an amount must be given', async () => {
+    const { admin, db, id } = await paidPayment();
+    const over = new Date(db.subs[0].endsAt.getTime() + 86_400_000);
+    expect(await code(admin.refund(ADMIN, id, 'customer asked', over))).toBe('refund_amount_invalid');
+    expect((await admin.refund(ADMIN, id, 'customer asked', over, 10000)).refundAmountVnd).toBe(10000);
+  });
+
+  it('ch.170: a refund VNPay refuses leaves no amount behind; one left "refunding" keeps it when settled', async () => {
+    const refused = await paidPayment({ refund: () => new VnpayError('gateway', '95', 'refused') });
+    await code(refused.admin.refund(ADMIN, refused.id, 'customer asked', NOW, 20000));
+    expect(refused.db.payments[0]).toMatchObject({ status: 'paid', refundAmountVnd: null });
+    const unknown = await paidPayment({ refund: () => new VnpayError('network', null, 'timeout') });
+    await code(unknown.admin.refund(ADMIN, unknown.id, 'customer asked', NOW, 20000));
+    expect(unknown.db.payments[0]).toMatchObject({ status: 'refunding', refundAmountVnd: 20000 });
+    const settled = await unknown.admin.settleRefund(ADMIN, unknown.id, 'refunded', 'seen in the VNPay portal', undefined, NOW);
+    expect(settled.refundAmountVnd).toBe(20000);
+    expect(unknown.db.audits.at(-1)).toMatchObject({ metadata: expect.objectContaining({ refundVnd: 20000 }) });
   });
 
   it('adds up paid, refunded, net and discounts by day and plan', async () => {

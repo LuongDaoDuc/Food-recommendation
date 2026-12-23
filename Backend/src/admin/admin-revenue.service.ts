@@ -41,7 +41,7 @@ export class AdminRevenueService {
         where: { OR: [{ paidAt: { gte: since } }, { refundedAt: { gte: since } }] },
         orderBy: [{ paidAt: 'asc' }, { id: 'asc' }],
         select: {
-          txnRef: true, planCode: true, status: true, listPriceVnd: true, discountPercent: true, amountVnd: true,
+          txnRef: true, planCode: true, status: true, listPriceVnd: true, discountPercent: true, amountVnd: true, refundAmountVnd: true,
           paidAt: true, refundedAt: true, discountCode: { select: { code: true } },
         },
       }),
@@ -78,6 +78,7 @@ export class AdminRevenueService {
       txnRef: p.txnRef, planCode: p.planCode as ServicePlanCode, status: p.status, listPriceVnd: p.listPriceVnd,
       discountPercent: p.discountPercent, discountCode: p.discountCode?.code ?? null, amountVnd: p.amountVnd,
       paidAt: p.paidAt?.toISOString() ?? null, refundedAt: p.refundedAt?.toISOString() ?? null,
+      refundAmountVnd: p.status === 'refunded' ? p.refundAmountVnd ?? p.amountVnd : null,
     }));
 
     const sponsorClicks = dayList.reduce((n, d) => n + d.sponsorClicks, 0);

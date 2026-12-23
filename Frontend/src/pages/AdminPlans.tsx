@@ -1,7 +1,7 @@
 import { FormEvent, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  adminApi, AdminPayment, AdminServicePlan, DiscountCode, MAX_DISCOUNT_DAYS, MAX_DISCOUNT_PERCENT, MAX_PRICE_VND,
+  adminApi, AdminPayment, AdminServicePlan, DiscountCode, RefundQuote, MAX_DISCOUNT_DAYS, MAX_DISCOUNT_PERCENT, MAX_PRICE_VND,
   MIN_PRICE_VND,
 } from '../api/endpoints';
 import { num, t } from '../i18n';
@@ -9,7 +9,7 @@ import { Link } from 'react-router';
 import { PageTitle } from '../pageTitle';
 import { AdminBack, AdminMoneyNav } from './AdminMoneyNav';
 import { Pager, usePage } from '../paging';
-import { PAYMENT_STATUS_TEXT, PaymentSummary, PLAN_NAME, vnd } from '../premium';
+import { PAYMENT_STATUS_TEXT, PaymentSummary, PLAN_NAME, RefundedNote, vnd } from '../premium';
 import { useStepUp } from '../stepUp';
 import { dateTime, ErrorBox } from '../ui';
 
@@ -131,13 +131,16 @@ function PaymentRow({ payment }: { payment: AdminPayment }) {
   const queryClient = useQueryClient();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState('');
+  // Ch.170: the unused part of the period is suggested; the administrator may change it, up to what was paid.
+  const quote = payment.refundQuote;
+  const [amount, setAmount] = useState(quote && quote.suggestedVnd > 0 ? String(quote.suggestedVnd) : '');
   const reload = () => {
     void queryClient.invalidateQueries({ queryKey: ['admin', 'payments'] });
     void queryClient.invalidateQueries({ queryKey: ['admin', 'revenue'] });
     void queryClient.invalidateQueries({ queryKey: ['admin', 'service-plans'] });
   };
   const refund = useMutation({
-    mutationFn: () => stepUp.run(() => adminApi.refundPayment(payment.id, reason.trim())),
+    mutationFn: () => stepUp.run(() => adminApi.refundPayment(payment.id, reason.trim(), Number(amount))),
     onSuccess: () => setAsking(false),
     // Ch.159: also after an error: with no reliable VNPay answer the payment is now "refunding".
     onSettled: reload,
@@ -154,27 +157,46 @@ function PaymentRow({ payment }: { payment: AdminPayment }) {
         {t('Started {date}, order {ref}.', { date: dateTime(payment.createdAt), ref: payment.txnRef })}
         {payment.gatewayTxnNo && <> {t('VNPay transaction {no}.', { no: payment.gatewayTxnNo })}</>}
         {payment.discountCode && <> {t('Code {code}.', { code: payment.discountCode })}</>}
-        {payment.refundedAt && <> {t('Refunded {date}.', { date: dateTime(payment.refundedAt) })}</>}
+        <RefundedNote payment={payment} />
       </p>
       {payment.status === 'paid' && !asking && (
         <div className="row"><button type="button" onClick={() => setAsking(true)}>{t('Refund')}</button></div>
       )}
+      {payment.status === 'paid' && asking && quote && (
+        <p className="small" data-refund-quote>{quoteText(quote, payment.amountVnd)}</p>
+      )}
       {payment.status === 'paid' && asking && (
         <form className="row support-close" onSubmit={submit}>
+          <input required type="number" min={1} max={payment.amountVnd} step={1} inputMode="numeric"
+            aria-label={t('Amount to refund (VND)')} placeholder={t('Amount to refund (VND)')}
+            value={amount} onChange={(e) => setAmount(e.target.value)} />
           <input required minLength={3} maxLength={200} aria-label={t('Reason for the audit log')}
             placeholder={t('Reason (3–200 characters)')} value={reason} onChange={(e) => setReason(e.target.value)} />
-          <button type="submit" disabled={refund.isPending}>{t('Refund in full')}</button>
+          <button type="submit" disabled={refund.isPending}>{t('Refund this amount')}</button>
           <button type="button" className="link" onClick={() => setAsking(false)}>{t('Cancel')}</button>
         </form>
       )}
       {payment.status === 'paid' && asking && (
-        <p className="muted small">{t('The whole amount goes back through VNPay and the Premium period this payment bought ends now.')}</p>
+        <p className="muted small">
+          {t('The suggested amount is the unused part of the period; a day that has started counts as used. You may change it, up to what was paid. It goes back through VNPay, and the Premium period this payment bought ends now.')}
+        </p>
       )}
       {payment.status === 'refunding' && <SettleRefund payment={payment} onDone={reload} />}
       {stepUp.prompt}
       <ErrorBox error={refund.error} />
     </li>
   );
+}
+
+/** Ch.170: how the suggested refund was counted. */
+function quoteText(quote: RefundQuote, paidVnd: number): string {
+  if (quote.suggestedVnd === 0) {
+    return t('The period this payment bought is over, so no day is unused. Type an amount only if you decide to refund anyway.');
+  }
+  return t('Used {used} of {days} days, so {unused} days are unused: {amount} of {paid}.', {
+    used: num(quote.usedDays), days: num(quote.periodDays), unused: num(quote.periodDays - quote.usedDays),
+    amount: vnd(quote.suggestedVnd), paid: vnd(paidVnd),
+  });
 }
 
 /**

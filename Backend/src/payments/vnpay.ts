@@ -189,14 +189,17 @@ export interface RefundRequest {
   orderInfo: string;
 }
 
-/** Body of vnp_Command=refund, full refund (vnp_TransactionType "02"). */
-export function buildRefundBody(config: VnpayConfig, request: RefundRequest): Record<string, string> {
+/**
+ * Body of vnp_Command=refund: vnp_TransactionType "02" refunds the whole payment, "03" a part of it (ch.170: when the
+ * amount is less than what was paid).
+ */
+export function buildRefundBody(config: VnpayConfig, request: RefundRequest & { partial?: boolean }): Record<string, string> {
   const body: Record<string, string> = {
     vnp_RequestId: request.requestId,
     vnp_Version: VNPAY_VERSION,
     vnp_Command: 'refund',
     vnp_TmnCode: config.tmnCode,
-    vnp_TransactionType: '02',
+    vnp_TransactionType: request.partial ? '03' : '02',
     vnp_TxnRef: request.txnRef,
     vnp_Amount: String(request.amountVnd * 100),
     vnp_OrderInfo: request.orderInfo,

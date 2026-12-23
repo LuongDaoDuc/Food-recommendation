@@ -52,5 +52,29 @@ export function addMonths(start: Date, months: number): Date {
   return result;
 }
 
-export const shownStatus = (row: { status: string; expiresAt: Date }, now: Date): ShownPaymentStatus =>
+const DAY_MS = 24 * 60 * 60_000;
+
+/** Ch.170: what an administrator is shown before refunding a payment. */
+export interface RefundQuote {
+  /** Whole days of the Premium period the payment bought; 28–31 for a month, 365 or 366 for 12 months. */
+  periodDays: number;
+  /** Days already used; a day that has started counts as used. 0 for a period bought ahead that has not started. */
+  usedDays: number;
+  /** amountVnd × unused days / periodDays, rounded down to the dong; 0 when the period is over. */
+  suggestedVnd: number;
+}
+
+/**
+ * Ch.170 (user request 2026-12-23): a refund is the part of the period not used yet, counted in whole days. Counting a
+ * started day as used and rounding down are team choices (no source); the administrator may change the amount, up to
+ * what was paid.
+ */
+export function refundQuote(amountVnd: number, period: { startsAt: Date; endsAt: Date }, now: Date): RefundQuote {
+  const periodDays = Math.max(1, Math.round((period.endsAt.getTime() - period.startsAt.getTime()) / DAY_MS));
+  const usedMs = Math.max(0, now.getTime() - period.startsAt.getTime());
+  const usedDays = Math.min(periodDays, Math.ceil(usedMs / DAY_MS));
+  return { periodDays, usedDays, suggestedVnd: Math.floor((amountVnd * (periodDays - usedDays)) / periodDays) };
+}
+
+export const shownStatus =(row: { status: string; expiresAt: Date }, now: Date): ShownPaymentStatus =>
   row.status === 'pending' && row.expiresAt <= now ? 'expired' : (row.status as PaymentStatus);

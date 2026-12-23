@@ -495,6 +495,29 @@ describe('chapter 137: refunds and revenue (administrators)', () => {
     expect((await ctx.service.quote(USER, { planCode: 'premium_month' }, later)).amountVnd).toBe(49000);
   });
 
+  it('ch.172: payments still waiting count towards the 2 periods ahead', async () => {
+    const ctx = setup({ query: (txnRef) => paid(txnRef, 49000) });
+    // Premium now and one period ahead.
+    for (let i = 0; i < 2; i += 1) {
+      const made = await ctx.service.create(USER, { planCode: 'premium_month' }, undefined, NOW);
+      await ctx.service.confirmReturn(USER, signedReturn(made.txnRef, 49000), NOW);
+    }
+    // One more payment may wait (it would be the second ahead); a further one is refused before VNPay.
+    await ctx.service.create(USER, { planCode: 'premium_month' }, undefined, NOW);
+    expect(await code(ctx.service.create(USER, { planCode: 'premium_month' }, undefined, NOW))).toBe('premium_too_far_ahead');
+    expect(ctx.db.payments).toHaveLength(3);
+  });
+
+  it('ch.172: on Free the first waiting payment would start now, so three may wait at once', async () => {
+    const ctx = setup({ query: (txnRef) => paid(txnRef, 49000) });
+    for (let i = 0; i < 3; i += 1) await ctx.service.create(USER, { planCode: 'premium_month' }, undefined, NOW);
+    expect(ctx.db.payments).toHaveLength(3);
+    // Once all three are paid there is one period now and two ahead: none more.
+    for (const p of [...ctx.db.payments]) await ctx.service.confirmReturn(USER, signedReturn(p.txnRef, 49000), NOW);
+    expect(ctx.db.subs.filter((s) => s.startsAt > NOW)).toHaveLength(2);
+    expect(await code(ctx.service.quote(USER, { planCode: 'premium_month' }, NOW))).toBe('premium_too_far_ahead');
+  });
+
   it('adds up paid, refunded, net and discounts by day and plan', async () => {
     const { admin, service, db, id } = await paidPayment();
     addCode(db);

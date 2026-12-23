@@ -55,7 +55,7 @@ export const ERROR_TEXT: Record<string, string> = {
   discount_code_not_active: 'This code can no longer be used. Reload the page.',
   // ch.137: payment through VNPay
   payments_closed: 'Payment is not set up on this server.',
-  premium_too_far_ahead: 'You already have 2 Premium periods bought ahead. You can buy again once the next one starts.',
+  premium_too_far_ahead: 'You already have 2 Premium periods bought ahead or waiting to be paid. You can buy again once the next one starts.',
   payment_too_many_pending: 'You have 3 payments waiting. Finish one, or wait 15 minutes for them to expire.',
   payment_amount_too_low: 'The payment gateway takes at least 5,000 VND; this code makes the price lower than that.',
   payment_signature_invalid: 'This payment result was not signed by VNPay, so it was not recorded.',

@@ -2046,7 +2046,7 @@ export const VI: Record<string, string> = {
   "This account has Premium until {date}. An administrator account cannot use it, and the time is not stopped or refunded.": "Tài khoản này có Premium tới {date}. Tài khoản quản trị không dùng được Premium, và thời gian không được dừng hay hoàn.",
   "The unused part of what was paid is {amount}; refund it first on Plans and prices if you decide to.": "Phần chưa dùng của số đã trả là {amount}; nếu quyết định hoàn thì hãy hoàn trước ở trang Gói và giá.",
   "Nothing was paid for the time left, so there is nothing to refund.": "Thời gian còn lại không phải trả tiền, nên không có gì để hoàn.",
-  "You already have 2 Premium periods bought ahead. You can buy again once the next one starts.": "Bạn đã có 2 kỳ Premium mua trước. Bạn mua tiếp được khi kỳ kế tiếp bắt đầu.",
+  "You already have 2 Premium periods bought ahead or waiting to be paid. You can buy again once the next one starts.": "Bạn đã có 2 kỳ Premium mua trước hoặc đang chờ thanh toán. Bạn mua tiếp được khi kỳ kế tiếp bắt đầu.",
   "The refund must be at least 1 dong and at most what was paid.": "Số tiền hoàn phải từ 1 đồng tới tối đa số đã trả.",
   "Payment result": "Kết quả thanh toán",
   "No payment result in this address.": "Địa chỉ này không có kết quả thanh toán.",

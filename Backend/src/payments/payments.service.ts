@@ -218,14 +218,20 @@ export class PaymentsService {
     if (!plan || !plan.active) {
       throw new ConflictException({ code: 'service_plan_not_on_sale', message: 'This plan is not on sale.' });
     }
-    const ahead = await tx.subscription.findMany({
-      where: { userId, refundedAt: null, startsAt: { gt: now } }, orderBy: { endsAt: 'desc' }, select: { endsAt: true },
+    // Ch.172: payments still waiting count too, as the periods they would buy if paid; before, three payments opened
+    // at once all passed with one period ahead and gave four. On Free the first waiting payment would start now.
+    const periods = await tx.subscription.findMany({
+      where: { userId, refundedAt: null, endsAt: { gt: now } }, select: { startsAt: true, endsAt: true },
     });
-    if (ahead.length >= MAX_PERIODS_AHEAD) {
+    const waiting = await tx.payment.count({ where: { userId, status: 'pending', expiresAt: { gt: now } } });
+    const paidAhead = periods.filter((p) => p.startsAt > now).length;
+    const ahead = periods.length > 0 ? paidAhead + waiting : Math.max(0, waiting - 1);
+    if (ahead >= MAX_PERIODS_AHEAD) {
+      const until = periods.reduce<Date | null>((max, p) => (max === null || p.endsAt > max ? p.endsAt : max), null);
       throw new ConflictException({
         code: 'premium_too_far_ahead',
-        message: `You already have ${ahead.length} Premium periods bought ahead; buy again after the next one starts.`,
-        details: { limit: MAX_PERIODS_AHEAD, premiumUntil: ahead[0].endsAt.toISOString() },
+        message: `You already have ${ahead} Premium periods bought ahead or waiting to be paid; buy again after the next one starts.`,
+        details: { limit: MAX_PERIODS_AHEAD, paidAhead, waiting, premiumUntil: until?.toISOString() ?? null },
       });
     }
     let percent = 0;

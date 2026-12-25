@@ -115,6 +115,34 @@ describe('chapter 132: help and support', () => {
     expect(await screen.findByText(/answered by email and closed/)).toBeTruthy();
   });
 
+  it('ch.173: a refund request has the order code filled in and still needs a reason', async () => {
+    auth.role = 'user';
+    api.list.mockResolvedValue(empty);
+    api.create.mockResolvedValue({ ...ticket, answerByEmail: false });
+    api.get.mockResolvedValue({ ...ticket, answerByEmail: false });
+    renderAt('/support?refund=abcdef0123456789');
+    expect(screen.getByRole('heading', { name: 'Ask for a refund' })).toBeTruthy();
+    const reason = screen.getByLabelText('Your question') as HTMLTextAreaElement;
+    expect([reason.value, reason.required]).toEqual(['', true]);
+    fireEvent.change(reason, { target: { value: 'I bought it twice.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send question' }));
+    await screen.findByRole('button', { name: 'Close this question' });
+    expect(api.create).toHaveBeenCalledWith({
+      subject: 'Refund request, order abcdef0123456789', category: 'account', message: 'I bought it twice.',
+    });
+  });
+
+  it('ch.173: a guest, or an address without a proper order code, gets the ordinary form', async () => {
+    api.list.mockResolvedValue(empty);
+    renderAt('/support?refund=abcdef0123456789');
+    expect((screen.getByLabelText('Subject') as HTMLInputElement).value).toBe('');
+    cleanup();
+    auth.role = 'user';
+    renderAt('/support?refund=%3Cb%3Ex');
+    expect(screen.getByRole('heading', { name: 'Ask a question' })).toBeTruthy();
+    expect((screen.getByLabelText('Subject') as HTMLInputElement).value).toBe('');
+  });
+
   it('reads in Vietnamese', async () => {
     api.list.mockResolvedValue(empty);
     await act(async () => setLang('vi'));

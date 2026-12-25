@@ -211,7 +211,8 @@ function PaymentHistory() {
   const list = useQuery({ queryKey: PAYMENTS_KEY, queryFn: paymentApi.mine });
   if (!list.data?.items.length) return <ErrorBox error={list.error} />;
   return (
-    <details className="small" data-payment-history>
+    // Ch.173: open from the start when a payment can be refunded or is being refunded, else that stays unseen.
+    <details className="small" data-payment-history open={list.data.items.some((payment) => payment.status === 'refunding' || canAskRefund(payment))}>
       <summary>{t('Payments ({n})', { n: num(list.data.items.length) })}</summary>
       <ul className="report-list">
         {list.data.items.map((payment) => <PaymentRow key={payment.id} payment={payment} />)}
@@ -240,6 +241,14 @@ export function PaymentSummary({ payment }: { payment: Payment }) {
   );
 }
 
+/** Ch.173: the support form opened for a refund of this payment; SupportPage reads `refund`. */
+export const refundRequestPath = (txnRef: string): string => `/support?refund=${encodeURIComponent(txnRef)}`;
+
+/** Paid, and the period it bought is not over: afterwards no day is left to refund (/refunds). */
+export function canAskRefund(payment: Payment, now = new Date()): boolean {
+  return payment.status === 'paid' && payment.premiumUntil !== null && new Date(payment.premiumUntil) > now;
+}
+
 function PaymentRow({ payment }: { payment: Payment }) {
   const queryClient = useQueryClient();
   const check = useMutation({
@@ -259,6 +268,10 @@ function PaymentRow({ payment }: { payment: Payment }) {
         {payment.premiumUntil && <> {t('Premium until {date}.', { date: dayOfTime(payment.premiumUntil) })}</>}
         <RefundedNote payment={payment} />
       </span>
+      {canAskRefund(payment) && <> <Link to={refundRequestPath(payment.txnRef)}>{t('Ask for a refund')}</Link></>}
+      {payment.status === 'refunding' && (
+        <p>{t('A refund of {amount} is not settled yet. Your Premium stays as it is until an administrator records the result.', { amount: vnd(payment.refundAmountVnd ?? payment.amountVnd) })}</p>
+      )}
       {waiting && (
         <div className="row">
           <button type="button" disabled={check.isPending} onClick={() => check.mutate()}>{t('Check with VNPay')}</button>

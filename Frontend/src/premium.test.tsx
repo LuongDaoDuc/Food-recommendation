@@ -147,6 +147,31 @@ describe('chapter 137: paying through VNPay', () => {
     await waitFor(() => expect(pay.check).toHaveBeenCalledWith('p1'));
   });
 
+  it('ch.173: only a paid payment whose period is not over links to the refund request, with its order code', async () => {
+    const paid: Payment = { ...PAYMENT, status: 'paid', premiumUntil: '2099-01-20T08:00:00.000Z' };
+    sub.mine.mockResolvedValue({ ...free(1), paymentsOpen: true });
+    pay.mine.mockResolvedValue({ items: [
+      PAYMENT, { ...paid, id: 'p2', txnRef: 'paid000000000001' }, { ...paid, id: 'p3', premiumUntil: '2026-01-20T08:00:00.000Z' },
+      { ...paid, id: 'p4', status: 'refunded' }, { ...paid, id: 'p5', status: 'refunding' },
+    ] });
+    renderWith(<ServicePlanCard />);
+    expect(await screen.findByText('Payments (5)')).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'Ask for a refund' }).map((a) => a.getAttribute('href')))
+      .toEqual(['/support?refund=paid000000000001']);
+    const history = () => document.querySelector<HTMLDetailsElement>('[data-payment-history]')!;
+    expect(history().open).toBe(true);
+    cleanup();
+    pay.mine.mockResolvedValue({ items: [PAYMENT] });
+    renderWith(<ServicePlanCard />);
+    await screen.findByText('Payments (1)');
+    expect(history().open).toBe(false);
+    cleanup();
+    pay.mine.mockResolvedValue({ items: [{ ...paid, status: 'refunding', premiumUntil: null, refundAmountVnd: 30000 }] });
+    renderWith(<ServicePlanCard />);
+    expect(await screen.findByText(/A refund of 30,000 VND is not settled yet/)).toBeTruthy();
+    expect(history().open).toBe(true);
+  });
+
   it('the return page sends the VNPay parameters to the Backend once and shows the result', async () => {
     pay.confirmReturn.mockResolvedValue({ ...PAYMENT, status: 'paid', premiumUntil: '2027-01-20T08:00:00.000Z' });
     renderWith(<PaymentResultPage />, '/account/payment-result?vnp_Amount=4900000&vnp_TxnRef=abcdef0123456789&vnp_OrderInfo=Premium+1+month&vnp_SecureHash=ab');

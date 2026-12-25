@@ -85,7 +85,7 @@ export const REFUNDS: PrivacySection[] = [
     id: 'ask',
     title: 'How to ask',
     text: [
-      'Write on the Help and support page and give the order code of the payment. The code is on the Account page, next to the payment, after "order".',
+      'Press "Ask for a refund" next to the payment on the Account page, under "Payments". It opens the Help and support form with the order code filled in. The link is there while the period that payment bought is not over; later, write on the Help and support page and give the order code.',
       'Ask before you delete your account: deleting it does not refund a payment.',
     ],
     links: [['Help and support', '/support']],

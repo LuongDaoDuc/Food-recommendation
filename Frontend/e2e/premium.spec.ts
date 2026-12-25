@@ -144,7 +144,8 @@ test('áp mã, trả tiền trên trang VNPay sandbox bằng thẻ thử, quay v
   await expect(card).toHaveAttribute('data-service-plan', 'premium');
   await expect(card.locator('[data-premium-until]')).toContainText('does not renew by itself');
   await expect(card.getByRole('button', { name: 'Stop renewal' })).toHaveCount(0);
-  await card.getByText('Payments (1)').click();
+  // Ch.173: open from the start, as this payment can be refunded.
+  await expect(card.getByRole('link', { name: 'Ask for a refund' })).toBeVisible();
   await expect(card.locator('[data-payment="paid"]')).toContainText('Paid');
   await user.goto('/meal-plans');
   await expect(user.locator('[data-plan-allowance="premium"]')).toHaveText(

@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { SUPPORT_CATEGORIES, supportApi, SupportCategory, SupportStatus, SupportTicket } from '../api/endpoints';
 import { useAuth } from '../auth/AuthProvider';
 import { num, t } from '../i18n';
@@ -47,6 +47,10 @@ export function SupportThread({ ticket, personLabel }: { ticket: SupportTicket; 
 /** Ch.132 (U3, G4): questions of this account or trial, and a form for a new one. */
 export function SupportPage() {
   const [page, go] = usePage();
+  const { role } = useAuth();
+  // Ch.173: "Ask for a refund" next to a payment (premium.tsx) opens this page with the order code.
+  const asked = useSearchParams()[0].get('refund') ?? '';
+  const refund = role === 'user' && /^[A-Za-z0-9]{8,32}$/.test(asked) ? asked : null;
   const list = useQuery({
     queryKey: ['support', page], queryFn: () => supportApi.list(page), placeholderData: keepPreviousData,
   });
@@ -56,7 +60,7 @@ export function SupportPage() {
       <p className="muted">
         {t('Ask the administrators about your account, meal plans or recipes. For a mistake in one recipe, use “Report a problem” on the recipe page instead.')}
       </p>
-      <AskForm full={list.data !== undefined && list.data.open >= list.data.maxOpen} maxOpen={list.data?.maxOpen ?? 3} />
+      <AskForm key={refund ?? ''} refund={refund} full={list.data !== undefined && list.data.open >= list.data.maxOpen} maxOpen={list.data?.maxOpen ?? 3} />
       <h2>{t('Your questions')}</h2>
       <ErrorBox error={list.error} />
       {list.isLoading && <p className="muted" role="status">{t('Loading…')}</p>}
@@ -84,13 +88,13 @@ export function SupportPage() {
   );
 }
 
-function AskForm({ full, maxOpen }: { full: boolean; maxOpen: number }) {
+function AskForm({ refund, full, maxOpen }: { refund: string | null; full: boolean; maxOpen: number }) {
   const { role } = useAuth();
   const guest = role === 'guest';
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [category, setCategory] = useState<SupportCategory | ''>('');
-  const [subject, setSubject] = useState('');
+  const [category, setCategory] = useState<SupportCategory | ''>(refund ? 'account' : '');
+  const [subject, setSubject] = useState(refund ? t('Refund request, order {ref}', { ref: refund }) : '');
   const [message, setMessage] = useState('');
   const [email, setEmail] = useState('');
   const send = useMutation({
@@ -116,7 +120,13 @@ function AskForm({ full, maxOpen }: { full: boolean; maxOpen: number }) {
   }
   return (
     <form className="card report-form support-form" onSubmit={submit}>
-      <h2>{t('Ask a question')}</h2>
+      <h2>{refund ? t('Ask for a refund') : t('Ask a question')}</h2>
+      {refund && (
+        <p className="small" data-refund-request>
+          {t('Say below why you are asking. An administrator reads the request and decides; sending it refunds nothing by itself.')}{' '}
+          <Link to="/refunds">{t('Refund policy')}</Link>
+        </p>
+      )}
       <label>
         {t('Topic')}
         <select required value={category} onChange={(e) => setCategory(e.target.value as SupportCategory)}>

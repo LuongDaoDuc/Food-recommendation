@@ -15,7 +15,7 @@
  *   reset-rate-limits             (ch.47) delete the auth.rate_limit_buckets rows of the loopback
  *                                 addresses (127.0.0.1, ::ffff:127.0.0.1, ::1) only; print {deleted}.
  *                                 Since the counters live in PostgreSQL, restarting the Backend no
- *                                 longer resets them (guest.create allows 5 per hour), so the UI
+ *                                 longer resets them (guest.create allows 30 per hour), so the UI
  *                                 test run calls this once before it starts (e2e/global-setup.ts).
  *   user-plan <email>             (ch.134) add one empty 1-day plan to that demo account (needs no ML);
  *                                 print {planId}

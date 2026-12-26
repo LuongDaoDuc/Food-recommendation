@@ -47,6 +47,10 @@ describe('web client served by the Backend (e2e)', () => {
     expect(res.headers['content-type']).toContain('text/html');
     expect(res.text).toBe(INDEX);
     expect(res.headers['content-security-policy']).toBe(SPA_CONTENT_SECURITY_POLICY);
+    // Ch.175: blob: = a picture just picked on this computer, shown before it is sent. Scripts only from this address.
+    for (const directive of ["default-src 'self'", "script-src 'self'", "img-src 'self' data: blob: https://img.sndimg.com"]) {
+      expect(SPA_CONTENT_SECURITY_POLICY.split('; ')).toContain(directive);
+    }
     expect(res.headers['cache-control']).toBe('no-cache');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['x-frame-options']).toBe('DENY');

@@ -10,7 +10,7 @@ import {
   ApiTags,
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
-import { RateLimit, RateLimitGuard } from '../common/rate-limit';
+import { RateLimit, RateLimitGuard, RateLimitRule } from '../common/rate-limit';
 import { Access, AuthenticatedGuest, CurrentGuest, GUEST_TOKEN_HEADER } from './access';
 import { GuestSessionService } from './guest-session.service';
 
@@ -29,7 +29,8 @@ export class GuestSessionSummaryDto {
   @ApiProperty() mealPlans!: number;
 }
 
-const HOUR = 60 * 60 * 1000;
+/** People on one Wi-Fi share an address (L9, ch.84); ML work has its own limits (ML_RATE_LIMITS). */
+const CREATE_LIMIT = { name: 'guest.create', limit: 30, windowMs: 3_600_000 } as const satisfies RateLimitRule;
 
 @ApiTags('guest')
 @Controller('guest')
@@ -39,11 +40,10 @@ export class GuestController {
   @Post('sessions')
   @Access('public')
   @UseGuards(RateLimitGuard)
-  // People on one Wi-Fi share an address (L9, ch.84); ML work has its own limits (ML_RATE_LIMITS).
-  @RateLimit({ name: 'guest.create', limit: 30, windowMs: HOUR })
+  @RateLimit(CREATE_LIMIT)
   @ApiOperation({ summary: 'Start a 3-day guest trial (no account)' })
   @ApiCreatedResponse({ type: GuestSessionCreatedDto })
-  @ApiTooManyRequestsResponse({ description: 'At most 5 guest sessions per hour from one address.' })
+  @ApiTooManyRequestsResponse({ description: `At most ${CREATE_LIMIT.limit} guest sessions per hour from one address.` })
   async create(): Promise<GuestSessionCreatedDto> {
     const session = await this.guests.create();
     return { guestToken: session.token, expiresAt: session.expiresAt.toISOString() };

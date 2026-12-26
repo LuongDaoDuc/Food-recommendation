@@ -23,8 +23,9 @@ export const SPA_CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self'",
-  // Recipe photos are linked from Food.com's image CDN (the only host in recipe_enrichment.csv).
-  "img-src 'self' data: https://img.sndimg.com",
+  // Recipe photos are linked from Food.com's image CDN (the only host in recipe_enrichment.csv). blob: is the preview
+  // of a picture just picked on /admin/sponsored (ch.175); only the page's own script can make such an address.
+  "img-src 'self' data: blob: https://img.sndimg.com",
   "font-src 'self'",
   "connect-src 'self'",
   "object-src 'none'",

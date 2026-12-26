@@ -147,6 +147,9 @@ export class PaymentsService {
       if (!payment) return IPN_REPLIES.notFound;
       if (result.amountVnd !== payment.amountVnd) return IPN_REPLIES.invalidAmount;
       if (payment.status !== 'pending') return IPN_REPLIES.alreadyConfirmed;
+      // Ch.174: not finished yet, so there is no result to record. 99 asks VNPay to call again (its docs: it stops
+      // after 00 or 02, else up to 10 calls 5 minutes apart).
+      if (isUnfinished(result)) return IPN_REPLIES.unknown;
       const settled = await this.settle(payment, result, 'ipn', now);
       return settled ? IPN_REPLIES.ok : IPN_REPLIES.alreadyConfirmed;
     } catch (error) {

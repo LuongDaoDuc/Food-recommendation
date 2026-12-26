@@ -19,7 +19,10 @@ async function bootstrap(): Promise<void> {
 
   app.useLogger(NEST_LOG_LEVELS[logLevel]);
   configureApplication(app);
-  await app.listen(config.get<number>('PORT', 3000));
+  const port = config.get<number>('PORT', 3000);
+  // Ch.174: unset = every network interface.
+  const host = config.get<string>('LISTEN_HOST');
+  await (host ? app.listen(port, host) : app.listen(port));
 }
 
 void bootstrap();

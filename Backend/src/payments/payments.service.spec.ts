@@ -261,6 +261,20 @@ describe('chapter 137: IPN', () => {
     expect(await service.ipn(params, NOW)).toMatchObject({ RspCode: '02' });
     expect(await setup({ open: false }).service.ipn(params, NOW)).toMatchObject({ RspCode: '99' });
   });
+
+  it('ch.174: an unfinished payment (transaction status 01) stays waiting and is asked for again; the later result counts', async () => {
+    const { service, db } = setup();
+    const created = await service.create(USER, { planCode: 'premium_month' }, undefined, NOW);
+    expect(await service.ipn(signedReturn(created.txnRef, 49000, '00', '01'), NOW)).toMatchObject({ RspCode: '99' });
+    expect(db.payments[0]).toMatchObject({ status: 'pending' });
+    expect(db.audits.map((a) => a.eventType)).toEqual(['payment.created']);
+    expect(await service.ipn(signedReturn(created.txnRef, 49000), NOW)).toMatchObject({ RspCode: '00' });
+    expect(db.payments[0]).toMatchObject({ status: 'paid' });
+    expect(db.subs).toHaveLength(1);
+    // Once settled, a late "not finished" call changes nothing and VNPay may stop.
+    expect(await service.ipn(signedReturn(created.txnRef, 49000, '00', '01'), NOW)).toMatchObject({ RspCode: '02' });
+    expect(db.payments[0]).toMatchObject({ status: 'paid' });
+  });
 });
 
 describe('chapter 137: refunds and revenue (administrators)', () => {

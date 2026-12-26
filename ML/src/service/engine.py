@@ -4,8 +4,8 @@ The engine wraps the artifacts produced by the offline pipeline
 (``recipes_processed.csv``, ``cf_interactions.csv`` and
 ``recommendation_models.joblib``) and exposes request-level operations:
 recipe lookup/search, profile-based (cold-start) ranking, hybrid ranking for
-users with history (by default a reciprocal-rank-fusion blend of Item-CF,
-TF-IDF and popularity; the original SVD + TF-IDF ranking stays selectable via
+users with history (by default a reciprocal-rank-fusion blend of Item-CF and
+TF-IDF; the original SVD + TF-IDF ranking stays selectable via
 ``CONFIG['hybrid_strategy']``) and content similarity. It contains no HTTP code so it
 can be unit tested with a small in-memory data cache.
 """

@@ -18,6 +18,7 @@
  * start  starts the ML service (unless one already answers) and the Backend
  *        with the web client. --local = no public address, e-mail and payment off.
  *        --port (default 3200), --no-ml (do not start the ML service).
+ *        The Backend listens on 127.0.0.1 only: other computers reach it through the tunnel.
  *
  * This script does not open the tunnel; cloudflared does, in another terminal.
  * Secrets are read from .env into this process only and never printed.
@@ -207,6 +208,9 @@ function backendEnv(databaseUrl: string, name: string, port: number, origin: str
   Object.assign(env, {
     NODE_ENV: 'production',
     PORT: String(port),
+    // The tunnel connects from this computer. Another one on the same network must not reach the port: TRUST_PROXY
+    // believes the X-Forwarded-For of whoever connects, so it could make up its address and pass the rate limits.
+    LISTEN_HOST: '127.0.0.1',
     DATABASE_URL: databaseUrl,
     // Tokens of the development server are not valid here, and the reverse.
     JWT_SECRET: createHmac('sha256', secret).update(`public-host:${name}`).digest('hex'),
@@ -309,7 +313,7 @@ async function start(): Promise<void> {
     throw error;
   }
   console.log(`Ready on http://localhost:${port} with database ${name}.`);
-  if (origin) console.log(`Public address: ${origin} (once the tunnel sends it to http://localhost:${port}).`);
+  if (origin) console.log(`Public address: ${origin} (once the tunnel sends it to http://127.0.0.1:${port}).`);
   console.log(`E-mail: ${env.EMAIL_DELIVERY}. Press Ctrl+C to stop.`);
 }
 

@@ -188,7 +188,7 @@ function Landing() {
       <ul className="features">
         <li>
           <b>{t('Recommendations that learn from you')}</b>
-          <p>{t('Rate the recipes you cook. Suggestions combine your ratings with recipe content and popularity, and skip diets and ingredients you rule out.')}</p>
+          <p>{t('Rate the recipes you cook. Suggestions combine your ratings with recipe content, and skip diets and ingredients you rule out.')}</p>
         </li>
         <li>
           <b>{t('Swap one dish, keep the rest')}</b>

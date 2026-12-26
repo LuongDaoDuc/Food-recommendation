@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { assertWebDist, resolveWebDistDir } from '../web-static';
 
 export type AppEnvironment = 'development' | 'test' | 'production';
@@ -137,6 +138,12 @@ export function validateEnvironment(
   const port = typeof rawPort === 'number' ? rawPort : Number(rawPort);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('PORT must be an integer between 1 and 65535.');
+  }
+
+  // Ch.174: an address, not a name: "localhost" would listen on only one of 127.0.0.1 and ::1.
+  const listenHost = input.LISTEN_HOST;
+  if (listenHost !== undefined && listenHost !== '' && (typeof listenHost !== 'string' || isIP(listenHost) === 0)) {
+    throw new Error('LISTEN_HOST must be an IP address such as 127.0.0.1.');
   }
 
   const appVersion = input.APP_VERSION ?? '0.1.0';

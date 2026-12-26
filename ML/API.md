@@ -81,9 +81,10 @@ Score = calorie fit + macro fit + cuisine (2.0) + favourite ingredient (1.0)
 ### `POST /recommendations/hybrid` (users with history)
 `userId` (string ≤ 64), `seedRecipeIds` (liked, 1..20), `ratedRecipeIds`
 (≤ 2000), `limit`, plus the filters above. Default strategy `blend_rrf`:
-reciprocal rank fusion (k = 60) of Item-CF, TF-IDF content similarity and
-popularity, 100 candidates per source; topped up with the profile ranking
-when filters leave fewer than `limit`.
+reciprocal rank fusion (k = 10) of Item-CF (weight 1) and TF-IDF content
+similarity (weight 0.5), 100 candidates per source; topped up with the profile
+ranking when filters leave fewer than `limit`. Popularity has weight 0 since
+ch.57 (`ML_BLEND_PROFILE=ch19` restores the earlier blend of all three).
 
 `targetCaloriesPerMeal` (number > 0, ch.59): the fused candidates are
 re-ordered by `(1 − w) × score / max score + w / (1 + |kcal − target| / target)`

@@ -10,7 +10,7 @@ import { ErrorBox, Field, kcal, label } from '../ui';
 import { RecipeGrid } from './RecipesPage';
 
 const STRATEGY_TEXT: Record<string, string> = {
-  hybrid: 'Mixed: recipes liked by people with similar taste, recipes like the ones you rated highly, and popular recipes.',
+  hybrid: 'Mixed: recipes liked by people with similar taste, and recipes like the ones you rated highly.',
   profile: 'From your profile: recipes that fit your calories and preferences, and popular recipes. Used until you have rated enough recipes.',
 };
 

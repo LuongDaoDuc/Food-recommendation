@@ -67,7 +67,7 @@ export class RecommendationListDto {
   @ApiProperty({
     enum: RECOMMENDATION_STRATEGIES,
     description:
-      'hybrid = ML hybrid strategy seeded by liked recipes (default blend_rrf: reciprocal rank fusion of item-based CF, TF-IDF content similarity and popularity; see ML/API.md); profile = cold-start ranking by calorie fit, preferences and popularity.',
+      'hybrid = ML hybrid strategy seeded by liked recipes (default blend_rrf: reciprocal rank fusion of item-based CF and TF-IDF content similarity; see ML/API.md); profile = cold-start ranking by calorie fit, preferences and popularity.',
   })
   strategy!: RecommendationStrategy;
 

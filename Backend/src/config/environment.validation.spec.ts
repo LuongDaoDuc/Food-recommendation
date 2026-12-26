@@ -132,6 +132,13 @@ describe('validateEnvironment', () => {
     expect(validateEnvironment({ TRUST_PROXY: 'false' }).TRUST_PROXY).toBe(0);
   });
 
+  it('keeps the address to listen on when set; unset or empty means every interface (ch.174)', () => {
+    expect(validateEnvironment({ LISTEN_HOST: '127.0.0.1' }).LISTEN_HOST).toBe('127.0.0.1');
+    expect(validateEnvironment({ LISTEN_HOST: '::1' }).LISTEN_HOST).toBe('::1');
+    expect(validateEnvironment({}).LISTEN_HOST).toBeUndefined();
+    expect(validateEnvironment({ LISTEN_HOST: '' }).LISTEN_HOST).toBeFalsy();
+  });
+
   it('turns Swagger off by default only in production (ch.45)', () => {
     const prod = { NODE_ENV: 'production', JWT_SECRET: 'a-test-secret-with-at-least-32-bytes' };
     expect(validateEnvironment({}).SWAGGER_ENABLED).toBe(true);
@@ -170,6 +177,8 @@ describe('validateEnvironment', () => {
     { TRUST_PROXY: 'true' },
     { TRUST_PROXY: '-1' },
     { TRUST_PROXY: '11' },
+    { LISTEN_HOST: 'localhost' },
+    { LISTEN_HOST: '127.0.0.1:3200' },
     { SWAGGER_ENABLED: 'yes' },
     { HTTP_COMPRESSION: '1' },
     { RATE_LIMIT_STORE: 'redis' },

@@ -31,7 +31,7 @@ describe('HomePage D+ (ch.119)', () => {
       'Every day of your plan is checked against',
       'Ranges are calculated from your height, weight, age, activity and goal. Swap a dish or change its servings and the day is checked again.',
       'Recommendations that learn from you',
-      'Rate the recipes you cook. Suggestions combine your ratings with recipe content and popularity, and skip diets and ingredients you rule out.',
+      'Rate the recipes you cook. Suggestions combine your ratings with recipe content, and skip diets and ingredients you rule out.',
       'Swap one dish, keep the rest',
       "Don't like something in your plan? Replace that dish or set it to 0.25–2 servings without rebuilding the whole plan.",
       'Over 500,000 recipes',
